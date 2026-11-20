@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 --| 1. POBLAR DIM_FECHA
 INSERT INTO analisis.dim_fecha (
     fecha, momento_dia, finde, dia,  mes, anio, 
@@ -115,16 +117,18 @@ INSERT INTO analisis.reproduccion (
 SELECT (r.ts::TIMESTAMPTZ)::TIMESTAMP AS ts,
     ENCODE(
         DIGEST(
-            CONCAT_WS(
-                '|',
-                COALESCE(r.ts, ''),
-                COALESCE(r.spotify_track_uri, ''),
-                COALESCE(r.ms_played::TEXT, ''),
-                COALESCE(r.platform, '')
+            CONVERT_TO(
+                CONCAT_WS(
+                    '|',
+                    COALESCE(r.ts, ''),
+                    COALESCE(r.spotify_track_uri, ''),
+                    COALESCE(r.ms_played::TEXT, ''),
+                    COALESCE(r.platform, '')
+                ), 'UTF8'
             ), 'sha256'
         ), 'hex'
-    ) AS hash_evento,
-    dc.id_cancion, df.id_fecha, dctx.id_contexto, r.ms_played
+    ) AS hash_evento, dc.id_cancion, 
+    df.id_fecha, dctx.id_contexto, r.ms_played
 FROM raw.reproducciones r
 LEFT JOIN analisis.dim_cancion dc
     ON dc.uri_original = r.spotify_track_uri
