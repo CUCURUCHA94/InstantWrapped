@@ -23,10 +23,12 @@ class Settings:
     #----| Rutas
     BASE_DIR: Path = BASE_DIR
     LOGS_DIR: Path = BASE_DIR / 'logs'
+    SQL_DIR: Path = BASE_DIR / 'sql'
     DATA_DIR: Path = BASE_DIR / 'data'
     ENTR_DIR: Path = DATA_DIR / 'entrante'
     PROC_DIR: Path = DATA_DIR / 'procesado'
     GRAF_DIR: Path = DATA_DIR / 'graficas'
+    
 
     #----| Variables PostgresSQL
     DB_HOST: str = os.getenv('DB_HOST', 'localhost')

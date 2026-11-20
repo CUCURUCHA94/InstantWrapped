@@ -1,0 +1,161 @@
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+from src.backend.conexdb import gestionar_conexion, ejecutar_archivo_sql
+from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.importar import BATCH_DEF, importar_json_entrante
+from src.backend.logs import logger_personalizado
+from config.settings import settings
+from pathlib import Path
+import argparse
+import sys
+cli_logger = logger_personalizado('CLI', 'cli.log')
+
+
+
+
+#----| Formateo de milisegundos legible en consola
+def formatear_ms(ms: float | int) -> str:
+    """Convierte milisegundos a formato legible 'Xd Yh Zm Ss'.
+
+    Args:
+        ms (float | int): Cantidad de milisegundos.
+    Returns:
+        str: Texto legible de duración.
+    """
+    total_seg: int = int(ms // 1000)
+    dias: int = total_seg // 86400
+    horas: int = (total_seg % 86400) // 3600
+    minutos: int = (total_seg % 3600) // 60
+    segundos: int = total_seg % 60
+    return f'{dias}d {horas}h {minutos}m {segundos}s'
+
+
+#----| Impresión en terminal del diccionario de estadísticas generales
+def imprimir_estadisticas_generales(limite_top: int = 5) -> None:
+    """Obtiene e imprime en consola las estadísticas generales.
+
+    Args:
+        limite_top (int): Número de elementos a mostrar en cada top.
+    """
+    datos = obtener_estadisticas_generales(limite_top=limite_top)
+    totales = datos['totales']
+    tiempos = datos['tiempos_ms']
+    tops = datos['tops']
+    momentos = datos['momentos']
+    patrones = datos['patrones']
+
+    print('\n=== TOTALES GENERALES ===')
+    print(f"Reproducciones totales : {totales['reproducciones']}")
+    print(f"Canciones distintas     : {totales['canciones_distintas']}")
+    print(f"Artistas distintos     : {totales['artistas_distintos']}")
+    print(f"Álbumes distintos      : {totales['albumes_distintos']}")
+    print(f"Porcentaje en bucle    : {totales['porcentaje_bucle']}%")
+
+    print('\n=== TIEMPO DE ESCUCHA ===')
+    print(f"Tiempo total           : {formatear_ms(tiempos['total'])}")
+    print(f"Duración promedio      : {round(tiempos['promedio'] / 60000, 2)} min")
+    print(f"Duración máxima        : {formatear_ms(tiempos['maximo'])}")
+    print(f"Duración mínima        : {formatear_ms(tiempos['minimo'])}")
+
+    print(f"\n=== TOP {limite_top} CANCIONES (TIEMPO) ===")
+    for idx, (nombre, ms) in enumerate(tops['canciones_tiempo'], 1):
+        print(f'  {idx}. {nombre} - {formatear_ms(ms)}')
+
+    print(f"\n=== TOP {limite_top} CANCIONES (REPRODUCCIONES) ===")
+    for idx, (nombre, rep) in enumerate(tops['canciones_reproducciones'], 1):
+        print(f'  {idx}. {nombre} - {rep} rep')
+
+    print(f"\n=== TOP {limite_top} ARTISTAS (TIEMPO) ===")
+    for idx, (nombre, ms) in enumerate(tops['artistas_tiempo'], 1):
+        print(f'  {idx}. {nombre} - {formatear_ms(ms)}')
+
+    print('\n=== MOMENTOS PREFERIDOS ===')
+    print(f"Hora más escuchada     : {momentos['hora_mas_escuchada']}h")
+    print(f"Día de la semana top   : {momentos['dia_semana_mas_escuchado']}")
+    print(f"Mes más activo         : {momentos['mes_mas_activo']}")
+    print(f"Fin de semana / Semana : {momentos['finde']} / {momentos['entre_semana']}")
+
+    print('\n=== PATRONES DE REPRODUCCIÓN ===')
+    for plataforma, count in patrones['plataformas']:
+        print(f'  - {plataforma}: {count}')
+    print(f"Shuffle activado       : {patrones['shuffle']}")
+    print(f"Canciones saltadas     : {patrones['skipped']}")
+    print(f"Modo incógnito         : {patrones['incognito']}\n")
+
+
+#----| Comandos CLI
+def comando_init_db(_args: argparse.Namespace) -> None:
+    """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
+    for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql'):
+        ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
+
+def comando_importar(args: argparse.Namespace) -> None:
+    """Importa archivos JSON de ENTR_DIR a raw.reproducciones y los mueve a PROC_DIR."""
+    total = importar_json_entrante(
+        mover_procesados=not args.sin_mover,
+        tamano_lote=args.lote,)
+    cli_logger.info(f'[IMPORTAR_OK] --> Total insertadas: {total}')
+    print(f'Reproducciones insertadas en raw.reproducciones: {total}')
+
+def comando_transformar(_args: argparse.Namespace) -> None:
+    """Ejecuta 3_transformacion.sql para poblar el esquema analisis."""
+    ejecutar_archivo_sql(settings.SQL_DIR / '3_transformacion.sql')
+    print('Transformación completada en el esquema analisis.')
+
+def comando_pipeline(args: argparse.Namespace) -> None:
+    """Ejecuta importación a raw y luego transformación a analisis."""
+    comando_importar(args)
+    comando_transformar(args)
+
+def comando_general(args: argparse.Namespace) -> None:
+    """Muestra estadísticas generales desde analisis."""
+    imprimir_estadisticas_generales(limite_top=args.top)
+
+
+#----| Parser principal de argumentos
+def construir_parser() -> argparse.ArgumentParser:
+    """Crea y configura el parser principal del CLI."""
+    parser = argparse.ArgumentParser(description='CLI de InstantWrapped.')
+    subparsers = parser.add_subparsers(dest='comando', required=True)
+
+    subparsers.add_parser('init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql y 1_raw.sql.')
+
+    p_imp = subparsers.add_parser('importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
+    p_imp.add_argument('--lote', type=int, default=BATCH_DEF, help='Tamaño de lote.')
+    p_imp.add_argument('--sin-mover', action='store_true', help='No mueve archivos a PROC_DIR.')
+
+    subparsers.add_parser('transformar', help='Ejecuta 3_transformacion.sql hacia analisis.')
+
+    p_pipe = subparsers.add_parser('pipeline', help='Ejecuta importar y después transformar.')
+    p_pipe.add_argument('--lote', type=int, default=BATCH_DEF, help='Tamaño de lote.')
+    p_pipe.add_argument('--sin-mover', action='store_true', help='No mueve archivos a PROC_DIR.')
+
+    p_gen = subparsers.add_parser('general', help='Muestra estadísticas generales.')
+    p_gen.add_argument('--top', type=int, default=5, help='Límite de elementos en los tops.')
+
+    return parser
+
+#----| Main
+def main(argv: list[str] | None = None) -> int:
+    """Punto de entrada principal del CLI."""
+    parser = construir_parser()
+    args = parser.parse_args(argv)
+
+    despacho = {
+        'init-db': comando_init_db,
+        'importar': comando_importar,
+        'transformar': comando_transformar,
+        'pipeline': comando_pipeline,
+        'general': comando_general}
+
+    try:
+        funcion = despacho[args.comando]
+        funcion(args)
+        return 0
+    except Exception as exc:
+        cli_logger.error(f'[CLI_ERROR] --> {exc}')
+        print(f'Error en CLI: {exc}', file=sys.stderr)
+        return 1
+
+## -- ## -- ## -- ## --| INICIAR|-- ## -- ## -- ## -- ##
+if __name__ == '__main__':
+    raise SystemExit(main())
