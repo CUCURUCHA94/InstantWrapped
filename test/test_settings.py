@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 ## -- ## -- ## -- ## --| TEST|-- ## -- ## -- ## -- ##
-#   
+ 
 #----| Test de directorios
 def test_settings_rutas_existen() -> None:
     """Verifica que los directorios configurados existan en disco."""

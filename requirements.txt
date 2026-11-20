@@ -4,3 +4,6 @@ pytest
 
 #----| /config/settings.py
 python-dotenv
+
+#----| /src/backend/logs.py
+psycopg2-binary
