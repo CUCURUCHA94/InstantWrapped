@@ -1,0 +1,73 @@
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+from psycopg2.extensions import connection as PgConnection
+from src.backend.logs import logger_personalizado
+from contextlib import contextmanager
+from typing import Generator, Optional
+from config.settings import settings
+import psycopg2
+db_logger = logger_personalizado('BD_CONN', 'db.log')
+
+
+#----| Obtener conexión directa a PostgreSQL
+def crear_conexion() -> PgConnection:
+    """Crea y devuelve una nueva conexión a PostgreSQL usando settings.
+
+    Returns:
+        PgConnection: Conexión abierta hacia la base de datos configurada.
+    """
+    try: #Abrimos conexión con timeout para evitar bloqueos prolongados
+        conexion: PgConnection = psycopg2.connect(
+            host=settings.DB_HOST,
+            port=settings.DB_PORT,
+            dbname=settings.DB_NAME,
+            user=settings.DB_USER,
+            password=settings.DB_PASSWORD,
+            connect_timeout=5,)
+        return conexion
+    except Exception as e:
+        db_logger.error(f'[CONEXION_BD] --> No se pudo conectar: {e}')
+        raise
+
+
+#----| Context manager para manejar transacciones y cierre
+@contextmanager
+def gestionar_conexion() -> Generator[PgConnection, None, None]:
+    """Provee una conexión con commit automático o rollback ante error.
+
+    Returns:
+        Generator[PgConnection, None, None]: Generador que cede la conexión activa.
+    """
+    conexion: Optional[PgConnection] = None
+    try:
+        conexion = crear_conexion()
+        yield conexion
+        conexion.commit()
+    except Exception as e:
+        #Revertimos cambios pendientes si ocurrió algún fallo durante la operación
+        if conexion is not None and conexion.closed == 0:
+            try: conexion.rollback()
+            except Exception: pass
+        db_logger.error(f'[TRANSACCION_BD] --> Fallo en operación: {e}')
+        raise
+    finally:
+        #Cerramos siempre la conexión si quedó abierta
+        if conexion is not None and conexion.closed == 0:
+            try: conexion.close()
+            except Exception: pass
+
+
+#----| Comprobación rápida de disponibilidad
+def verificar_conexion() -> bool:
+    """Comprueba si la base de datos responde a una consulta sencilla.
+
+    Returns:
+        bool: True si la consulta de prueba responde correctamente, False en caso contrario.
+    """
+    try:
+        with gestionar_conexion() as conexion:
+            with conexion.cursor() as cursor:
+                cursor.execute('SELECT 1;')
+                resultado = cursor.fetchone()
+                return resultado is not None and resultado[0] == 1
+    except Exception:
+        return False
