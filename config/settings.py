@@ -1,0 +1,67 @@
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##  
+from dotenv import load_dotenv
+from pathlib import Path
+import os
+
+
+#----| Calculamos la ruta raíz del proyecto subiendo dos niveles
+BASE_DIR: Path = Path(__file__).resolve().parent.parent
+
+#----| Cargamos las variables de entorno desde el archivo .env
+env_path: Path = BASE_DIR / '.env'
+if env_path.exists():
+    load_dotenv(dotenv_path=env_path)
+
+#----| Clase Settings
+class Settings:
+    """Clase para gestionar la configuración de la aplicación.
+
+    Carga y valida las variables de entorno para la base de datos PostgreSQL,
+    el bot de Telegram y las rutas del sistema de archivos.
+    """
+
+    #----| Rutas
+    BASE_DIR: Path = BASE_DIR
+    LOGS_DIR: Path = BASE_DIR / 'logs'
+    DATA_DIR: Path = BASE_DIR / 'data'
+    ENTR_DIR: Path = DATA_DIR / 'entrante'
+    PROC_DIR: Path = DATA_DIR / 'procesado'
+    GRAF_DIR: Path = DATA_DIR / 'graficas'
+
+    #----| Variables PostgresSQL
+    DB_HOST: str = os.getenv('DB_HOST', 'localhost')
+    DB_PORT: int = int(os.getenv('DB_PORT', '5432'))
+    DB_NAME: str = os.getenv('DB_NAME', 'canciones_db')
+    DB_USER: str = os.getenv('DB_USER', 'postgres')
+    DB_PASSWORD: str = os.getenv('DB_PASSWORD', '')
+
+    #----| Telegram
+    TELEGRAM_BOT_TOKEN: str = os.getenv('TELEGRAM_BOT_TOKEN', '')
+    TELEGRAM_USER_ID: int = int(os.getenv('TELEGRAM_USER_ID', '0'))
+
+    #----| Entorno
+    ENVIRONMENT: str = os.getenv('ENVIRONMENT', 'development')
+
+    #----| Método de clases
+    @classmethod
+    def ensure_directories(cls) -> None:
+        """Crea las carpetas del sistema si no existen en el disco.
+
+        Verifica e inicializa los directorios de todas las carpetas importantes
+        necesarias para la ejecución del código como dentro de data, logs, etc.
+        Se irán actualizando segun se vayan necesitando
+
+        Args:
+            cls (Settings): La propia clase Settings pasada automáticamente por el decorador.
+        Returns:
+            None: No devuelve ningún valor, solo realiza modificaciones en el sistema de archivos.
+        """
+        cls.LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        cls.ENTR_DIR.mkdir(parents=True, exist_ok=True)
+        cls.PROC_DIR.mkdir(parents=True, exist_ok=True)
+        cls.GRAF_DIR.mkdir(parents=True, exist_ok=True)
+
+
+## -- ## -- ## -- ## --| INICIALIZACIÓN |-- ## -- ## -- ## -- ##  
+settings: Settings = Settings()
+settings.ensure_directories()

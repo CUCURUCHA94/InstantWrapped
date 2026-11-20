@@ -1,0 +1,6 @@
+## -- ## -- ## -- ## --| REQUIREMENTS|-- ## -- ## -- ## -- ##  
+#----| /test
+pytest
+
+#----| /config/settings.py
+python-dotenv
