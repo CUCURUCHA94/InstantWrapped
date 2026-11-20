@@ -39,6 +39,12 @@ class Settings:
     TELEGRAM_BOT_TOKEN: str = os.getenv('TELEGRAM_BOT_TOKEN', '')
     TELEGRAM_USER_ID: int = int(os.getenv('TELEGRAM_USER_ID', '0'))
 
+    #----| Spotify
+    SPOTIFY_CLIENT_ID: str | None = os.getenv('SPOTIFY_CLIENT_ID')
+    SPOTIFY_CLIENT_SECRET: str | None = os.getenv('SPOTIFY_CLIENT_SECRET')
+    SPOTIFY_API_BASE: str = os.getenv('SPOTIFY_API_BASE', 'https://api.spotify.com/v1')
+    SPOTIFY_TOKEN_URL: str = os.getenv('SPOTIFY_TOKEN_URL', 'https://accounts.spotify.com/api/token')
+
     #----| Entorno
     ENVIRONMENT: str = os.getenv('ENVIRONMENT', 'development')
 

@@ -44,6 +44,8 @@ WHERE r.spotify_track_uri IS NOT NULL
       WHERE da.nombre = TRIM(r.master_metadata_album_album_name));
 
 --| 4. POBLAR DIM_CANCION (duracion_ms provisional como max ms_played)
+ALTER TABLE analisis.dim_cancion
+    ADD COLUMN IF NOT EXISTS enriquecida_api BOOLEAN NOT NULL DEFAULT FALSE;
 INSERT INTO analisis.dim_cancion (
     uri_original, nombre, duracion_ms,
     artista_principal, nombre_album)
