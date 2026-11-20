@@ -90,7 +90,7 @@ class ClienteSpotify:
                     continue
                 if e.code == 401: #Forzamos renovación de token si fue rechazado
                     self.token = None
-                    api_logger.warning(f'[TOKEN_401] --> Ruta no encontrada: {ruta}')
+                    api_logger.warning(f'[TOKEN_401] --> Renovando token')
                     continue
                 if e.code in (500, 502, 503, 504): #Errores de servidor
                     api_logger.warning(f'[ERROR_SERVIDOR_{e.code}] --> Reintentando en {espera}s')
@@ -199,7 +199,7 @@ def guardar_cancion_api(datos_track: Dict[str, Any]) -> Optional[str]:
             nombre_album,
             enriquecida_api
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (uri_original) DO UPDATE SET
             nombre = EXCLUDED.nombre,
             duracion_ms = COALESCE(EXCLUDED.duracion_ms, analisis.dim_cancion.duracion_ms),

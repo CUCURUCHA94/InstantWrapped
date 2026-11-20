@@ -105,7 +105,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 FROM analisis.reproduccion r
                 JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
                 GROUP BY f.nombre_dia_semana
-                ORDER BY total DESC
+                ORDER BY total DESC, f.nombre_dia_semana ASC
                 LIMIT 1
             """)
             fila_dia = cursor.fetchone()
@@ -191,7 +191,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
             'artistas_tiempo': top_artistas_tiempo,
         },
         'momentos': {
-            'hora_mas_escuchada': hora_top if hora_top else None,
+            'hora_mas_escuchada': hora_top if hora_top is not None else None,
             'dia_semana_mas_escuchado': dia_top if dia_top else None,
             'mes_mas_activo': mes_top if mes_top else None,
             'finde': finde_total if finde_total else 0,

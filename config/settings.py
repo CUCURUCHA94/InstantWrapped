@@ -69,6 +69,19 @@ class Settings:
         cls.PROC_DIR.mkdir(parents=True, exist_ok=True)
         cls.GRAF_DIR.mkdir(parents=True, exist_ok=True)
 
+        #----| Validación (se ejecuta al importar settings)
+    _obligatorias = {
+        'DB_PASSWORD': DB_PASSWORD,
+        'TELEGRAM_BOT_TOKEN': TELEGRAM_BOT_TOKEN,
+        'TELEGRAM_USER_ID': TELEGRAM_USER_ID,
+        'SPOTIFY_CLIENT_ID': SPOTIFY_CLIENT_ID,
+        'SPOTIFY_CLIENT_SECRET': SPOTIFY_CLIENT_SECRET,
+    }
+    _faltantes = [n for n, v in _obligatorias.items() if not v]
+    if _faltantes:
+        raise SystemExit('Faltan variables en el .env: ' + ', '.join(_faltantes))
+    del _obligatorias, _faltantes
+
 
 ## -- ## -- ## -- ## --| INICIALIZACIÓN |-- ## -- ## -- ## -- ##  
 settings: Settings = Settings()
