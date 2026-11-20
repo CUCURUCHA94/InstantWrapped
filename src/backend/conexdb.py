@@ -4,6 +4,7 @@ from src.backend.logs import logger_personalizado
 from contextlib import contextmanager
 from typing import Generator, Optional
 from config.settings import settings
+from pathlib import Path
 import psycopg2
 db_logger = logger_personalizado('BD_CONN', 'db.log')
 
@@ -71,3 +72,16 @@ def verificar_conexion() -> bool:
                 return resultado is not None and resultado[0] == 1
     except Exception:
         return False
+
+
+#----| Ejecución de archivos SQL desde ruta
+def ejecutar_archivo_sql(ruta_sql: Path) -> None:
+    """Lee y ejecuta el contenido de un archivo SQL en PostgreSQL.
+
+    Args:
+        ruta_sql (Path): Ruta al archivo .sql a ejecutar.
+    """
+    contenido_sql: str = ruta_sql.read_text(encoding='utf-8')
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(contenido_sql)
