@@ -1,4 +1,5 @@
 """Se encarga de pedir los datos a la api de spotify para enriquecer las tablas dim"""
+# pylint: disable=too-few-public-methods
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from typing import Any, Dict, List, Optional, Set

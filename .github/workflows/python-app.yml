@@ -16,7 +16,18 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
-
+    env:
+      DB_HOST: '127.0.0.1'
+      DB_PORT: '35432'
+      DB_NAME: 'test'
+      DB_USER: 'postgres'
+      DB_PASSWORD: ''
+      TELEGRAM_BOT_TOKEN: 'token_bot'
+      TELEGRAM_USER_ID: '1234'
+      ENVIRONMENT: 'development'
+      SPOTIFY_CLIENT_ID: 'client_id'
+      SPOTIFY_CLIENT_SECRET: 'client_secret'
+      
     steps:
       - uses: actions/checkout@v4
       
