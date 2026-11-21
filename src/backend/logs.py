@@ -10,7 +10,6 @@ import queue
 #--| Terceros
 from psycopg2.extensions import connection as PgConnection
 #--| Mis imports
-from src.backend.conexdb import crear_conexion
 from config.settings import settings
 log_queue: queue.Queue = queue.Queue(-1)
 
@@ -38,6 +37,8 @@ class PostgresHandler(logging.Handler):
         Returns:
             PgConnection: Conexión abierta a PostgreSQL con autocommit activado.
         """
+        # pylint: disable=import-outside-toplevel
+        from src.backend.conexdb import crear_conexion
         if self.conn is None or self.conn.closed != 0:
             #Reutilizamos la función centralizada con un timeout de 3s para logs
             nueva_conexion = crear_conexion(connect_timeout=3)
