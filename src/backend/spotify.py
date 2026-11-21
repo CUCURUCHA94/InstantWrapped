@@ -1,18 +1,22 @@
+"""Se encarga de pedir los datos a la api de spotify para enriquecer las tablas dim"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from src.backend.conexdb import gestionar_conexion
-from src.backend.logs import logger_personalizado
+#--| Librerias Python
 from typing import Any, Dict, List, Optional, Set
-from config.settings import settings
 import urllib.request
 import urllib.parse
 import urllib.error
 import base64
 import json
 import time
-
+#--| Mis imports
+from src.backend.conexdb import gestionar_conexion
+from src.backend.logs import logger_personalizado
+from config.settings import settings
 #----| Variables importantes
 api_logger = logger_personalizado('SPOTIFY_API', 'spotify.log')
+
 #TODO: probar y meterle test
+
 
 #----| Cliente HTTP mínimo con Client Credentials y reintentos
 class ClienteSpotify:
@@ -41,20 +45,26 @@ class ClienteSpotify:
     #----| Renovar el token de Spotify
     def _renovar_token(self) -> None:
         """Solicita un nuevo token de acceso mediante Client Credentials."""
-        cuerpo = urllib.parse.urlencode({'grant_type': 'client_credentials'}).encode('utf-8')
-        peticion = urllib.request.Request(settings.SPOTIFY_TOKEN_URL, data=cuerpo, method='POST')
+        cuerpo = urllib.parse.urlencode({
+            'grant_type': 'client_credentials'
+        }).encode('utf-8')
+        peticion = urllib.request.Request(settings.SPOTIFY_TOKEN_URL,
+                                          data=cuerpo,
+                                          method='POST')
         credenciales = base64.b64encode(
-            f'{self.client_id}:{self.client_secret}'.encode('utf-8')
-        ).decode('utf-8')
+            f'{self.client_id}:{self.client_secret}'.encode('utf-8')).decode(
+                'utf-8')
         peticion.add_header('Authorization', f'Basic {credenciales}')
-        peticion.add_header('Content-Type', 'application/x-www-form-urlencoded')
+        peticion.add_header('Content-Type',
+                            'application/x-www-form-urlencoded')
 
         with urllib.request.urlopen(peticion, timeout=30) as respuesta:
             datos = json.loads(respuesta.read().decode('utf-8'))
 
         self.token = datos['access_token']
         #Margen de 60 segundos para evitar usar un token justo al expirar
-        self.token_expires = time.time() + int(datos.get('expires_in', 3600)) - 60
+        self.token_expires = time.time() + int(datos.get('expires_in',
+                                                         3600)) - 60
 
     #----| Obtiene el JSON recibido por la API
     def obtener_json(self, ruta: str) -> Optional[Dict[str, Any]]:
@@ -78,22 +88,28 @@ class ClienteSpotify:
                     self.requests_made += 1
                     return json.loads(respuesta.read().decode('utf-8'))
             except urllib.error.HTTPError as e:
-                if e.code == 404: #Ruta no encontrada
+                if e.code == 404:  #Ruta no encontrada
                     self.requests_made += 1
-                    api_logger.warning(f'[404] --> Ruta no encontrada: {ruta}')
+                    api_logger.warning('[404] --> Ruta no encontrada: %s', ruta)
                     return None
-                if e.code == 429: #Limite de peticiones
+                if e.code == 429:  #Limite de peticiones
                     retry_after = int(e.headers.get('Retry-After', espera))
-                    api_logger.warning(f'[RATE_LIMIT_429] --> Esperando {retry_after}s en {ruta}')
+                    api_logger.warning(
+                        '[RATE_LIMIT_429] --> Esperando %ss en %s',
+                        retry_after, ruta
+                    )
                     time.sleep(retry_after)
                     espera = min(espera * 2, 60)
                     continue
-                if e.code == 401: #Forzamos renovación de token si fue rechazado
+                if e.code == 401:  #Forzamos renovación de token si fue rechazado
                     self.token = None
-                    api_logger.warning(f'[TOKEN_401] --> Renovando token')
+                    api_logger.warning('[TOKEN_401] --> Renovando token')
                     continue
-                if e.code in (500, 502, 503, 504): #Errores de servidor
-                    api_logger.warning(f'[ERROR_SERVIDOR_{e.code}] --> Reintentando en {espera}s')
+                if e.code in (500, 502, 503, 504):  #Errores de servidor
+                    api_logger.warning(
+                        '[ERROR_SERVIDOR_%s] --> Reintentando en %ss',
+                        e.code, espera
+                    )
                     time.sleep(espera)
                     espera = min(espera * 2, 60)
                     continue
@@ -117,7 +133,8 @@ def extraer_id_spotify(uri: Optional[str], prefijo: str) -> Optional[str]:
 
 
 #----| Consultas de control en PostgreSQL
-def obtener_uris_canciones_pendientes(limite: Optional[int] = None) -> List[str]:
+def obtener_uris_canciones_pendientes(
+        limite: Optional[int] = None) -> List[str]:
     """Obtiene URIs de canciones ordenadas por reproducción pendiente de añadir.
 
     Args:
@@ -141,10 +158,11 @@ def obtener_uris_canciones_pendientes(limite: Optional[int] = None) -> List[str]
         consulta += ' LIMIT %s'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            if limite is not None: cursor.execute(consulta, (limite,))
+            if limite is not None: cursor.execute(consulta, (limite, ))
             else: cursor.execute(consulta)
             filas = cursor.fetchall()
     return [fila[0] for fila in filas if fila[0]]
+
 
 #----| Comprobación del Álbum
 def album_ya_enriquecido(album_uri: str) -> bool:
@@ -163,7 +181,7 @@ def album_ya_enriquecido(album_uri: str) -> bool:
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute(consulta, (album_uri,))
+            cursor.execute(consulta, (album_uri, ))
             return cursor.fetchone() is not None
 
 
@@ -186,7 +204,8 @@ def guardar_cancion_api(datos_track: Dict[str, Any]) -> Optional[str]:
     nombre_album: Optional[str] = album_info.get('name')
 
     artistas: List[Dict[str, Any]] = datos_track.get('artists') or []
-    artista_principal: Optional[str] = artistas[0].get('name') if artistas else None
+    artista_principal: Optional[str] = artistas[0].get(
+        'name') if artistas else None
 
     consulta: str = """
         INSERT INTO analisis.dim_cancion (
@@ -278,35 +297,46 @@ def enriquecer_canciones_y_albumes(limite: Optional[int] = None) -> None:
         None: Registra el progreso y los totales consultados en los logs.
     """
     client_id: Optional[str] = getattr(settings, 'SPOTIFY_CLIENT_ID', None)
-    client_secret: Optional[str] = getattr(settings, 'SPOTIFY_CLIENT_SECRET', None)
+    client_secret: Optional[str] = getattr(settings, 'SPOTIFY_CLIENT_SECRET',
+                                           None)
     if not client_id or not client_secret:
-        raise ValueError('Faltan SPOTIFY_CLIENT_ID o SPOTIFY_CLIENT_SECRET en settings')
+        raise ValueError(
+            'Faltan SPOTIFY_CLIENT_ID o SPOTIFY_CLIENT_SECRET en settings')
 
     cliente = ClienteSpotify(client_id, client_secret)
-    uris_canciones: List[str] = obtener_uris_canciones_pendientes(limite=limite)
+    uris_canciones: List[str] = obtener_uris_canciones_pendientes(
+        limite=limite)
     albumes_vistos_sesion: Set[str] = set()
-    api_logger.info(f'[INICIO_LLENADO] --> Canciones pendientes: {len(uris_canciones)}')
+    api_logger.info(
+        '[INICIO_LLENADO] --> Canciones pendientes: %s', len(uris_canciones))
 
     for indice, uri_cancion in enumerate(uris_canciones, start=1):
-        track_id: Optional[str] = extraer_id_spotify(uri_cancion, 'spotify:track:')
+        track_id: Optional[str] = extraer_id_spotify(uri_cancion,
+                                                     'spotify:track:')
         if not track_id:
             continue
         datos_track = cliente.obtener_json(f'/tracks/{track_id}')
         if datos_track is None:
-            api_logger.warning(f'[TRACK_404] --> [{indice}/{len(uris_canciones)}] {uri_cancion}')
+            api_logger.warning(
+                '[TRACK_404] --> [%s/%s] %s', indice, len(uris_canciones), uri_cancion
+            )
             continue
         album_uri: Optional[str] = guardar_cancion_api(datos_track)
-        album_id: Optional[str] = extraer_id_spotify(album_uri, 'spotify:album:')
+        album_id: Optional[str] = extraer_id_spotify(album_uri,
+                                                     'spotify:album:')
 
         #Pedimos el álbum inmediatamente si aún no lo hemos guardado ni consultado en esta sesión
         if album_uri and album_id:
-            if album_uri not in albumes_vistos_sesion and not album_ya_enriquecido(album_uri):
+            if album_uri not in albumes_vistos_sesion and not album_ya_enriquecido(
+                    album_uri):
                 albumes_vistos_sesion.add(album_uri)
                 datos_album = cliente.obtener_json(f'/albums/{album_id}')
                 if datos_album is not None:
                     guardar_album_api(datos_album)
         if indice % 25 == 0 or indice == len(uris_canciones):
             api_logger.info(
-                f'[PROGRESO_ENRIQUECIMIENTO] --> {indice}/{len(uris_canciones)} '
-                f'(peticiones={cliente.requests_made})')
-    api_logger.info(f'[COMPLETADO] --> Total peticiones realizadas: {cliente.requests_made}')
+                '[PROGRESO_ENRIQUECIMIENTO] --> %s/%s (peticiones=%s)',
+                indice, len(uris_canciones), cliente.requests_made)
+    api_logger.info(
+        '[COMPLETADO] --> Total peticiones realizadas: %s', cliente.requests_made
+    )

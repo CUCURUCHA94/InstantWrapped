@@ -1,7 +1,10 @@
+"""Test de conexion de bd"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from src.backend.conexdb import crear_conexion, gestionar_conexion, verificar_conexion
+#--| Terceros
 from unittest.mock import MagicMock, patch
 import pytest
+#--| Mis imports
+from src.backend.conexdb import crear_conexion, gestionar_conexion, verificar_conexion
 
 
 ## -- ## -- ## -- ## --| TEST|-- ## -- ## -- ## -- ##

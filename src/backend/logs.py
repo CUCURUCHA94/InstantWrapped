@@ -1,15 +1,17 @@
+"""Se encarga de guardar los logs tanto en archivo local como en la base de datos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from psycopg2.extensions import connection as PgConnection
+#--| Librerias Python
 from logging.handlers import QueueHandler, QueueListener
 from typing import List, Optional, Tuple
-from config.settings import settings
 from pathlib import Path
-import psycopg2
 import logging
 import atexit
 import queue
-
-#----| Cola compartida
+#--| Terceros
+from psycopg2.extensions import connection as PgConnection
+import psycopg2
+#--| Mis imports
+from config.settings import settings
 log_queue: queue.Queue = queue.Queue(-1)
 
 
@@ -44,7 +46,8 @@ class PostgresHandler(logging.Handler):
                 dbname=settings.DB_NAME,
                 user=settings.DB_USER,
                 password=settings.DB_PASSWORD,
-                connect_timeout=3,)
+                connect_timeout=3,
+            )
             self.conn.autocommit = True
         return self.conn
 
@@ -59,17 +62,20 @@ class PostgresHandler(logging.Handler):
             record (logging.LogRecord): Registro generado por el sistema de logging.
         """
         try:
-            conn: PgConnection = self._obtener_conexion() #Obtiene la conexion
-            datos: List[Tuple[str, str, str]] = [(record.levelname, record.name, record.getMessage())] #Formatea datos
+            conn: PgConnection = self._obtener_conexion()  #Obtiene la conexion
+            datos: List[Tuple[str, str,
+                              str]] = [(record.levelname, record.name,
+                                        record.getMessage())]  #Formatea datos
             with conn.cursor() as cursor:
-                query: str = (
-                    'INSERT INTO logs.logs (nivel, modulo, mensaje) '
-                    'VALUES (%s, %s, %s);')
-                cursor.executemany(query, datos) #Ejecuta la insercion
-        except Exception as e: #Forzamos cierre y limpieza si la conexión quedó en mal estado
+                query: str = ('INSERT INTO logs.logs (nivel, modulo, mensaje) '
+                              'VALUES (%s, %s, %s);')
+                cursor.executemany(query, datos)  #Ejecuta la insercion
+        except Exception as e:  #Forzamos cierre y limpieza si la conexión quedó en mal estado
             if self.conn is not None and self.conn.closed == 0:
-                try: self.conn.close()
-                except Exception: pass
+                try:
+                    self.conn.close()
+                except Exception:
+                    pass
             self.conn = None
             print(f'[FALLO_LOG] --> Error escribiendo en PostgreSQL: {e}')
 
@@ -77,8 +83,10 @@ class PostgresHandler(logging.Handler):
     def close(self) -> None:
         """Cierra la conexión de base de datos asociada al handler."""
         if self.conn is not None and self.conn.closed == 0:
-            try: self.conn.close()
-            except Exception: pass
+            try:
+                self.conn.close()
+            except Exception:
+                pass
         super().close()
 
 
@@ -94,12 +102,15 @@ def _cerrar_sistema_logs() -> None:
     """Detiene el listener de la cola y cierra el handler al salir del proceso."""
     _listener.stop()
     _pg_handler.close()
+
+
 atexit.register(_cerrar_sistema_logs)
 
 
 ## -- ## -- ## -- ## --| LOGGER |-- ## -- ## -- ## -- ##
 #----| Loggers híbridos
-def logger_personalizado(nombre_logger: str, archivo_log: str) -> logging.Logger:
+def logger_personalizado(nombre_logger: str,
+                         archivo_log: str) -> logging.Logger:
     """Crea o recupera un logger con salida a archivo local y cola a PostgreSQL.
     Evita duplicar handlers si el logger ya fue configurado previamente.
 
@@ -109,19 +120,22 @@ def logger_personalizado(nombre_logger: str, archivo_log: str) -> logging.Logger
     Returns:
         logging.Logger: Instancia de logger lista para usar.
     """
-    logger: logging.Logger = logging.getLogger(nombre_logger) #Obtiene el log
+    logger: logging.Logger = logging.getLogger(nombre_logger)  #Obtiene el log
 
-    if not logger.handlers: #Sino lo grea
-        logger.setLevel(logging.DEBUG) #TODO: Cambiar mas adelante por WARNING
-        settings.LOGS_DIR.mkdir(parents=True, exist_ok=True) #Crea la carpeta
-        ruta_archivo: Path = settings.LOGS_DIR / archivo_log #Crea la ruta
+    if not logger.handlers:  #Sino lo grea
+        logger.setLevel(logging.DEBUG)  #TODO: Cambiar mas adelante por WARNING
+        settings.LOGS_DIR.mkdir(parents=True, exist_ok=True)  #Crea la carpeta
+        ruta_archivo: Path = settings.LOGS_DIR / archivo_log  #Crea la ruta
 
-        formatter: logging.Formatter = logging.Formatter('%(asctime)s:%(levelname)s:%(name)s: %(message)s') #Formato del log
-        file_handler: logging.FileHandler = logging.FileHandler(ruta_archivo, encoding='utf-8') #Codificacion y archivo
+        formatter: logging.Formatter = logging.Formatter(
+            '%(asctime)s:%(levelname)s:%(name)s: %(message)s'
+        )  #Formato del log
+        file_handler: logging.FileHandler = logging.FileHandler(
+            ruta_archivo, encoding='utf-8')  #Codificacion y archivo
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
 
         queue_handler: QueueHandler = QueueHandler(log_queue)
-        logger.addHandler(queue_handler) #Lo añade a la cola
+        logger.addHandler(queue_handler)  #Lo añade a la cola
 
     return logger

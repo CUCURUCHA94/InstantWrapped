@@ -1,11 +1,14 @@
+"""Se encarga de la importación de todos los datos a la BD"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from src.backend.conexdb import gestionar_conexion
-from src.backend.logs import logger_personalizado
+#--| Librerias Python
 from typing import Any, Dict, List, Optional, Tuple
-from config.settings import settings
 from pathlib import Path
 import shutil
 import json
+#--| Mis imports
+from src.backend.conexdb import gestionar_conexion
+from src.backend.logs import logger_personalizado
+from config.settings import settings
 
 #----| Variables importantes
 importar_logger = logger_personalizado('IMPORTAR_JSON', 'importar.log')
@@ -41,22 +44,15 @@ def mapear_reproduccion(registro: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
     if not ts:
         return None
 
-    return (
-        ts,
-        registro.get('platform'),
-        registro.get('ms_played'),
-        registro.get('conn_country'),
-        registro.get('master_metadata_track_name'),
-        registro.get('master_metadata_album_artist_name'),
-        registro.get('master_metadata_album_album_name'),
-        registro.get('spotify_track_uri'),
-        registro.get('reason_start'),
-        registro.get('reason_end'),
-        registro.get('shuffle'),
-        registro.get('skipped'),
-        registro.get('offline'),
-        registro.get('offline_timestamp'),
-        registro.get('incognito_mode'))
+    return (ts, registro.get('platform'), registro.get('ms_played'),
+            registro.get('conn_country'),
+            registro.get('master_metadata_track_name'),
+            registro.get('master_metadata_album_artist_name'),
+            registro.get('master_metadata_album_album_name'),
+            registro.get('spotify_track_uri'), registro.get('reason_start'),
+            registro.get('reason_end'), registro.get('shuffle'),
+            registro.get('skipped'), registro.get('offline'),
+            registro.get('offline_timestamp'), registro.get('incognito_mode'))
 
 
 #----| Inserción por lotes en PostgreSQL
@@ -68,7 +64,8 @@ def insertar_lote_reproducciones(lote: List[Tuple[Any, ...]]) -> int:
     Returns:
         int: Cantidad de filas enviadas en el lote.
     """
-    if not lote:return 0
+    if not lote:
+        return 0
     consulta: str = """
         INSERT INTO raw.reproducciones (
             ts,
@@ -95,7 +92,8 @@ def insertar_lote_reproducciones(lote: List[Tuple[Any, ...]]) -> int:
 
 
 #----| Procesamiento de un archivo JSON completo en bloques
-def importar_archivo_json(ruta_archivo: Path, tamano_lote: int = BATCH_DEF) -> int:
+def importar_archivo_json(ruta_archivo: Path,
+                          tamano_lote: int = BATCH_DEF) -> int:
     """Lee un archivo JSON en bloques e inserta sus reproducciones en raw.reproducciones.
 
     Args:
@@ -104,18 +102,23 @@ def importar_archivo_json(ruta_archivo: Path, tamano_lote: int = BATCH_DEF) -> i
     Returns:
         int: Total de reproducciones insertadas desde este archivo.
     """
-    with ruta_archivo.open('r', encoding='utf-8') as archivo: contenido = json.load(archivo)
+    with ruta_archivo.open('r', encoding='utf-8') as archivo:
+        contenido = json.load(archivo)
     if not isinstance(contenido, list):
-        importar_logger.warning(f'[FORMATO_INVALIDO] --> {ruta_archivo.name} no contiene una lista JSON')
+        importar_logger.warning(
+            '[FORMATO_INVALIDO] --> %s no contiene una lista JSON',
+            ruta_archivo)
         return 0
 
     insertadas_archivo: int = 0
     lote: List[Tuple[Any, ...]] = []
 
     for elemento in contenido:
-        if not isinstance(elemento, dict): continue
+        if not isinstance(elemento, dict):
+            continue
         fila = mapear_reproduccion(elemento)
-        if fila is None: continue
+        if fila is None:
+            continue
         lote.append(fila)
         if len(lote) >= tamano_lote:
             insertadas_archivo += insertar_lote_reproducciones(lote)
@@ -123,14 +126,18 @@ def importar_archivo_json(ruta_archivo: Path, tamano_lote: int = BATCH_DEF) -> i
     if lote:
         insertadas_archivo += insertar_lote_reproducciones(lote)
         lote.clear()
-    importar_logger.info(f'[ARCHIVO_IMPORTADO] --> {ruta_archivo.name}: {insertadas_archivo} reproducciones')
+    importar_logger.info(
+        '[ARCHIVO_IMPORTADO] --> %s: %s reproducciones',
+        ruta_archivo.name, insertadas_archivo
+    )
     return insertadas_archivo
 
 
 #----| Entrada principal: recorrer ENTR_DIR y mover a PROC_DIR
-def importar_json_entrante(
-    carpeta_entrada: Optional[Path] = None, carpeta_procesado: Optional[Path] = None,
-    mover_procesados: bool = True, tamano_lote: int = BATCH_DEF) -> int:
+def importar_json_entrante(carpeta_entrada: Optional[Path] = None,
+                           carpeta_procesado: Optional[Path] = None,
+                           mover_procesados: bool = True,
+                           tamano_lote: int = BATCH_DEF) -> int:
     """Importa todos los archivos .json de ENTR_DIR y opcionalmente los mueve a PROC_DIR.
 
     Args:
@@ -145,11 +152,13 @@ def importar_json_entrante(
     destino_base = Path(carpeta_procesado or settings.PROC_DIR)
     archivos_json = sorted(origen.glob('*.json'))
     if not archivos_json:
-        importar_logger.info(f'[SIN_ARCHIVOS] --> No hay archivos .json en {origen}')
+        importar_logger.info(
+            '[SIN_ARCHIVOS] --> No hay archivos .json en %s', origen)
         return 0
 
     total_insertadas: int = 0
-    importar_logger.info(f'[INICIO_IMPORTACION] --> Archivos encontrados: {len(archivos_json)}')
+    importar_logger.info(
+        '[INICIO_IMPORTACION] --> Archivos encontrados: %s', len(archivos_json))
     for archivo in archivos_json:
         insertadas = importar_archivo_json(archivo, tamano_lote=tamano_lote)
         total_insertadas += insertadas
@@ -157,6 +166,10 @@ def importar_json_entrante(
         if mover_procesados:
             ruta_final = obtener_ruta_destino(destino_base, archivo.name)
             shutil.move(str(archivo), str(ruta_final))
-            importar_logger.info(f'[ARCHIVO_MOVIDO] --> {archivo.name} -> {ruta_final}')
-    importar_logger.info(f'[FIN_IMPORTACION] --> Total reproducciones insertadas: {total_insertadas}')
+            importar_logger.info(
+                '[ARCHIVO_MOVIDO] --> %s -> %s',
+                archivo.name, ruta_final)
+    importar_logger.info(
+        '[FIN_IMPORTACION] --> Total reproducciones insertadas: %s', total_insertadas
+    )
     return total_insertadas

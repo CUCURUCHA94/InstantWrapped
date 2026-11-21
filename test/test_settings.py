@@ -1,6 +1,8 @@
-## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##  
+"""Test de los ajustes"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+from pathlib import Path  
 from config.settings import settings
-from pathlib import Path
+
 
 
 ## -- ## -- ## -- ## --| TEST|-- ## -- ## -- ## -- ##
@@ -21,3 +23,4 @@ def test_settings_tipos_datos() -> None:
     assert isinstance(settings.TELEGRAM_USER_ID, int)
     assert isinstance(settings.BASE_DIR, Path)
     assert isinstance(settings.LOGS_DIR, Path)
+    

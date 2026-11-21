@@ -1,15 +1,16 @@
+"""Lanza comandos desde la consola para probar el funcionamiento manualmente"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from src.backend.conexdb import gestionar_conexion, ejecutar_archivo_sql
+#--| Librerias Python
+import argparse
+import sys
+#--| Mis imports
+from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
 from config.settings import settings
-from pathlib import Path
-import argparse
-import sys
+
 cli_logger = logger_personalizado('CLI', 'cli.log')
-
-
 
 
 #----| Formateo de milisegundos legible en consola
@@ -52,7 +53,9 @@ def imprimir_estadisticas_generales(limite_top: int = 5) -> None:
 
     print('\n=== TIEMPO DE ESCUCHA ===')
     print(f"Tiempo total           : {formatear_ms(tiempos['total'])}")
-    print(f"Duración promedio      : {round(tiempos['promedio'] / 60000, 2)} min")
+    print(
+        f"Duración promedio      : {round(tiempos['promedio'] / 60000, 2)} min"
+    )
     print(f"Duración máxima        : {formatear_ms(tiempos['maximo'])}")
     print(f"Duración mínima        : {formatear_ms(tiempos['minimo'])}")
 
@@ -72,7 +75,9 @@ def imprimir_estadisticas_generales(limite_top: int = 5) -> None:
     print(f"Hora más escuchada     : {momentos['hora_mas_escuchada']}h")
     print(f"Día de la semana top   : {momentos['dia_semana_mas_escuchado']}")
     print(f"Mes más activo         : {momentos['mes_mas_activo']}")
-    print(f"Fin de semana / Semana : {momentos['finde']} / {momentos['entre_semana']}")
+    print(
+        f"Fin de semana / Semana : {momentos['finde']} / {momentos['entre_semana']}"
+    )
 
     print('\n=== PATRONES DE REPRODUCCIÓN ===')
     for plataforma, count in patrones['plataformas']:
@@ -88,23 +93,28 @@ def comando_init_db(_args: argparse.Namespace) -> None:
     for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
+
 def comando_importar(args: argparse.Namespace) -> None:
     """Importa archivos JSON de ENTR_DIR a raw.reproducciones y los mueve a PROC_DIR."""
     total = importar_json_entrante(
         mover_procesados=not args.sin_mover,
-        tamano_lote=args.lote,)
-    cli_logger.info(f'[IMPORTAR_OK] --> Total insertadas: {total}')
+        tamano_lote=args.lote,
+    )
+    cli_logger.info('[IMPORTAR_OK] --> Total insertadas: %s', total)
     print(f'Reproducciones insertadas en raw.reproducciones: {total}')
+
 
 def comando_transformar(_args: argparse.Namespace) -> None:
     """Ejecuta 3_transformacion.sql para poblar el esquema analisis."""
     ejecutar_archivo_sql(settings.SQL_DIR / '3_transformacion.sql')
     print('Transformación completada en el esquema analisis.')
 
+
 def comando_pipeline(args: argparse.Namespace) -> None:
     """Ejecuta importación a raw y luego transformación a analisis."""
     comando_importar(args)
     comando_transformar(args)
+
 
 def comando_general(args: argparse.Namespace) -> None:
     """Muestra estadísticas generales desde analisis."""
@@ -117,22 +127,41 @@ def construir_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='CLI de InstantWrapped.')
     subparsers = parser.add_subparsers(dest='comando', required=True)
 
-    subparsers.add_parser('init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql y 1_raw.sql.')
+    subparsers.add_parser(
+        'init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql y 1_raw.sql.')
 
-    p_imp = subparsers.add_parser('importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
-    p_imp.add_argument('--lote', type=int, default=BATCH_DEF, help='Tamaño de lote.')
-    p_imp.add_argument('--sin-mover', action='store_true', help='No mueve archivos a PROC_DIR.')
+    p_imp = subparsers.add_parser(
+        'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
+    p_imp.add_argument('--lote',
+                       type=int,
+                       default=BATCH_DEF,
+                       help='Tamaño de lote.')
+    p_imp.add_argument('--sin-mover',
+                       action='store_true',
+                       help='No mueve archivos a PROC_DIR.')
 
-    subparsers.add_parser('transformar', help='Ejecuta 3_transformacion.sql hacia analisis.')
+    subparsers.add_parser('transformar',
+                          help='Ejecuta 3_transformacion.sql hacia analisis.')
 
-    p_pipe = subparsers.add_parser('pipeline', help='Ejecuta importar y después transformar.')
-    p_pipe.add_argument('--lote', type=int, default=BATCH_DEF, help='Tamaño de lote.')
-    p_pipe.add_argument('--sin-mover', action='store_true', help='No mueve archivos a PROC_DIR.')
+    p_pipe = subparsers.add_parser(
+        'pipeline', help='Ejecuta importar y después transformar.')
+    p_pipe.add_argument('--lote',
+                        type=int,
+                        default=BATCH_DEF,
+                        help='Tamaño de lote.')
+    p_pipe.add_argument('--sin-mover',
+                        action='store_true',
+                        help='No mueve archivos a PROC_DIR.')
 
-    p_gen = subparsers.add_parser('general', help='Muestra estadísticas generales.')
-    p_gen.add_argument('--top', type=int, default=5, help='Límite de elementos en los tops.')
+    p_gen = subparsers.add_parser('general',
+                                  help='Muestra estadísticas generales.')
+    p_gen.add_argument('--top',
+                       type=int,
+                       default=5,
+                       help='Límite de elementos en los tops.')
 
     return parser
+
 
 #----| Main
 def main(argv: list[str] | None = None) -> int:
@@ -145,16 +174,18 @@ def main(argv: list[str] | None = None) -> int:
         'importar': comando_importar,
         'transformar': comando_transformar,
         'pipeline': comando_pipeline,
-        'general': comando_general}
+        'general': comando_general
+    }
 
     try:
         funcion = despacho[args.comando]
         funcion(args)
         return 0
-    except Exception as exc:
-        cli_logger.error(f'[CLI_ERROR] --> {exc}')
-        print(f'Error en CLI: {exc}', file=sys.stderr)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        cli_logger.error('[CLI_ERROR] --> %s', e, exc_info=True)
+        print(f'Error en CLI: {e}', file=sys.stderr)
         return 1
+
 
 ## -- ## -- ## -- ## --| INICIAR|-- ## -- ## -- ## -- ##
 if __name__ == '__main__':

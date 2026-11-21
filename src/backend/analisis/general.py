@@ -1,7 +1,7 @@
+"""Realiza las consultas para un análisis general de los datos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from typing import Any, Dict, List, Tuple, Optional
 from src.backend.conexdb import gestionar_conexion
-
 
 
 #----| Resumen global de reproducciones, tiempos, tops, momentos y contexto
@@ -28,8 +28,11 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 FROM analisis.reproduccion r
             """)
             fila_totales = cursor.fetchone()
-            if fila_totales: total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = fila_totales
-            else: total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = (0, 0, 0, 0.0, 0, 0)
+            if fila_totales:
+                total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = fila_totales
+            else:
+                total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = (
+                    0, 0, 0, 0.0, 0, 0)
 
             #----| Filas artistas
             cursor.execute("""
@@ -38,7 +41,8 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
             """)
             fila_artistas = cursor.fetchone()
-            artistas_dist: int = fila_artistas[0] if fila_artistas and fila_artistas[0] is not None else 0
+            artistas_dist: int = fila_artistas[
+                0] if fila_artistas and fila_artistas[0] is not None else 0
 
             #----| Fila albumes
             cursor.execute("""
@@ -47,8 +51,9 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
             """)
             fila_albumes = cursor.fetchone()
-            albumes_dist: int = fila_albumes[0] if fila_albumes and fila_albumes[0] is not None else 0
-            
+            albumes_dist: int = fila_albumes[
+                0] if fila_albumes and fila_albumes[0] is not None else 0
+
             #----| Top canciones por tiempo escuchado
             cursor.execute(
                 """
@@ -58,8 +63,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 GROUP BY c.id_cancion, c.nombre
                 ORDER BY total_ms DESC
                 LIMIT %s
-                """,
-                (limite_top,))
+                """, (limite_top, ))
             top_canciones_tiempo: List[Tuple[str, int]] = cursor.fetchall()
 
             #----| Top canciones por nº rep
@@ -71,8 +75,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 GROUP BY c.id_cancion, c.nombre
                 ORDER BY total_rep DESC
                 LIMIT %s
-                """,
-                (limite_top,))
+                """, (limite_top, ))
             top_canciones_rep: List[Tuple[str, int]] = cursor.fetchall()
 
             #----| Top artistas por tiempo de escucha
@@ -85,7 +88,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 GROUP BY a.id_artista, a.nombre
                 ORDER BY total_ms DESC
                 LIMIT %s
-                """, (limite_top,))
+                """, (limite_top, ))
             top_artistas_tiempo: List[Tuple[str, int]] = cursor.fetchall()
 
             #----| Hora top
@@ -166,10 +169,9 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
                 shuffle_total, skipped_total, incognito_total = (0, 0, 0)
 
     #----| Porcentaje de bucle
-    porcentaje_bucle: float = (
-        round(100.0 - (canciones_dist / total_repro * 100.0), 2)
-        if total_repro > 0
-        else 0.0)
+    porcentaje_bucle: float = (round(
+        100.0 -
+        (canciones_dist / total_repro * 100.0), 2) if total_repro > 0 else 0.0)
 
     return {
         'totales': {

@@ -1,8 +1,10 @@
-## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##  
-from dotenv import load_dotenv
+"""Configuracion de todos los ajustes cargados desde el entorno"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
 from pathlib import Path
 import os
-
+#--| Terceros
+from dotenv import load_dotenv
 
 #----| Calculamos la ruta raíz del proyecto subiendo dos niveles
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
@@ -11,6 +13,7 @@ BASE_DIR: Path = Path(__file__).resolve().parent.parent
 env_path: Path = BASE_DIR / '.env'
 if env_path.exists():
     load_dotenv(dotenv_path=env_path)
+
 
 #----| Clase Settings
 class Settings:
@@ -28,7 +31,6 @@ class Settings:
     ENTR_DIR: Path = DATA_DIR / 'entrante'
     PROC_DIR: Path = DATA_DIR / 'procesado'
     GRAF_DIR: Path = DATA_DIR / 'graficas'
-    
 
     #----| Variables PostgresSQL
     DB_HOST: str = os.getenv('DB_HOST', 'localhost')
@@ -44,8 +46,10 @@ class Settings:
     #----| Spotify
     SPOTIFY_CLIENT_ID: str | None = os.getenv('SPOTIFY_CLIENT_ID')
     SPOTIFY_CLIENT_SECRET: str | None = os.getenv('SPOTIFY_CLIENT_SECRET')
-    SPOTIFY_API_BASE: str = os.getenv('SPOTIFY_API_BASE', 'https://api.spotify.com/v1')
-    SPOTIFY_TOKEN_URL: str = os.getenv('SPOTIFY_TOKEN_URL', 'https://accounts.spotify.com/api/token')
+    SPOTIFY_API_BASE: str = os.getenv('SPOTIFY_API_BASE',
+                                      'https://api.spotify.com/v1')
+    SPOTIFY_TOKEN_URL: str = os.getenv(
+        'SPOTIFY_TOKEN_URL', 'https://accounts.spotify.com/api/token')
 
     #----| Entorno
     ENVIRONMENT: str = os.getenv('ENVIRONMENT', 'development')
@@ -69,7 +73,7 @@ class Settings:
         cls.PROC_DIR.mkdir(parents=True, exist_ok=True)
         cls.GRAF_DIR.mkdir(parents=True, exist_ok=True)
 
-        #----| Validación (se ejecuta al importar settings)
+    #----| Validación (se ejecuta al importar settings)
     _obligatorias = {
         'DB_PASSWORD': DB_PASSWORD,
         'TELEGRAM_BOT_TOKEN': TELEGRAM_BOT_TOKEN,
@@ -79,10 +83,11 @@ class Settings:
     }
     _faltantes = [n for n, v in _obligatorias.items() if not v]
     if _faltantes:
-        raise SystemExit('Faltan variables en el .env: ' + ', '.join(_faltantes))
+        raise SystemExit('Faltan variables en el .env: ' +
+                         ', '.join(_faltantes))
     del _obligatorias, _faltantes
 
 
-## -- ## -- ## -- ## --| INICIALIZACIÓN |-- ## -- ## -- ## -- ##  
+## -- ## -- ## -- ## --| INICIALIZACIÓN |-- ## -- ## -- ## -- ##
 settings: Settings = Settings()
 settings.ensure_directories()

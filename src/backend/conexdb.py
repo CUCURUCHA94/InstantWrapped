@@ -1,11 +1,18 @@
+"""
+Se encarga de realizar la conexion con la base de datos.
+Realiza tanto la gestion como la ejecución de archivos sql.
+"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from psycopg2.extensions import connection as PgConnection
-from src.backend.logs import logger_personalizado
+#--| Librerias Python
 from contextlib import contextmanager
 from typing import Generator, Optional
-from config.settings import settings
 from pathlib import Path
+#--| Terceros
+from psycopg2.extensions import connection as PgConnection
 import psycopg2
+#--| Mis imports
+from src.backend.logs import logger_personalizado
+from config.settings import settings
 db_logger = logger_personalizado('BD_CONN', 'db.log')
 
 
@@ -16,17 +23,18 @@ def crear_conexion() -> PgConnection:
     Returns:
         PgConnection: Conexión abierta hacia la base de datos configurada.
     """
-    try: #Abrimos conexión con timeout para evitar bloqueos prolongados
+    try:  #Abrimos conexión con timeout para evitar bloqueos prolongados
         conexion: PgConnection = psycopg2.connect(
             host=settings.DB_HOST,
             port=settings.DB_PORT,
             dbname=settings.DB_NAME,
             user=settings.DB_USER,
             password=settings.DB_PASSWORD,
-            connect_timeout=5,)
+            connect_timeout=5,
+        )
         return conexion
     except Exception as e:
-        db_logger.error(f'[CONEXION_BD] --> No se pudo conectar: {e}')
+        db_logger.error('[CONEXION_BD] --> No se pudo conectar: %s', e)
         raise
 
 
@@ -46,15 +54,19 @@ def gestionar_conexion() -> Generator[PgConnection, None, None]:
     except Exception as e:
         #Revertimos cambios pendientes si ocurrió algún fallo durante la operación
         if conexion is not None and conexion.closed == 0:
-            try: conexion.rollback()
-            except Exception: pass
-        db_logger.error(f'[TRANSACCION_BD] --> Fallo en operación: {e}')
+            try:
+                conexion.rollback()
+            except Exception:
+                pass
+        db_logger.error('[TRANSACCION_BD] --> Fallo en operación: %s', e)
         raise
     finally:
         #Cerramos siempre la conexión si quedó abierta
         if conexion is not None and conexion.closed == 0:
-            try: conexion.close()
-            except Exception: pass
+            try:
+                conexion.close()
+            except Exception:
+                pass
 
 
 #----| Comprobación rápida de disponibilidad

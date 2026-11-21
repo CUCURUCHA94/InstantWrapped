@@ -1,18 +1,20 @@
+"""Test de los logs personalizados"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from src.backend.logs import PostgresHandler, logger_personalizado
-from unittest.mock import MagicMock, patch
-from logging.handlers import QueueHandler
-from config.settings import settings
+#--| Librerias Python
 from pathlib import Path
 import logging
+#--| Terceros
+from logging.handlers import QueueHandler
+from unittest.mock import MagicMock
 import pytest
-
+#--| Mis imports
+from src.backend.logs import PostgresHandler, logger_personalizado
+from config.settings import settings
 
 ## -- ## -- ## -- ## --| TEST|-- ## -- ## -- ## -- ##
-
 #----| Test de creación del logger y archivo físico
-def test_logger_personalizado(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_logger_personalizado(tmp_path: Path,
+                              monkeypatch: pytest.MonkeyPatch) -> None:
     """Verifica que obtener_logger cree el archivo .log y configure los handlers.
     
     Redirige LOGS_DIR a una carpeta temporal y comprueba que se añadan un
@@ -22,15 +24,17 @@ def test_logger_personalizado(
         tmp_path (Path): Carpeta temporal proporcionada por pytest.
         monkeypatch (pytest.MonkeyPatch): Utilidad de pytest para parchear atributos.
     """
-    ruta_logs_temp: Path = tmp_path / 'logs' #Carpeta aislada para la prueba
+    ruta_logs_temp: Path = tmp_path / 'logs'  #Carpeta aislada para la prueba
     monkeypatch.setattr(settings, 'LOGS_DIR', ruta_logs_temp)
-    logger: logging.Logger = logger_personalizado('modulo_test_archivo', 'test_archivo.log') #Crea logger de prueba
+    logger: logging.Logger = logger_personalizado(
+        'modulo_test_archivo', 'test_archivo.log')  #Crea logger de prueba
     mensaje_prueba: str = 'Mensaje de prueba en archivo'
     logger.info(mensaje_prueba)
 
     #Forzamos flush en los file handlers para leer el disco sin esperas
     for handler in logger.handlers:
-        if isinstance(handler, logging.FileHandler): handler.flush()
+        if isinstance(handler, logging.FileHandler):
+            handler.flush()
 
     archivo_esperado: Path = ruta_logs_temp / 'test_archivo.log'
     assert archivo_esperado.exists()
@@ -41,8 +45,8 @@ def test_logger_personalizado(
 
 
 #----| Test de no duplicar handlers
-def test_obtener_logger_duplicado(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_obtener_logger_duplicado(tmp_path: Path,
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
     """Comprueba que pedir el mismo logger dos veces no duplica sus handlers.
 
     Args:
@@ -50,9 +54,11 @@ def test_obtener_logger_duplicado(
         monkeypatch (pytest.MonkeyPatch): Utilidad de pytest para parchear atributos.
     """
     monkeypatch.setattr(settings, 'LOGS_DIR', tmp_path / 'logs')
-    logger_uno: logging.Logger = logger_personalizado('modulo_unico', 'unico.log')
+    logger_uno: logging.Logger = logger_personalizado('modulo_unico',
+                                                      'unico.log')
     cantidad_inicial: int = len(logger_uno.handlers)
-    logger_dos: logging.Logger = logger_personalizado('modulo_unico', 'unico.log') #Recupera el mismo logger
+    logger_dos: logging.Logger = logger_personalizado(
+        'modulo_unico', 'unico.log')  #Recupera el mismo logger
 
     assert logger_uno is logger_dos
     assert len(logger_dos.handlers) == cantidad_inicial
@@ -72,9 +78,13 @@ def test_postgres_insercion() -> None:
     handler: PostgresHandler = PostgresHandler()
     handler.conn = conexion_mock
 
-    registro: logging.LogRecord = logging.LogRecord(
-        name='TEST_PG', level=logging.INFO, pathname='test_logs.py',
-        lineno=10, msg='Log guardado en BD', args=(), exc_info=None)
+    registro: logging.LogRecord = logging.LogRecord(name='TEST_PG',
+                                                    level=logging.INFO,
+                                                    pathname='test_logs.py',
+                                                    lineno=10,
+                                                    msg='Log guardado en BD',
+                                                    args=(),
+                                                    exc_info=None)
     handler.emit(registro)
 
     cursor_mock.executemany.assert_called_once()
@@ -82,12 +92,11 @@ def test_postgres_insercion() -> None:
     datos_enviados: list = cursor_mock.executemany.call_args[0][1]
     assert 'INSERT INTO logs.logs' in query_enviada
     assert datos_enviados == [('INFO', 'TEST_PG', 'Log guardado en BD')]
-    handler.conn = None #Evita que close() intente cerrar un mock con closed == 0
+    handler.conn = None  #Evita que close() intente cerrar un mock con closed == 0
 
 
 #----| Test de manejo de error en PostgreSQL
-def test_postgres_errores(
-    capsys: pytest.CaptureFixture[str]) -> None:
+def test_postgres_errores(capsys: pytest.CaptureFixture[str]) -> None:
     """Comprueba que si falla la inserción se limpia la conexión y no revienta.
 
     Args:
@@ -101,9 +110,13 @@ def test_postgres_errores(
     handler: PostgresHandler = PostgresHandler()
     handler.conn = conexion_rota
 
-    registro: logging.LogRecord = logging.LogRecord(
-        name='TEST_ERROR',  level=logging.ERROR, pathname='test_logs.py',
-        lineno=25, msg='Error al insertar', args=(), exc_info=None)
+    registro: logging.LogRecord = logging.LogRecord(name='TEST_ERROR',
+                                                    level=logging.ERROR,
+                                                    pathname='test_logs.py',
+                                                    lineno=25,
+                                                    msg='Error al insertar',
+                                                    args=(),
+                                                    exc_info=None)
     handler.emit(registro)
 
     salida: str = capsys.readouterr().out
