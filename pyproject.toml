@@ -1,0 +1,5 @@
+[tool.pylint.messages_control]
+disable = [
+    "broad-exception-caught",
+    # puedes añadir aquí más reglas que no quieras que Pylint te revise
+]
