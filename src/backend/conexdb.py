@@ -11,18 +11,20 @@ from pathlib import Path
 from psycopg2.extensions import connection as PgConnection
 import psycopg2
 #--| Mis imports
-from src.backend.logs import logger_personalizado
 from config.settings import settings
-db_logger = logger_personalizado('BD_CONN', 'db.log')
 
 
 #----| Obtener conexión directa a PostgreSQL
-def crear_conexion() -> PgConnection:
+def crear_conexion(connect_timeout: int = 5) -> PgConnection:
     """Crea y devuelve una nueva conexión a PostgreSQL usando settings.
 
     Returns:
         PgConnection: Conexión abierta hacia la base de datos configurada.
     """
+    # pylint: disable=import-outside-toplevel
+    from src.backend.logs import logger_personalizado
+    db_logger = logger_personalizado('BD_CONN', 'db.log')
+
     try:  #Abrimos conexión con timeout para evitar bloqueos prolongados
         conexion: PgConnection = psycopg2.connect(
             host=settings.DB_HOST,
@@ -30,7 +32,7 @@ def crear_conexion() -> PgConnection:
             dbname=settings.DB_NAME,
             user=settings.DB_USER,
             password=settings.DB_PASSWORD,
-            connect_timeout=5,
+            connect_timeout=connect_timeout,
         )
         return conexion
     except Exception as e:
@@ -46,6 +48,9 @@ def gestionar_conexion() -> Generator[PgConnection, None, None]:
     Returns:
         Generator[PgConnection, None, None]: Generador que cede la conexión activa.
     """
+    # pylint: disable=import-outside-toplevel
+    from src.backend.logs import logger_personalizado
+    db_logger = logger_personalizado('BD_CONN', 'db.log')
     conexion: Optional[PgConnection] = None
     try:
         conexion = crear_conexion()

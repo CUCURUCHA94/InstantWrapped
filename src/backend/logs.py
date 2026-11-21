@@ -9,8 +9,8 @@ import atexit
 import queue
 #--| Terceros
 from psycopg2.extensions import connection as PgConnection
-import psycopg2
 #--| Mis imports
+from src.backend.conexdb import crear_conexion
 from config.settings import settings
 log_queue: queue.Queue = queue.Queue(-1)
 
@@ -28,7 +28,7 @@ class PostgresHandler(logging.Handler):
         super().__init__()
         self.conn: Optional[PgConnection] = None
 
-    #----| Obtener conexión
+#----| Obtener conexión
     def _obtener_conexion(self) -> PgConnection:
         """Devuelve una conexión activa a PostgreSQL o crea una nueva.
 
@@ -38,17 +38,12 @@ class PostgresHandler(logging.Handler):
         Returns:
             PgConnection: Conexión abierta a PostgreSQL con autocommit activado.
         """
-        #Abrimos o reabrimos la conexión solo si no existe o está cerrada
         if self.conn is None or self.conn.closed != 0:
-            self.conn = psycopg2.connect(
-                host=settings.DB_HOST,
-                port=settings.DB_PORT,
-                dbname=settings.DB_NAME,
-                user=settings.DB_USER,
-                password=settings.DB_PASSWORD,
-                connect_timeout=3,
-            )
-            self.conn.autocommit = True
+            #Reutilizamos la función centralizada con un timeout de 3s para logs
+            nueva_conexion = crear_conexion(connect_timeout=3)
+            nueva_conexion.autocommit = True
+            self.conn = nueva_conexion
+        assert self.conn is not None
         return self.conn
 
     #----| Insertar registro en PostgreSQL

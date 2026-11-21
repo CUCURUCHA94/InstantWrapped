@@ -90,14 +90,14 @@ class ClienteSpotify:
             except urllib.error.HTTPError as e:
                 if e.code == 404:  #Ruta no encontrada
                     self.requests_made += 1
-                    api_logger.warning('[404] --> Ruta no encontrada: %s', ruta)
+                    api_logger.warning('[404] --> Ruta no encontrada: %s',
+                                       ruta)
                     return None
                 if e.code == 429:  #Limite de peticiones
                     retry_after = int(e.headers.get('Retry-After', espera))
                     api_logger.warning(
                         '[RATE_LIMIT_429] --> Esperando %ss en %s',
-                        retry_after, ruta
-                    )
+                        retry_after, ruta)
                     time.sleep(retry_after)
                     espera = min(espera * 2, 60)
                     continue
@@ -107,9 +107,8 @@ class ClienteSpotify:
                     continue
                 if e.code in (500, 502, 503, 504):  #Errores de servidor
                     api_logger.warning(
-                        '[ERROR_SERVIDOR_%s] --> Reintentando en %ss',
-                        e.code, espera
-                    )
+                        '[ERROR_SERVIDOR_%s] --> Reintentando en %ss', e.code,
+                        espera)
                     time.sleep(espera)
                     espera = min(espera * 2, 60)
                     continue
@@ -158,7 +157,8 @@ def obtener_uris_canciones_pendientes(
         consulta += ' LIMIT %s'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            if limite is not None: cursor.execute(consulta, (limite, ))
+            if limite is not None:
+                cursor.execute(consulta, (limite, ))
             else: cursor.execute(consulta)
             filas = cursor.fetchall()
     return [fila[0] for fila in filas if fila[0]]
@@ -307,8 +307,8 @@ def enriquecer_canciones_y_albumes(limite: Optional[int] = None) -> None:
     uris_canciones: List[str] = obtener_uris_canciones_pendientes(
         limite=limite)
     albumes_vistos_sesion: Set[str] = set()
-    api_logger.info(
-        '[INICIO_LLENADO] --> Canciones pendientes: %s', len(uris_canciones))
+    api_logger.info('[INICIO_LLENADO] --> Canciones pendientes: %s',
+                    len(uris_canciones))
 
     for indice, uri_cancion in enumerate(uris_canciones, start=1):
         track_id: Optional[str] = extraer_id_spotify(uri_cancion,
@@ -317,9 +317,8 @@ def enriquecer_canciones_y_albumes(limite: Optional[int] = None) -> None:
             continue
         datos_track = cliente.obtener_json(f'/tracks/{track_id}')
         if datos_track is None:
-            api_logger.warning(
-                '[TRACK_404] --> [%s/%s] %s', indice, len(uris_canciones), uri_cancion
-            )
+            api_logger.warning('[TRACK_404] --> [%s/%s] %s', indice,
+                               len(uris_canciones), uri_cancion)
             continue
         album_uri: Optional[str] = guardar_cancion_api(datos_track)
         album_id: Optional[str] = extraer_id_spotify(album_uri,
@@ -335,8 +334,7 @@ def enriquecer_canciones_y_albumes(limite: Optional[int] = None) -> None:
                     guardar_album_api(datos_album)
         if indice % 25 == 0 or indice == len(uris_canciones):
             api_logger.info(
-                '[PROGRESO_ENRIQUECIMIENTO] --> %s/%s (peticiones=%s)',
-                indice, len(uris_canciones), cliente.requests_made)
-    api_logger.info(
-        '[COMPLETADO] --> Total peticiones realizadas: %s', cliente.requests_made
-    )
+                '[PROGRESO_ENRIQUECIMIENTO] --> %s/%s (peticiones=%s)', indice,
+                len(uris_canciones), cliente.requests_made)
+    api_logger.info('[COMPLETADO] --> Total peticiones realizadas: %s',
+                    cliente.requests_made)

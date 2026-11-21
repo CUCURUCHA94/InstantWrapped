@@ -1,4 +1,5 @@
 """Configuracion de todos los ajustes cargados desde el entorno"""
+# pylint: disable=too-few-public-methods
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from pathlib import Path
@@ -81,7 +82,8 @@ class Settings:
         'SPOTIFY_CLIENT_ID': SPOTIFY_CLIENT_ID,
         'SPOTIFY_CLIENT_SECRET': SPOTIFY_CLIENT_SECRET,
     }
-    _faltantes = [n for n, v in _obligatorias.items() if not v]
+    _faltantes = [n for n, v in _obligatorias.items()
+                    if v is None or (isinstance(v, str) and not v.strip() and n != 'DB_PASSWORD')]
     if _faltantes:
         raise SystemExit('Faltan variables en el .env: ' +
                          ', '.join(_faltantes))

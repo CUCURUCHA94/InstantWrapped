@@ -1,4 +1,5 @@
 """Test de ejecucion del cli"""
+# pylint: disable=duplicate-code
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from pathlib import Path

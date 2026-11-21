@@ -1,12 +1,12 @@
 """Test de los ajustes"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from pathlib import Path  
+from pathlib import Path
 from config.settings import settings
 
 
 
 ## -- ## -- ## -- ## --| TEST|-- ## -- ## -- ## -- ##
- 
+
 #----| Test de directorios
 def test_settings_rutas_existen() -> None:
     """Verifica que los directorios configurados existan en disco."""
@@ -23,4 +23,3 @@ def test_settings_tipos_datos() -> None:
     assert isinstance(settings.TELEGRAM_USER_ID, int)
     assert isinstance(settings.BASE_DIR, Path)
     assert isinstance(settings.LOGS_DIR, Path)
-    
