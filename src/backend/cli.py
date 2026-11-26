@@ -6,6 +6,7 @@ import sys
 #--| Mis imports
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
 from config.settings import settings
@@ -87,6 +88,61 @@ def imprimir_estadisticas_generales(limite_top: int = 5) -> None:
     print(f"Modo incógnito         : {patrones['incognito']}\n")
 
 
+#----| Impresión en terminal del diccionario de estadísticas por artista
+def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
+    """Obtiene e imprime en consola las estadísticas de un artista concreto.
+
+    Args:
+        id_artista (str): Identificador del artista.
+        limite_top (int): Número de canciones en el ranking top.
+    """
+    datos = obtener_estadisticas_artistas(id_artista=id_artista, limite_top=limite_top)
+    if not datos:
+        print(f"\nNo se encontraron datos para el artista con ID: '{id_artista}'\n")
+        return
+
+    art = datos['artista']
+    totales = datos['totales']
+    tiempos = datos['tiempos_ms']
+    tops = datos['tops']
+    patrones = datos['patrones']
+    cobertura = datos['cobertura_catalogo']
+
+    print(f"\n=== ESTADÍSTICAS DEL ARTISTA: {art['nombre']} ({art['id']}) ===")
+    print(f"Reproducciones totales  : {totales['reproducciones']}")
+    print(f" % sobre repros globales: {totales['porcentaje_escucha_reproducciones']}%")
+    print(f" % sobre tiempo global  : {totales['porcentaje_escucha_tiempo']}%")
+    print(f"Canciones distintas     : {totales['canciones_distintas']} (Principales: {totales['canciones_principales']}, Colabs: {totales['colaboraciones']})")
+    print(f"Ratio de repetición     : {totales['ratio_repeticion']}")
+
+    print('\n=== TIEMPOS DE ESCUCHA ===')
+    print(f"Tiempo total            : {formatear_ms(tiempos['total'])}")
+    print(f"Duración promedio       : {round(tiempos['promedio'] / 60000, 2)} min")
+    print(f"Duración máxima         : {formatear_ms(tiempos['maximo'])}")
+    print(f"Duración mínima         : {formatear_ms(tiempos['minimo'])}")
+
+    print('\n=== DESTACADOS (TOPS) ===')
+    top_c = tops['cancion_mas_escuchada']
+    if top_c['nombre']:
+        print(f"Canción top             : {top_c['nombre']} ({top_c['reproducciones']} rep | Dominación: {top_c['dominacion_porcentaje']}%)")
+    top_a = tops['album_mas_escuchado']
+    if top_a['nombre']:
+        print(f"Álbum top               : {top_a['nombre']} ({top_a['reproducciones']} rep)")
+
+    print(f"\n=== TOP {limite_top} CANCIONES DEL ARTISTA ===")
+    for idx, (nombre, rep, ms) in enumerate(tops['ranking_canciones'], 1):
+        print(f'  {idx}. {nombre} - {rep} rep ({formatear_ms(ms)})')
+
+    print('\n=== PATRONES DE ESCUCHA ===')
+    print(f"Saltos totales          : {patrones['saltos_totales']} (Tasa de saltos: {patrones['tasa_saltos']}%)")
+    print(f"Finalizaciones          : {patrones['finalizaciones_totales']} (Tasa de finalización: {patrones['tasa_finalizacion']}%)")
+    print(f"Modo incógnito          : {patrones['incognito_totales']}")
+
+    print('\n=== COBERTURA DEL CATÁLOGO ===')
+    print(f"Cobertura total         : {cobertura['canciones_historial_escuchadas']}/{cobertura['canciones_historial_total']} canciones ({cobertura['porcentaje_cobertura_total']}%)")
+    print(f"Cobertura artista pcpal : {cobertura['canciones_principal_escuchadas']}/{cobertura['canciones_principal_total']} canciones ({cobertura['porcentaje_cobertura_principal']}%\n)")
+
+
 #----| Comandos CLI
 def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
@@ -121,6 +177,11 @@ def comando_general(args: argparse.Namespace) -> None:
     imprimir_estadisticas_generales(limite_top=args.top)
 
 
+def comando_artista(args: argparse.Namespace) -> None:
+    """Muestra estadísticas por artista desde analisis."""
+    imprimir_estadisticas_artista(id_artista=args.id, limite_top=args.top)
+
+
 #----| Parser principal de argumentos
 def construir_parser() -> argparse.ArgumentParser:
     """Crea y configura el parser principal del CLI."""
@@ -133,15 +194,15 @@ def construir_parser() -> argparse.ArgumentParser:
     p_imp = subparsers.add_parser(
         'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
     p_imp.add_argument('--lote',
-                       type=int,
-                       default=BATCH_DEF,
-                       help='Tamaño de lote.')
+                        type=int,
+                        default=BATCH_DEF,
+                        help='Tamaño de lote.')
     p_imp.add_argument('--sin-mover',
-                       action='store_true',
-                       help='No mueve archivos a PROC_DIR.')
+                        action='store_true',
+                        help='No mueve archivos a PROC_DIR.')
 
     subparsers.add_parser('transformar',
-                          help='Ejecuta 3_transformacion.sql hacia analisis.')
+                            help='Ejecuta 3_transformacion.sql hacia analisis.')
 
     p_pipe = subparsers.add_parser(
         'pipeline', help='Ejecuta importar y después transformar.')
@@ -154,11 +215,22 @@ def construir_parser() -> argparse.ArgumentParser:
                         help='No mueve archivos a PROC_DIR.')
 
     p_gen = subparsers.add_parser('general',
-                                  help='Muestra estadísticas generales.')
+                                    help='Muestra estadísticas generales.')
     p_gen.add_argument('--top',
-                       type=int,
-                       default=5,
-                       help='Límite de elementos en los tops.')
+                        type=int,
+                        default=5,
+                        help='Límite de elementos en los tops.')
+
+    p_art = subparsers.add_parser('artista',
+                                    help='Muestra estadísticas por artista.')
+    p_art.add_argument('--id',
+                        type=str,
+                        required=True,
+                        help='ID del artista en el esquema analisis.')
+    p_art.add_argument('--top',
+                        type=int,
+                        default=5,
+                        help='Límite de elementos en los tops.')
 
     return parser
 
@@ -174,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
         'importar': comando_importar,
         'transformar': comando_transformar,
         'pipeline': comando_pipeline,
-        'general': comando_general
+        'general': comando_general,
+        'artista': comando_artista,
     }
 
     try:

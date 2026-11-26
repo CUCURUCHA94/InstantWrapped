@@ -1,5 +1,7 @@
 #NO GUARDAR LOS DATOS DEL HISTORIAL
 data/*
+.gooseignore
+.goosehints
 
 
 # Byte-compiled / optimized / DLL files
