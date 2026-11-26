@@ -216,3 +216,4 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
         'momentos': momentos,
         'patrones': patrones,
     }
+

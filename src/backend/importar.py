@@ -15,6 +15,10 @@ importar_logger = logger_personalizado('IMPORTAR_JSON', 'importar.log')
 BATCH_DEF: int = 5000
 
 
+#TODO: Hacer inicialización del esquema
+#TODO: Filtrado de los datos (menor <15s + >7m etc.)
+
+
 #----| Evitar sobrescribir archivos con el mismo nombre en PROC_DIR
 def obtener_ruta_destino(carpeta_destino: Path, nombre_archivo: str) -> Path:
     """Devuelve una ruta en carpeta_destino que sobrescribiendo si ya existe.
@@ -93,7 +97,7 @@ def insertar_lote_reproducciones(lote: List[Tuple[Any, ...]]) -> int:
 
 #----| Procesamiento de un archivo JSON completo en bloques
 def importar_archivo_json(ruta_archivo: Path,
-                          tamano_lote: int = BATCH_DEF) -> int:
+                            tamano_lote: int = BATCH_DEF) -> int:
     """Lee un archivo JSON en bloques e inserta sus reproducciones en raw.reproducciones.
 
     Args:
@@ -135,9 +139,9 @@ def importar_archivo_json(ruta_archivo: Path,
 
 #----| Entrada principal: recorrer ENTR_DIR y mover a PROC_DIR
 def importar_json_entrante(carpeta_entrada: Optional[Path] = None,
-                           carpeta_procesado: Optional[Path] = None,
-                           mover_procesados: bool = True,
-                           tamano_lote: int = BATCH_DEF) -> int:
+                            carpeta_procesado: Optional[Path] = None,
+                            mover_procesados: bool = True,
+                            tamano_lote: int = BATCH_DEF) -> int:
     """Importa todos los archivos .json de ENTR_DIR y opcionalmente los mueve a PROC_DIR.
 
     Args:
