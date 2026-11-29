@@ -51,6 +51,12 @@ class Settings:
                                       'https://api.spotify.com/v1')
     SPOTIFY_TOKEN_URL: str = os.getenv(
         'SPOTIFY_TOKEN_URL', 'https://accounts.spotify.com/api/token')
+    SPOTIFY_PAUSA_S: float = float(os.getenv('SPOTIFY_PAUSA_S', '0.25'))
+    SPOTIFY_ESPERA_MAX_S: int = int(os.getenv('SPOTIFY_ESPERA_MAX_S', '900'))
+    SPOTIFY_MAX_ERRORES_SEGUIDOS: int = int(
+        os.getenv('SPOTIFY_MAX_ERRORES_SEGUIDOS', '20'))
+    SPOTIFY_EXPORT_CADA: int = int(os.getenv('SPOTIFY_EXPORT_CADA', '2000'))
+    SPOTIFY_EXPORT_DIR: Path = DATA_DIR / 'spotify'
 
     #----| Entorno
     ENVIRONMENT: str = os.getenv('ENVIRONMENT', 'development')
@@ -73,6 +79,7 @@ class Settings:
         cls.ENTR_DIR.mkdir(parents=True, exist_ok=True)
         cls.PROC_DIR.mkdir(parents=True, exist_ok=True)
         cls.GRAF_DIR.mkdir(parents=True, exist_ok=True)
+        cls.SPOTIFY_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
 
     #----| Validación (se ejecuta al importar settings)
     _obligatorias = {
