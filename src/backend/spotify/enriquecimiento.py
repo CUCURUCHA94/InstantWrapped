@@ -1,0 +1,462 @@
+"""Orquesta el enriquecimiento de datos mediante la API de Spotify."""
+#----| IMPORTS
+import argparse
+import signal
+import sys
+import threading
+from typing import Dict, List, Optional, Tuple
+
+from config.settings import settings
+from src.backend.conexdb import gestionar_conexion
+from src.backend.logs import logger_personalizado
+from src.backend.spotify.spotify import (
+    ClienteSpotify,
+    CuotaExcedida,
+    EsperaExcesiva,
+    consultar_y_cachear,
+    encolar,
+    extraer_id_spotify,
+    reintentar_errores,
+    siguientes_pendientes,
+)
+from src.backend.spotify.spotify_exportar import exportar_cache, exportar_csv
+from src.backend.spotify.spotify_guardado import aplicar_cache
+
+
+#----| Variables importantes
+enriquecimiento_logger = logger_personalizado(
+    'ENRIQUECIMIENTO', 'spotify.log')
+_LOCK_ADVISORY_ID: int = 187946211
+_TAMANO_LOTE: int = 50
+_TIPOS: Tuple[str, ...] = (
+    'track',
+    'artist',
+    'artist_albums',
+    'album_tracks',
+)
+
+
+class _ParadaSolicitada(Exception):
+    """Indica que se solicitó terminar después de la operación en curso."""
+
+
+class _MaximoErrores(Exception):
+    """Indica que se alcanzó el límite de errores consecutivos."""
+
+
+def _comprobar_parada(evento_parada: threading.Event) -> None:
+    """Interrumpe el flujo cuando se recibió una señal.
+
+    Args:
+        evento_parada (threading.Event): Señal de parada recibida.
+
+    Returns:
+        None: No devuelve valor; lanza una excepción si se solicitó parar.
+    """
+    if evento_parada.is_set():
+        raise _ParadaSolicitada()
+
+
+def _encolar_canciones(limite_canciones: Optional[int],
+                       evento_parada: threading.Event) -> None:
+    """Encola canciones Spotify aún no enriquecidas, priorizando reproducciones.
+
+    Args:
+        limite_canciones (Optional[int]): Máximo de canciones a encolar.
+        evento_parada (threading.Event): Señal de parada recibida.
+
+    Returns:
+        None: Encola las canciones elegibles.
+    """
+    consulta = """
+        SELECT dc.uri_original, COUNT(r.id_reproduccion)::BIGINT AS prioridad
+        FROM analisis.dim_cancion AS dc
+        LEFT JOIN analisis.reproduccion AS r
+            ON r.id_cancion = dc.id_cancion
+        WHERE dc.uri_original LIKE 'spotify:track:%%'
+          AND dc.enriquecida_api = FALSE
+        GROUP BY dc.id_cancion, dc.uri_original
+        ORDER BY prioridad DESC, dc.uri_original
+    """
+    parametros: Tuple[int, ...] = ()
+    if limite_canciones is not None:
+        consulta += ' LIMIT %s'
+        parametros = (limite_canciones,)
+
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta, parametros)
+            filas = cursor.fetchall()
+
+    for uri, prioridad in filas:
+        _comprobar_parada(evento_parada)
+        spotify_id = extraer_id_spotify(uri, 'spotify:track:')
+        if spotify_id:
+            encolar('track', spotify_id, int(prioridad or 0))
+
+
+def _obtener_prioridades_artistas(
+        evento_parada: threading.Event) -> List[Tuple[str, int]]:
+    """Calcula el tiempo escuchado por artista y lo encola para consulta.
+
+    Args:
+        evento_parada (threading.Event): Señal de parada recibida.
+
+    Returns:
+        List[Tuple[str, int]]: URI y prioridad de cada artista válido.
+    """
+    consulta = """
+        SELECT da.spotify_uri,
+               COALESCE(SUM(r.ms_played), 0)::BIGINT AS prioridad
+        FROM analisis.dim_artista AS da
+        LEFT JOIN analisis.artista_cancion AS ac
+            ON ac.id_artista = da.id_artista
+        LEFT JOIN analisis.reproduccion AS r
+            ON r.id_cancion = ac.id_cancion
+        WHERE da.spotify_uri IS NOT NULL
+        GROUP BY da.id_artista, da.spotify_uri
+        ORDER BY prioridad DESC, da.spotify_uri
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta)
+            filas = cursor.fetchall()
+
+    artistas: List[Tuple[str, int]] = []
+    for uri, prioridad in filas:
+        _comprobar_parada(evento_parada)
+        spotify_id = extraer_id_spotify(uri, 'spotify:artist:')
+        if not spotify_id:
+            continue
+        prioridad_artista = int(prioridad or 0)
+        encolar('artist', spotify_id, prioridad_artista)
+        artistas.append((str(uri), prioridad_artista))
+    return artistas
+
+
+def _encolar_albumes_artista(
+        artistas: List[Tuple[str, int]],
+        evento_parada: threading.Event) -> None:
+    """Encola las consultas de álbumes de los artistas priorizados.
+
+    Args:
+        artistas (List[Tuple[str, int]]): URI y prioridad de cada artista.
+        evento_parada (threading.Event): Señal de parada recibida.
+
+    Returns:
+        None: Encola las consultas de álbumes de artista.
+    """
+    for uri, prioridad in artistas:
+        _comprobar_parada(evento_parada)
+        spotify_id = extraer_id_spotify(uri, 'spotify:artist:')
+        if spotify_id:
+            encolar('artist_albums', spotify_id, prioridad)
+
+
+def _encolar_canciones_albumes(
+        artistas: List[Tuple[str, int]],
+        evento_parada: threading.Event) -> None:
+    """Encola álbumes únicos del catálogo heredando prioridad del artista.
+
+    Args:
+        artistas (List[Tuple[str, int]]): URI y prioridad de cada artista.
+        evento_parada (threading.Event): Señal de parada recibida.
+
+    Returns:
+        None: Encola las consultas de canciones de álbum.
+    """
+    uris_artistas = [uri for uri, _ in artistas]
+    if not uris_artistas:
+        return
+
+    consulta = """
+        WITH prioridades AS (
+            SELECT da.spotify_uri,
+                   COALESCE(SUM(r.ms_played), 0)::BIGINT AS prioridad
+            FROM analisis.dim_artista AS da
+            LEFT JOIN analisis.artista_cancion AS ac
+                ON ac.id_artista = da.id_artista
+            LEFT JOIN analisis.reproduccion AS r
+                ON r.id_cancion = ac.id_cancion
+            WHERE da.spotify_uri = ANY(%s)
+            GROUP BY da.id_artista, da.spotify_uri
+        )
+        SELECT ca.spotify_uri, MAX(prioridades.prioridad) AS prioridad
+        FROM analisis.catalogo_album AS ca
+        JOIN prioridades ON prioridades.spotify_uri = ca.uri_artista
+        GROUP BY ca.spotify_uri
+        ORDER BY prioridad DESC, ca.spotify_uri
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta, (uris_artistas,))
+            filas = cursor.fetchall()
+
+    for uri_album, prioridad in filas:
+        _comprobar_parada(evento_parada)
+        spotify_id = extraer_id_spotify(uri_album, 'spotify:album:')
+        if spotify_id:
+            encolar('album_tracks', spotify_id, int(prioridad or 0))
+
+
+def _registrar_progreso(hechas: Dict[str, int], total: int) -> None:
+    """Registra peticiones procesadas y elementos todavía pendientes por tipo.
+
+    Args:
+        hechas (Dict[str, int]): Peticiones procesadas en esta ejecución.
+        total (int): Número total de peticiones procesadas en esta ejecución.
+    """
+    consulta = """
+        SELECT tipo, COUNT(*)
+        FROM cache_spotify.peticion
+        WHERE estado = 'pendiente'
+        GROUP BY tipo
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta)
+            pendientes = dict(cursor.fetchall())
+
+    for tipo in _TIPOS:
+        enriquecimiento_logger.info(
+            '[PROGRESO] --> tipo=%s hechas=%s pendientes=%s total=%s',
+            tipo, hechas[tipo], pendientes.get(tipo, 0), total)
+
+
+def _procesar_tipo(
+        cliente: ClienteSpotify,
+        tipo: str,
+        evento_parada: threading.Event,
+        hechas: Dict[str, int],
+        peticiones: Dict[str, int],
+        errores_seguidos: Dict[str, int],
+) -> None:
+    """Procesa los pendientes de un tipo en lotes reanudables.
+
+    Args:
+        cliente (ClienteSpotify): Cliente de la API de Spotify.
+        tipo (str): Tipo de petición que se va a procesar.
+        evento_parada (threading.Event): Señal de parada recibida.
+        hechas (Dict[str, int]): Contador de peticiones por tipo.
+        peticiones (Dict[str, int]): Contador global de peticiones.
+        errores_seguidos (Dict[str, int]): Contador consecutivo mutable.
+
+    Returns:
+        None: Procesa los pendientes hasta agotarlos o recibir una parada.
+    """
+    while True:
+        _comprobar_parada(evento_parada)
+        ids = siguientes_pendientes(tipo, _TAMANO_LOTE)
+        if not ids:
+            return
+
+        for spotify_id in ids:
+            _comprobar_parada(evento_parada)
+            estado = consultar_y_cachear(cliente, tipo, spotify_id)
+            hechas[tipo] += 1
+            peticiones['total'] += 1
+            _comprobar_parada(evento_parada)
+
+            if peticiones['total'] % 100 == 0:
+                aplicar_cache()
+                _registrar_progreso(hechas, peticiones['total'])
+                _comprobar_parada(evento_parada)
+
+            export_cada = settings.SPOTIFY_EXPORT_CADA
+            if export_cada > 0 and peticiones['total'] % export_cada == 0:
+                exportar_cache()
+                _comprobar_parada(evento_parada)
+
+            if estado == 'error':
+                errores_seguidos['total'] += 1
+                enriquecimiento_logger.warning(
+                    '[ERROR_CONSECUTIVO] --> tipo=%s id=%s consecutivos=%s',
+                    tipo, spotify_id, errores_seguidos['total'])
+                if errores_seguidos['total'] >= settings.SPOTIFY_MAX_ERRORES_SEGUIDOS:
+                    raise _MaximoErrores()
+                if errores_seguidos['total'] % 5 == 0:
+                    enriquecimiento_logger.warning(
+                        '[PAUSA_ERRORES] --> 60 segundos tras %s errores',
+                        errores_seguidos['total'])
+                    if evento_parada.wait(60):
+                        raise _ParadaSolicitada()
+            else:
+                errores_seguidos['total'] = 0
+
+            _comprobar_parada(evento_parada)
+
+
+def _limpiar_salida() -> None:
+    """Aplica caché y exporta sus datos al terminar, registrando fallos.
+
+    Returns:
+        None: Intenta cada operación de limpieza una sola vez.
+    """
+    for nombre, operacion in (
+            ('aplicar_cache', aplicar_cache),
+            ('exportar_cache', exportar_cache),
+            ('exportar_csv', exportar_csv)):
+        try:
+            operacion()
+        except Exception as error:
+            enriquecimiento_logger.exception(
+                '[LIMPIEZA_FALLIDA] --> operacion=%s error=%s',
+                nombre, error)
+
+
+def ejecutar_enriquecimiento(
+        limite_canciones: Optional[int] = None) -> int:
+    """Ejecuta el enriquecimiento de Spotify por fases y conserva el progreso.
+
+    Args:
+        limite_canciones (Optional[int]): Límite de canciones a encolar; útil
+            para pruebas o ejecuciones acotadas.
+
+    Returns:
+        int: 0 si terminó, 2 por errores consecutivos, 3 por cuota o espera
+            excesiva y 130 si se solicitó parar.
+    """
+    if limite_canciones is not None and limite_canciones < 0:
+        raise ValueError('limite_canciones no puede ser negativo')
+
+    evento_parada = threading.Event()
+    manejadores_anteriores = {}
+
+    def solicitar_parada(_signum: int, _frame: object) -> None:
+        """Solicita una parada ordenada al terminar la operación en curso."""
+        evento_parada.set()
+
+    if threading.current_thread() is threading.main_thread():
+        for senal in (signal.SIGINT, signal.SIGTERM):
+            manejadores_anteriores[senal] = signal.getsignal(senal)
+            signal.signal(senal, solicitar_parada)
+
+    codigo_salida = 0
+    lock_adquirido = False
+    hechas: Dict[str, int] = {tipo: 0 for tipo in _TIPOS}
+    peticiones: Dict[str, int] = {'total': 0}
+    errores_seguidos: Dict[str, int] = {'total': 0}
+    enriquecimiento_logger.info(
+        '[INICIO] --> limite_canciones=%s', limite_canciones)
+
+    try:
+        with gestionar_conexion() as conexion_lock:
+            try:
+                with conexion_lock.cursor() as cursor:
+                    cursor.execute(
+                        'SELECT pg_try_advisory_lock(%s)',
+                        (_LOCK_ADVISORY_ID,))
+                    lock_adquirido = bool(cursor.fetchone()[0])
+                conexion_lock.commit()
+
+                if not lock_adquirido:
+                    enriquecimiento_logger.warning(
+                        '[EJECUCION_EXISTENTE] --> Ya hay un enriquecimiento activo')
+                    return 0
+
+                try:
+                    _comprobar_parada(evento_parada)
+                    reintentar_errores()
+                    _comprobar_parada(evento_parada)
+                    if not settings.SPOTIFY_CLIENT_ID or not settings.SPOTIFY_CLIENT_SECRET:
+                        raise ValueError(
+                            'Faltan credenciales de Spotify configuradas')
+                    cliente = ClienteSpotify(
+                        settings.SPOTIFY_CLIENT_ID,
+                        settings.SPOTIFY_CLIENT_SECRET)
+
+                    _encolar_canciones(limite_canciones, evento_parada)
+                    _procesar_tipo(
+                        cliente, 'track', evento_parada, hechas, peticiones,
+                        errores_seguidos)
+                    aplicar_cache('track')
+
+                    artistas = _obtener_prioridades_artistas(evento_parada)
+                    _procesar_tipo(
+                        cliente, 'artist', evento_parada, hechas, peticiones,
+                        errores_seguidos)
+                    aplicar_cache('artist')
+
+                    _encolar_albumes_artista(artistas, evento_parada)
+                    _procesar_tipo(
+                        cliente, 'artist_albums', evento_parada, hechas,
+                        peticiones, errores_seguidos)
+                    aplicar_cache('artist_albums')
+
+                    _encolar_canciones_albumes(artistas, evento_parada)
+                    _procesar_tipo(
+                        cliente, 'album_tracks', evento_parada, hechas,
+                        peticiones, errores_seguidos)
+                    aplicar_cache('album_tracks')
+                    _comprobar_parada(evento_parada)
+                except CuotaExcedida as error:
+                    codigo_salida = 3
+                    enriquecimiento_logger.warning(
+                        '[CUOTA_EXCEDIDA] --> motivo=%s tiempo_restante=no_indicado',
+                        error)
+                except EsperaExcesiva as error:
+                    codigo_salida = 3
+                    enriquecimiento_logger.warning(
+                        '[ESPERA_EXCESIVA] --> motivo=%s tiempo_restante=%s segundos',
+                        error, error.segundos)
+                except _MaximoErrores:
+                    codigo_salida = 2
+                    enriquecimiento_logger.error(
+                        '[LIMITE_ERRORES] --> alcanzados %s errores consecutivos',
+                        errores_seguidos['total'])
+                except (_ParadaSolicitada, KeyboardInterrupt):
+                    codigo_salida = 130
+                    enriquecimiento_logger.info(
+                        '[PARADA_SOLICITADA] --> se terminará limpiamente')
+                finally:
+                    if lock_adquirido:
+                        _limpiar_salida()
+                        try:
+                            with conexion_lock.cursor() as cursor:
+                                cursor.execute(
+                                    'SELECT pg_advisory_unlock(%s)',
+                                    (_LOCK_ADVISORY_ID,))
+                                liberado = bool(cursor.fetchone()[0])
+                            conexion_lock.commit()
+                            if not liberado:
+                                enriquecimiento_logger.error(
+                                    '[LOCK_NO_LIBERADO] --> id=%s',
+                                    _LOCK_ADVISORY_ID)
+                        except Exception as error:
+                            enriquecimiento_logger.exception(
+                                '[ERROR_LIBERANDO_LOCK] --> %s', error)
+            except Exception as error:
+                enriquecimiento_logger.exception(
+                    '[ERROR_INESPERADO] --> %s', error)
+                raise
+    finally:
+        for senal, manejador in manejadores_anteriores.items():
+            signal.signal(senal, manejador)
+        enriquecimiento_logger.info(
+            '[FIN] --> codigo=%s lock_adquirido=%s peticiones=%s hechas=%s errores_seguidos=%s',
+            codigo_salida, lock_adquirido, peticiones['total'], hechas,
+            errores_seguidos['total'])
+
+    return codigo_salida
+
+
+def main() -> None:
+    """Procesa los argumentos y ejecuta el enriquecimiento.
+
+    Returns:
+        None: Finaliza el proceso con el código de salida del enriquecimiento.
+    """
+    parser = argparse.ArgumentParser(
+        description='Enriquece las dimensiones con datos de Spotify.')
+    parser.add_argument(
+        '--limite-canciones',
+        type=int,
+        default=None,
+        metavar='N',
+        help='Máximo de canciones a encolar.')
+    argumentos = parser.parse_args()
+    sys.exit(ejecutar_enriquecimiento(argumentos.limite_canciones))
+
+
+if __name__ == '__main__':
+    main()
