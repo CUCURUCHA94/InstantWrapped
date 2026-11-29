@@ -2,7 +2,9 @@
 # pylint: disable=too-few-public-methods
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
-from typing import Any, Dict, List, Optional
+from collections import deque
+from datetime import datetime
+from typing import Any, Deque, Dict, List, Optional
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -25,6 +27,23 @@ api_logger = logger_personalizado('SPOTIFY_API', 'spotify.log')
 #----| Errores específicos de la API de Spotify
 class CuotaExcedida(Exception):
     """Indica que Spotify ha agotado la cuota de la aplicación."""
+
+    def __init__(
+        self,
+        motivo: str,
+        peticiones_ultima_hora: int = 0,
+        hora_429: str = '',
+    ) -> None:
+        """Inicializa el error con el conteo de peticiones y la hora del 429.
+
+        Args:
+            motivo (str): Cuerpo o descripción devuelta por Spotify.
+            peticiones_ultima_hora (int): Peticiones hechas en los últimos 3600s.
+            hora_429 (str): Marca temporal ISO del momento del 429.
+        """
+        self.peticiones_ultima_hora: int = peticiones_ultima_hora
+        self.hora_429: str = hora_429
+        super().__init__(motivo)
 
 
 class EsperaExcesiva(Exception):
@@ -63,6 +82,8 @@ class ClienteSpotify:
         self.token: Optional[str] = None
         self.token_expires: float = 0.0
         self.requests_made: int = 0
+        self._ultima_peticion: float = 0.0
+        self._timestamps_peticiones: Deque[float] = deque()
 
     #----| Renovar el token de Spotify
     def _renovar_token(self) -> None:
@@ -117,12 +138,24 @@ class ClienteSpotify:
             try:
                 if not self.token or time.time() >= self.token_expires:
                     self._renovar_token()
+                ahora_mono = time.monotonic()
+                pausa_minima = max(1.0, settings.SPOTIFY_PAUSA_S)
+                if self._ultima_peticion > 0:
+                    transcurrido = ahora_mono - self._ultima_peticion
+                    if transcurrido < pausa_minima:
+                        time.sleep(pausa_minima - transcurrido)
+                self._ultima_peticion = time.monotonic()
                 peticion = urllib.request.Request(url)
                 peticion.add_header('Authorization', f'Bearer {self.token}')
                 self.requests_made += 1
+                ahora_wall = time.time()
+                self._timestamps_peticiones.append(ahora_wall)
+                hace_una_hora = ahora_wall - 3600
+                while (self._timestamps_peticiones
+                       and self._timestamps_peticiones[0] < hace_una_hora):
+                    self._timestamps_peticiones.popleft()
                 with urllib.request.urlopen(peticion, timeout=30) as respuesta:
                     datos = json.loads(respuesta.read().decode('utf-8'))
-                time.sleep(settings.SPOTIFY_PAUSA_S)
                 return datos
             except urllib.error.HTTPError as e:
                 if e.code == 404:  #Ruta no encontrada
@@ -132,7 +165,18 @@ class ClienteSpotify:
                 if e.code == 429:  #Limite de peticiones
                     cuerpo = e.read().decode('utf-8', errors='replace')
                     if 'QUOTA_EXCEEDED' in cuerpo.upper():
-                        raise CuotaExcedida(cuerpo)
+                        ahora_429 = time.time()
+                        hace_una_hora = ahora_429 - 3600
+                        peticiones_ultima_hora = sum(
+                            1 for ts in self._timestamps_peticiones
+                            if ts >= hace_una_hora)
+                        hora_429 = datetime.now().astimezone().isoformat(
+                            timespec='seconds')
+                        raise CuotaExcedida(
+                            cuerpo,
+                            peticiones_ultima_hora=peticiones_ultima_hora,
+                            hora_429=hora_429,
+                        )
                     retry_after = e.headers.get('Retry-After')
                     try:
                         espera = (float(retry_after)
@@ -195,7 +239,7 @@ class ClienteSpotify:
             Optional[List[Dict[str, Any]]]: Elementos concatenados o None si el primer GET devuelve 404.
         """
         parametros = dict(params or {})
-        parametros['limit'] = 50
+        parametros.setdefault('limit', 50)
         respuesta = self.obtener_json(ruta, parametros)
         if respuesta is None:
             return None
@@ -297,7 +341,10 @@ def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
         elif tipo == 'artist_albums':
             elementos = cliente.obtener_paginado(
                 f'/artists/{spotify_id}/albums',
-                {'include_groups': 'album,single,compilation'},
+                {
+                    'include_groups': 'album,single,compilation',
+                    'limit': 10,
+                },
             )
             respuesta = {'items': elementos} if elementos is not None else None
         elif tipo == 'album_tracks':
@@ -308,6 +355,14 @@ def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
             raise ValueError(f'Tipo de petición Spotify no válido: {tipo}')
     except (CuotaExcedida, EsperaExcesiva):
         raise
+    except urllib.error.HTTPError as error:
+        cuerpo = error.read().decode('utf-8', errors='replace')
+        detalle = f'{error} | url={error.url} | body={cuerpo}'
+        api_logger.error(
+            '[CACHE_ERROR] --> Falló %s:%s: %s', tipo, spotify_id, detalle)
+        estado = 'error'
+        respuesta_json = None
+        ultimo_error = detalle
     except Exception as error:
         api_logger.error(
             '[CACHE_ERROR] --> Falló %s:%s: %s', tipo, spotify_id, error)
@@ -340,7 +395,7 @@ def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
     return estado
 
 
-def reintentar_errores(max_intentos: int = 5) -> int:
+def reintentar_errores(max_intentos: int = 3) -> int:
     """Devuelve a pendiente las peticiones que aún admiten reintentos.
 
     Args:
@@ -351,7 +406,15 @@ def reintentar_errores(max_intentos: int = 5) -> int:
     consulta = """
         UPDATE cache_spotify.peticion
         SET estado = 'pendiente', actualizado = NOW()
-        WHERE estado = 'error' AND intentos < %s
+        WHERE estado = 'error'
+          AND intentos < %s
+          AND (
+              ultimo_error IS NULL
+              OR (
+                  ultimo_error NOT ILIKE '%%QUOTA_EXCEEDED%%'
+                  AND ultimo_error NOT ILIKE '%%cuota%%'
+              )
+          )
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:

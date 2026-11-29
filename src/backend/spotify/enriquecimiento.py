@@ -392,8 +392,10 @@ def ejecutar_enriquecimiento(
                 except CuotaExcedida as error:
                     codigo_salida = 3
                     enriquecimiento_logger.warning(
-                        '[CUOTA_EXCEDIDA] --> motivo=%s tiempo_restante=no_indicado',
-                        error)
+                        '[CUOTA_EXCEDIDA] --> motivo=%s '
+                        'tiempo_restante=no_indicado '
+                        'peticiones_ultima_hora=%s hora_429=%s',
+                        error, error.peticiones_ultima_hora, error.hora_429)
                 except EsperaExcesiva as error:
                     codigo_salida = 3
                     enriquecimiento_logger.warning(
