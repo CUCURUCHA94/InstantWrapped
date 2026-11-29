@@ -2,13 +2,15 @@
 # pylint: disable=too-few-public-methods
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 import urllib.request
 import urllib.parse
 import urllib.error
 import base64
 import json
+import random
 import time
+from email.utils import parsedate_to_datetime
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
@@ -16,7 +18,26 @@ from config.settings import settings
 #----| Variables importantes
 api_logger = logger_personalizado('SPOTIFY_API', 'spotify.log')
 
+
 #TODO: probar y meterle test
+
+
+#----| Errores específicos de la API de Spotify
+class CuotaExcedida(Exception):
+    """Indica que Spotify ha agotado la cuota de la aplicación."""
+
+
+class EsperaExcesiva(Exception):
+    """Indica que Spotify ha solicitado una espera demasiado larga."""
+
+    def __init__(self, segundos: float) -> None:
+        """Inicializa el error con la duración de espera solicitada.
+
+        Args:
+            segundos (float): Segundos que Spotify indicó esperar.
+        """
+        self.segundos: float = segundos
+        super().__init__(f'Espera de Spotify demasiado larga: {segundos}s')
 
 
 #----| Cliente HTTP mínimo con Client Credentials y reintentos
@@ -68,53 +89,125 @@ class ClienteSpotify:
                                                          3600)) - 60
 
     #----| Obtiene el JSON recibido por la API
-    def obtener_json(self, ruta: str) -> Optional[Dict[str, Any]]:
+    def obtener_json(self,
+                     ruta: str,
+                     params: Optional[Dict[str, Any]] = None
+                     ) -> Optional[Dict[str, Any]]:
         """Ejecuta un GET contra la API de Spotify y devuelve el JSON parseado.
 
         Args:
             ruta (str): Ruta relativa del endpoint, por ejemplo '/tracks/<id>'.
+            params (Optional[Dict[str, Any]]): Parámetros de la petición.
         Returns:
             Optional[Dict[str, Any]]: Diccionario con la respuesta o None si devuelve 404.
         """
-        url: str = f'{settings.SPOTIFY_API_BASE}{ruta}'
-        espera: int = 2
+        if ruta.startswith(('http://', 'https://')):
+            url: str = ruta
+        else:
+            url = f'{settings.SPOTIFY_API_BASE}{ruta}'
+        if params:
+            separador = '&' if '?' in url else '?'
+            url = f'{url}{separador}{urllib.parse.urlencode(params, doseq=True)}'
 
-        for _ in range(8):
-            if not self.token or time.time() >= self.token_expires:
-                self._renovar_token()
-            peticion = urllib.request.Request(url)
-            peticion.add_header('Authorization', f'Bearer {self.token}')
+        espera_error: float = 2
+        espera_limite: float = 2
+        intentos_error = 0
+        intentos_token = 0
+        while True:
             try:
+                if not self.token or time.time() >= self.token_expires:
+                    self._renovar_token()
+                peticion = urllib.request.Request(url)
+                peticion.add_header('Authorization', f'Bearer {self.token}')
+                self.requests_made += 1
                 with urllib.request.urlopen(peticion, timeout=30) as respuesta:
-                    self.requests_made += 1
-                    return json.loads(respuesta.read().decode('utf-8'))
+                    datos = json.loads(respuesta.read().decode('utf-8'))
+                time.sleep(settings.SPOTIFY_PAUSA_S)
+                return datos
             except urllib.error.HTTPError as e:
                 if e.code == 404:  #Ruta no encontrada
-                    self.requests_made += 1
                     api_logger.warning('[404] --> Ruta no encontrada: %s',
                                        ruta)
                     return None
                 if e.code == 429:  #Limite de peticiones
-                    retry_after = int(e.headers.get('Retry-After', espera))
+                    cuerpo = e.read().decode('utf-8', errors='replace')
+                    if 'QUOTA_EXCEEDED' in cuerpo.upper():
+                        raise CuotaExcedida(cuerpo)
+                    retry_after = e.headers.get('Retry-After')
+                    try:
+                        espera = (float(retry_after)
+                                  if retry_after else espera_limite)
+                    except (TypeError, ValueError):
+                        try:
+                            fecha_reintento = parsedate_to_datetime(retry_after)
+                            espera = fecha_reintento.timestamp() - time.time()
+                        except (TypeError, ValueError, OverflowError):
+                            espera = espera_limite
+                    if espera > settings.SPOTIFY_ESPERA_MAX_S:
+                        raise EsperaExcesiva(espera)
+                    espera = max(0, espera) + random.uniform(1, 3)
                     api_logger.warning(
                         '[RATE_LIMIT_429] --> Esperando %ss en %s',
-                        retry_after, ruta)
-                    time.sleep(retry_after)
-                    espera = min(espera * 2, 60)
+                        espera, ruta)
+                    time.sleep(espera)
+                    espera_limite = min(espera_limite * 2, 60)
                     continue
                 if e.code == 401:  #Forzamos renovación de token si fue rechazado
+                    intentos_token += 1
+                    if intentos_token >= 8:
+                        raise
                     self.token = None
                     api_logger.warning('[TOKEN_401] --> Renovando token')
                     continue
-                if e.code in (500, 502, 503, 504):  #Errores de servidor
+                if 500 <= e.code < 600:  #Errores temporales del servidor
+                    intentos_error += 1
+                    if intentos_error >= 8:
+                        raise
                     api_logger.warning(
-                        '[ERROR_SERVIDOR_%s] --> Reintentando en %ss', e.code,
-                        espera)
-                    time.sleep(espera)
-                    espera = min(espera * 2, 60)
+                        '[ERROR_SERVIDOR_%s] --> Reintentando en %ss',
+                        e.code, espera_error)
+                    time.sleep(espera_error)
+                    espera_error = min(espera_error * 2, 60)
                     continue
                 raise
-        raise RuntimeError(f'Demasiados reintentos al consultar {ruta}')
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                intentos_error += 1
+                if intentos_error >= 8:
+                    raise
+                api_logger.warning(
+                    '[ERROR_RED] --> Reintentando en %ss (%s)',
+                    espera_error, e)
+                time.sleep(espera_error)
+                espera_error = min(espera_error * 2, 60)
+
+    #----| Recuperación de todos los elementos de una respuesta paginada
+    def obtener_paginado(
+            self,
+            ruta: str,
+            params: Optional[Dict[str, Any]] = None
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Recorre una colección hasta que no exista una página siguiente.
+
+        Args:
+            ruta (str): Ruta relativa del endpoint.
+            params (Optional[Dict[str, Any]]): Parámetros iniciales de la petición.
+        Returns:
+            Optional[List[Dict[str, Any]]]: Elementos concatenados o None si el primer GET devuelve 404.
+        """
+        parametros = dict(params or {})
+        parametros['limit'] = 50
+        respuesta = self.obtener_json(ruta, parametros)
+        if respuesta is None:
+            return None
+
+        elementos: List[Dict[str, Any]] = []
+        siguiente = respuesta
+        while siguiente is not None:
+            elementos.extend(siguiente.get('items', []))
+            url_siguiente = siguiente.get('next')
+            siguiente = (self.obtener_json(url_siguiente)
+                         if url_siguiente else None)
+        return elementos
 
 
 #----| Extracción de IDs desde URI
@@ -132,210 +225,135 @@ def extraer_id_spotify(uri: Optional[str], prefijo: str) -> Optional[str]:
     return uri.rsplit(':', 1)[-1]
 
 
-#----| Consultas de control en PostgreSQL
-def obtener_uris_canciones_pendientes(
-        limite: Optional[int] = None) -> List[str]:
-    """Obtiene URIs de canciones ordenadas por reproducción pendiente de añadir.
+#----| Operaciones de caché en PostgreSQL
+def encolar(tipo: str, spotify_id: str, prioridad: int = 0) -> None:
+    """Añade una petición a la cola o aumenta su prioridad existente.
 
     Args:
-        limite (Optional[int]): Máximo de canciones a devolver, o None para todas.
+        tipo (str): Tipo de recurso Spotify.
+        spotify_id (str): Identificador del recurso Spotify.
+        prioridad (int): Prioridad de procesamiento.
     Returns:
-        List[str]: Lista ordenada de URIs de canciones en analisis.dim_cancion.
+        None: Inserta o actualiza la prioridad de la petición.
     """
-    consulta: str = """
-        SELECT
-            dc.uri_original,
-            MIN(r.ts) AS primera_reproduccion
-        FROM analisis.dim_cancion dc
-        LEFT JOIN analisis.reproduccion r
-            ON r.id_cancion = dc.id_cancion
-        WHERE dc.uri_original IS NOT NULL
-          AND dc.enriquecida_api IS NOT TRUE
-        GROUP BY dc.uri_original
-        ORDER BY primera_reproduccion ASC NULLS LAST
+    consulta = """
+        INSERT INTO cache_spotify.peticion AS existente (
+            clave, tipo, spotify_id, estado, intentos, prioridad, aplicada,
+            creado, actualizado
+        )
+        VALUES (%s, %s, %s, 'pendiente', 0, %s, FALSE, NOW(), NOW())
+        ON CONFLICT (clave) DO UPDATE SET
+            prioridad = GREATEST(existente.prioridad, EXCLUDED.prioridad)
     """
-    if limite is not None:
-        consulta += ' LIMIT %s'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            if limite is not None:
-                cursor.execute(consulta, (limite, ))
-            else: cursor.execute(consulta)
+            cursor.execute(consulta, (
+                f'{tipo}:{spotify_id}',
+                tipo,
+                spotify_id,
+                prioridad,
+            ))
+
+
+def siguientes_pendientes(tipo: str, limite: int) -> List[str]:
+    """Obtiene identificadores pendientes en orden de prioridad y antigüedad.
+
+    Args:
+        tipo (str): Tipo de recurso Spotify.
+        limite (int): Máximo de identificadores a devolver.
+    Returns:
+        List[str]: Identificadores de las peticiones pendientes.
+    """
+    consulta = """
+        SELECT spotify_id
+        FROM cache_spotify.peticion
+        WHERE tipo = %s AND estado = 'pendiente'
+        ORDER BY prioridad DESC, creado ASC
+        LIMIT %s
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta, (tipo, limite))
             filas = cursor.fetchall()
-    return [fila[0] for fila in filas if fila[0]]
+    return [fila[0] for fila in filas]
 
 
-#----| Comprobación del Álbum
-def album_ya_enriquecido(album_uri: str) -> bool:
-    """Comprueba si el álbum ya está registrado con su URI en analisis.dim_album.
-
-    Args:
-        album_uri (str): URI del álbum, por ejemplo 'spotify:album:abc123'.
-    Returns:
-        bool: True si ya existe en analisis.dim_album, False en caso contrario.
-    """
-    consulta: str = """
-        SELECT 1
-        FROM analisis.dim_album
-        WHERE spotify_uri = %s
-        LIMIT 1
-    """
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            cursor.execute(consulta, (album_uri, ))
-            return cursor.fetchone() is not None
-
-
-#----| Guardado en PostgreSQL
-def guardar_cancion_api(datos_track: Dict[str, Any]) -> Optional[str]:
-    """Actualiza o inserta una canción en analisis.dim_cancion con datos de la API.
+def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
+                        spotify_id: str) -> str:
+    """Consulta un recurso Spotify y persiste el resultado en la caché.
 
     Args:
-        datos_track (Dict[str, Any]): Respuesta JSON del endpoint /tracks/{id}.
+        cliente (ClienteSpotify): Cliente que consulta la API.
+        tipo (str): Tipo de recurso Spotify.
+        spotify_id (str): Identificador del recurso Spotify.
     Returns:
-        Optional[str]: URI del álbum asociado ('spotify:album:...'), si existe.
+        str: Estado guardado para la petición.
     """
-    uri_cancion: Optional[str] = datos_track.get('uri')
-    nombre_cancion: Optional[str] = datos_track.get('name')
-    if not uri_cancion or not nombre_cancion:
-        return None
-
-    album_info: Dict[str, Any] = datos_track.get('album') or {}
-    album_uri: Optional[str] = album_info.get('uri')
-    nombre_album: Optional[str] = album_info.get('name')
-
-    artistas: List[Dict[str, Any]] = datos_track.get('artists') or []
-    artista_principal: Optional[str] = artistas[0].get(
-        'name') if artistas else None
-
-    consulta: str = """
-        INSERT INTO analisis.dim_cancion (
-            uri_original,
-            nombre,
-            duracion_ms,
-            explicita,
-            numero_pista,
-            artista_principal,
-            nombre_album,
-            enriquecida_api
-        )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (uri_original) DO UPDATE SET
-            nombre = EXCLUDED.nombre,
-            duracion_ms = COALESCE(EXCLUDED.duracion_ms, analisis.dim_cancion.duracion_ms),
-            explicita = COALESCE(EXCLUDED.explicita, analisis.dim_cancion.explicita),
-            numero_pista = COALESCE(EXCLUDED.numero_pista, analisis.dim_cancion.numero_pista),
-            artista_principal = COALESCE(EXCLUDED.artista_principal, analisis.dim_cancion.artista_principal),
-            nombre_album = COALESCE(EXCLUDED.nombre_album, analisis.dim_cancion.nombre_album),
-            enriquecida_api = TRUE
-    """
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            cursor.execute(
-                consulta,
-                (
-                    uri_cancion,
-                    nombre_cancion,
-                    datos_track.get('duration_ms'),
-                    datos_track.get('explicit'),
-                    datos_track.get('track_number'),
-                    artista_principal,
-                    nombre_album,
-                ),
+    try:
+        if tipo == 'track':
+            respuesta = cliente.obtener_json(f'/tracks/{spotify_id}')
+        elif tipo == 'artist':
+            respuesta = cliente.obtener_json(f'/artists/{spotify_id}')
+        elif tipo == 'artist_albums':
+            elementos = cliente.obtener_paginado(
+                f'/artists/{spotify_id}/albums',
+                {'include_groups': 'album,single,compilation'},
             )
-    return album_uri
+            respuesta = {'items': elementos} if elementos is not None else None
+        elif tipo == 'album_tracks':
+            elementos = cliente.obtener_paginado(
+                f'/albums/{spotify_id}/tracks')
+            respuesta = {'items': elementos} if elementos is not None else None
+        else:
+            raise ValueError(f'Tipo de petición Spotify no válido: {tipo}')
+    except (CuotaExcedida, EsperaExcesiva):
+        raise
+    except Exception as error:
+        api_logger.error(
+            '[CACHE_ERROR] --> Falló %s:%s: %s', tipo, spotify_id, error)
+        estado = 'error'
+        respuesta_json = None
+        ultimo_error = str(error)
+    else:
+        estado = 'ok' if respuesta is not None else 'no_existe'
+        respuesta_json = json.dumps(respuesta) if respuesta is not None else None
+        ultimo_error = None
 
-
-def guardar_album_api(datos_album: Dict[str, Any]) -> None:
-    """Inserta o actualiza un álbum en analisis.dim_album con datos de la API.
-
-    Args:
-        datos_album (Dict[str, Any]): Respuesta JSON del endpoint /albums/{id}.
-    Returns:
-        None: Persiste los datos del álbum en PostgreSQL.
-    """
-    album_uri: Optional[str] = datos_album.get('uri')
-    nombre_album: Optional[str] = datos_album.get('name')
-    if not album_uri or not nombre_album:
-        return
-
-    consulta: str = """
-        INSERT INTO analisis.dim_album (
-            spotify_uri,
-            nombre,
-            tipo_album,
-            fecha_lanzamiento,
-            total_tracks
-        )
-        VALUES (%s, %s, %s, %s, %s)
-        ON CONFLICT (spotify_uri) DO UPDATE SET
-            nombre = EXCLUDED.nombre,
-            tipo_album = COALESCE(EXCLUDED.tipo_album, analisis.dim_album.tipo_album),
-            fecha_lanzamiento = COALESCE(EXCLUDED.fecha_lanzamiento, analisis.dim_album.fecha_lanzamiento),
-            total_tracks = COALESCE(EXCLUDED.total_tracks, analisis.dim_album.total_tracks)
+    consulta = """
+        UPDATE cache_spotify.peticion
+        SET estado = %s,
+            respuesta = %s::jsonb,
+            ultimo_error = %s,
+            intentos = intentos + 1,
+            aplicada = FALSE,
+            actualizado = NOW()
+        WHERE clave = %s
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute(
-                consulta,
-                (
-                    album_uri,
-                    nombre_album,
-                    datos_album.get('album_type'),
-                    datos_album.get('release_date'),
-                    datos_album.get('total_tracks'),
-                ),
-            )
+            cursor.execute(consulta, (
+                estado,
+                respuesta_json,
+                ultimo_error,
+                f'{tipo}:{spotify_id}',
+            ))
+    return estado
 
 
-#----| Flujo principal canción -> álbum en orden
-def enriquecer_canciones_y_albumes(limite: Optional[int] = None) -> None:
-    """Recorre canciones pendientes en orden y pide su álbum justo después.
+def reintentar_errores(max_intentos: int = 5) -> int:
+    """Devuelve a pendiente las peticiones que aún admiten reintentos.
 
     Args:
-        limite (Optional[int]): Cantidad máxima de canciones a procesar en la tanda.
+        max_intentos (int): Límite exclusivo de intentos para reintentar.
     Returns:
-        None: Registra el progreso y los totales consultados en los logs.
+        int: Número de filas que volvieron a estado pendiente.
     """
-    client_id: Optional[str] = getattr(settings, 'SPOTIFY_CLIENT_ID', None)
-    client_secret: Optional[str] = getattr(settings, 'SPOTIFY_CLIENT_SECRET',
-                                           None)
-    if not client_id or not client_secret:
-        raise ValueError(
-            'Faltan SPOTIFY_CLIENT_ID o SPOTIFY_CLIENT_SECRET en settings')
-
-    cliente = ClienteSpotify(client_id, client_secret)
-    uris_canciones: List[str] = obtener_uris_canciones_pendientes(
-        limite=limite)
-    albumes_vistos_sesion: Set[str] = set()
-    api_logger.info('[INICIO_LLENADO] --> Canciones pendientes: %s',
-                    len(uris_canciones))
-
-    for indice, uri_cancion in enumerate(uris_canciones, start=1):
-        track_id: Optional[str] = extraer_id_spotify(uri_cancion,
-                                                     'spotify:track:')
-        if not track_id:
-            continue
-        datos_track = cliente.obtener_json(f'/tracks/{track_id}')
-        if datos_track is None:
-            api_logger.warning('[TRACK_404] --> [%s/%s] %s', indice,
-                               len(uris_canciones), uri_cancion)
-            continue
-        album_uri: Optional[str] = guardar_cancion_api(datos_track)
-        album_id: Optional[str] = extraer_id_spotify(album_uri,
-                                                     'spotify:album:')
-
-        #Pedimos el álbum inmediatamente si aún no lo hemos guardado ni consultado en esta sesión
-        if album_uri and album_id:
-            if album_uri not in albumes_vistos_sesion and not album_ya_enriquecido(
-                    album_uri):
-                albumes_vistos_sesion.add(album_uri)
-                datos_album = cliente.obtener_json(f'/albums/{album_id}')
-                if datos_album is not None:
-                    guardar_album_api(datos_album)
-        if indice % 25 == 0 or indice == len(uris_canciones):
-            api_logger.info(
-                '[PROGRESO_ENRIQUECIMIENTO] --> %s/%s (peticiones=%s)', indice,
-                len(uris_canciones), cliente.requests_made)
-    api_logger.info('[COMPLETADO] --> Total peticiones realizadas: %s',
-                    cliente.requests_made)
+    consulta = """
+        UPDATE cache_spotify.peticion
+        SET estado = 'pendiente', actualizado = NOW()
+        WHERE estado = 'error' AND intentos < %s
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(consulta, (max_intentos, ))
+            return cursor.rowcount
