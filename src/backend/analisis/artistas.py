@@ -10,7 +10,7 @@ artistas_logger = logger_personalizado('ARTISTAS', 'artistas.log')
 
 
 def _obtener_datos_artista(cursor,
-                           id_artista: int) -> Optional[Tuple[int, str]]:
+                            id_artista: int) -> Optional[Tuple[int, str]]:
     """Obtiene el ID y nombre oficial del artista."""
     cursor.execute(
         """

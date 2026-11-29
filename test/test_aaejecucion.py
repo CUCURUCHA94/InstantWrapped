@@ -8,6 +8,7 @@ import pytest
 #--| Mis imports
 from src.backend import cli
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.conexdb import gestionar_conexion
 from config.settings import settings
@@ -61,9 +62,30 @@ def test_ejecucion_completa_real() -> None:
         )
         tiempo_artista = time.perf_counter() - inicio_artista
 
+    #Consulta de una cancion real si existe en analisis.dim_cancion
+    id_cancion_prueba: int | None = None
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(
+                'SELECT id_cancion FROM analisis.dim_cancion LIMIT 1;'
+            )
+            fila = cursor.fetchone()
+            if fila and fila[0] is not None:
+                id_cancion_prueba = int(fila[0])
+
+    datos_cancion: dict = {}
+    tiempo_cancion: float = 0.0
+    if id_cancion_prueba is not None:
+        args_cancion: list[str] = ['cancion', '--id', str(id_cancion_prueba)]
+        assert cli.main(args_cancion) == 0
+        inicio_cancion = time.perf_counter()
+        datos_cancion = obtener_estadisticas_cancion(id_cancion_prueba)
+        tiempo_cancion = time.perf_counter() - inicio_cancion
+
     print(
         f'\n[TIEMPOS] Importación: {tiempo_importar:.4f}s | '
-        f'General: {tiempo_general:.4f}s | Artista: {tiempo_artista:.4f}s'
+        f'General: {tiempo_general:.4f}s | Artista: {tiempo_artista:.4f}s | '
+        f'Cancion: {tiempo_cancion:.4f}s'
     )
 
     assert isinstance(datos_general, dict)
@@ -72,4 +94,7 @@ def test_ejecucion_completa_real() -> None:
     if id_artista_prueba is not None:
         assert isinstance(datos_artista, dict)
         assert datos_artista['artista']['id'] == id_artista_prueba
+    if id_cancion_prueba is not None:
+        assert isinstance(datos_cancion, dict)
+        assert datos_cancion['cancion']['id'] == id_cancion_prueba
     assert Path(settings.PROC_DIR).exists()

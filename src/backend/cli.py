@@ -7,6 +7,7 @@ import sys
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
 from config.settings import settings
@@ -182,6 +183,51 @@ def comando_artista(args: argparse.Namespace) -> None:
     imprimir_estadisticas_artista(id_artista=args.id, limite_top=args.top)
 
 
+#----| Impresión en terminal del diccionario de estadísticas por canción
+def imprimir_estadisticas_cancion(id_cancion: int) -> None:
+    """Obtiene e imprime en consola las estadísticas de una canción concreta.
+
+    Args:
+        id_cancion: Identificador de la canción.
+    """
+    datos = obtener_estadisticas_cancion(id_cancion=id_cancion)
+    if not datos:
+        print(f"\nNo se encontraron datos para la canción con ID: '{id_cancion}'\n")
+        return
+
+    can = datos['cancion']
+    art = datos['artistas']
+    alb = datos['album']
+    totales = datos['totales']
+    tiempos = datos['tiempos_ms']
+    mes = datos['mes_mas_escuchado']
+    pat = datos['patrones']
+
+    print(f"\n=== ESTADÍSTICAS DE LA CANCIÓN: {can['nombre']} ({can['id']}) ===")
+    print(f"Artista principal      : {can['artista_principal']}")
+    print(f"Total artistas         : {art['total_artistas']}")
+    print(f"Pertenece a álbum      : {'Sí' if alb['pertenece_a_album'] else 'No'}")
+    print(f"Reproducciones         : {totales['reproducciones']}")
+    print(f"Días distintos         : {totales['dias_distintos']}")
+    print(f"Media diaria (rep)     : {totales['media_diaria_reproducciones']}")
+    print(f"Racha máxima (días)    : {totales['racha_maxima_dias']}")
+    print(f"Veces en bucle         : {totales['veces_en_bucle']}")
+    print(f"Tiempo total           : {formatear_ms(tiempos['total'])}")
+    print(
+        f"Mes más escuchado      : {mes['nombre_mes']} {mes['anio']} "
+        f"({mes['reproducciones']} rep)"
+    )
+    print(
+        f"Saltos / Finalizadas   : {pat['tasa_saltos']}% / "
+        f"{pat['tasa_finalizacion']}%\n"
+    )
+
+
+def comando_cancion(args: argparse.Namespace) -> None:
+    """Muestra estadísticas por canción desde analisis."""
+    imprimir_estadisticas_cancion(id_cancion=args.id)
+
+
 #----| Parser principal de argumentos
 def construir_parser() -> argparse.ArgumentParser:
     """Crea y configura el parser principal del CLI."""
@@ -232,6 +278,13 @@ def construir_parser() -> argparse.ArgumentParser:
                         default=5,
                         help='Límite de elementos en los tops.')
 
+    p_can = subparsers.add_parser('cancion',
+                                    help='Muestra estadísticas por canción.')
+    p_can.add_argument('--id',
+                        type=int,
+                        required=True,
+                        help='ID de la canción en el esquema analisis.')
+
     return parser
 
 
@@ -248,6 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         'pipeline': comando_pipeline,
         'general': comando_general,
         'artista': comando_artista,
+        'cancion': comando_cancion,
     }
 
     try:

@@ -2,6 +2,7 @@
 data/*
 .gooseignore
 .goosehints
+.agents
 
 
 # Byte-compiled / optimized / DLL files
