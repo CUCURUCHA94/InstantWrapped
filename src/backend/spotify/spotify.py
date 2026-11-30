@@ -84,6 +84,7 @@ class ClienteSpotify:
         self.requests_made: int = 0
         self._ultima_peticion: float = 0.0
         self._timestamps_peticiones: Deque[float] = deque()
+        self._reintentos_cuota: int = 0
 
     #----| Renovar el token de Spotify
     def _renovar_token(self) -> None:
@@ -108,6 +109,31 @@ class ClienteSpotify:
         #Margen de 60 segundos para evitar usar un token justo al expirar
         self.token_expires = time.time() + int(datos.get('expires_in',
                                                          3600)) - 60
+
+    #----| Espera si se alcanza el límite de peticiones por hora
+    def _esperar_si_limite_hora(self) -> None:
+        """Duerme hasta que la petición más antigua salga de la ventana de 60 min.
+
+        Respeta SPOTIFY_MAX_POR_HORA y loguea la hora estimada de reanudación.
+        """
+        ahora = time.time()
+        hace_una_hora = ahora - 3600
+        while (self._timestamps_peticiones
+               and self._timestamps_peticiones[0] < hace_una_hora):
+            self._timestamps_peticiones.popleft()
+
+        if len(self._timestamps_peticiones) >= settings.SPOTIFY_MAX_POR_HORA:
+            mas_antigua = self._timestamps_peticiones[0]
+            reanudacion = mas_antigua + 3600
+            espera = reanudacion - ahora
+            if espera > 0:
+                hora_reanudacion = datetime.fromtimestamp(reanudacion).strftime(
+                    '%H:%M:%S')
+                api_logger.warning(
+                    '[LIMITE_HORA] --> Alcanzado %s peticiones/hora. '
+                    'Durmiendo %.1fs hasta %s',
+                    settings.SPOTIFY_MAX_POR_HORA, espera, hora_reanudacion)
+                time.sleep(espera)
 
     #----| Obtiene el JSON recibido por la API
     def obtener_json(self,
@@ -138,6 +164,8 @@ class ClienteSpotify:
             try:
                 if not self.token or time.time() >= self.token_expires:
                     self._renovar_token()
+                # Espera si se alcanzó el límite por hora antes de la petición
+                self._esperar_si_limite_hora()
                 ahora_mono = time.monotonic()
                 pausa_minima = max(1.0, settings.SPOTIFY_PAUSA_S)
                 if self._ultima_peticion > 0:
@@ -156,6 +184,8 @@ class ClienteSpotify:
                     self._timestamps_peticiones.popleft()
                 with urllib.request.urlopen(peticion, timeout=30) as respuesta:
                     datos = json.loads(respuesta.read().decode('utf-8'))
+                # Petición exitosa: resetea contador de reintentos de cuota
+                self._reintentos_cuota = 0
                 return datos
             except urllib.error.HTTPError as e:
                 if e.code == 404:  #Ruta no encontrada
@@ -172,11 +202,25 @@ class ClienteSpotify:
                             if ts >= hace_una_hora)
                         hora_429 = datetime.now().astimezone().isoformat(
                             timespec='seconds')
-                        raise CuotaExcedida(
-                            cuerpo,
-                            peticiones_ultima_hora=peticiones_ultima_hora,
-                            hora_429=hora_429,
-                        )
+                        self._reintentos_cuota += 1
+                        api_logger.warning(
+                            '[CUOTA_EXCEDIDA] --> motivo=%s '
+                            'peticiones_ultima_hora=%s reintento=%s/3',
+                            cuerpo, peticiones_ultima_hora,
+                            self._reintentos_cuota)
+                        if self._reintentos_cuota >= 3:
+                            raise CuotaExcedida(
+                                cuerpo,
+                                peticiones_ultima_hora=peticiones_ultima_hora,
+                                hora_429=hora_429,
+                            )
+                        # Duerme 10 minutos antes de reintentar la misma petición
+                        api_logger.warning(
+                            '[CUOTA_REINTENTO] --> Durmiendo 600s antes de '
+                            'reintentar la misma petición (%s/3)',
+                            self._reintentos_cuota)
+                        time.sleep(600)
+                        continue
                     retry_after = e.headers.get('Retry-After')
                     try:
                         espera = (float(retry_after)

@@ -55,6 +55,7 @@ class Settings:
     SPOTIFY_ESPERA_MAX_S: int = int(os.getenv('SPOTIFY_ESPERA_MAX_S', '900'))
     SPOTIFY_MAX_ERRORES_SEGUIDOS: int = int(
         os.getenv('SPOTIFY_MAX_ERRORES_SEGUIDOS', '20'))
+    SPOTIFY_MAX_POR_HORA: int = int(os.getenv('SPOTIFY_MAX_POR_HORA', '60'))
     SPOTIFY_EXPORT_CADA: int = int(os.getenv('SPOTIFY_EXPORT_CADA', '2000'))
     SPOTIFY_EXPORT_DIR: Path = DATA_DIR / 'spotify'
 
