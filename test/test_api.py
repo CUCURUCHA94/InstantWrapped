@@ -1,7 +1,7 @@
 """Se encarga de los test de la API HTTP de InstantWrapped"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Terceros
-from datetime import datetime
+from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 import psycopg2
 from fastapi.testclient import TestClient
@@ -51,6 +51,67 @@ def test_api_rechaza_limite_top_invalido() -> None:
 def test_api_rechaza_id_cancion_invalido() -> None:
     """No consulta la base de datos con un ID menor que uno."""
     respuesta = cliente.get('/api/v1/canciones/0/estadisticas')
+
+    assert respuesta.status_code == 422
+
+
+#----| Usa el analisis temporal con el intervalo y artista indicados
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_analisis_temporal(mock_estadisticas: MagicMock) -> None:
+    """Expone el filtro de fechas y artista como parametros validados."""
+    mock_estadisticas.return_value = {
+        'rango': {'desde': date(2025, 1, 1), 'hasta': date(2025, 3, 31)},
+        'serie_temporal': [],
+    }
+
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal'
+        '?desde=2025-01-01&hasta=2025-03-31&granularidad=mes&id_artista=7'
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()['rango']['desde'] == '2025-01-01'
+    mock_estadisticas.assert_called_once_with(
+        desde=date(2025, 1, 1),
+        hasta=date(2025, 3, 31),
+        granularidad='mes',
+        id_artista=7,
+        limite_top=10,
+    )
+
+
+#----| Rechaza intervalos invertidos o demasiado extensos para agrupar por dia
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_rechaza_intervalo_diario_extenso(
+        mock_estadisticas: MagicMock) -> None:
+    """Limita a un ano las series diarias y no consulta la base de datos."""
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal'
+        '?desde=2024-01-01&hasta=2025-01-02&granularidad=dia'
+    )
+
+    assert respuesta.status_code == 422
+    mock_estadisticas.assert_not_called()
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_rechaza_intervalo_mensual_extenso(
+        mock_estadisticas: MagicMock) -> None:
+    """Limita a veinte anos las series mensuales."""
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal'
+        '?desde=1900-01-01&hasta=2025-01-01&granularidad=mes'
+    )
+
+    assert respuesta.status_code == 422
+    mock_estadisticas.assert_not_called()
+
+
+def test_api_rechaza_fechas_invertidas() -> None:
+    """Valida que la fecha inicial no supere la fecha final."""
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal?desde=2025-02-01&hasta=2025-01-01'
+    )
 
     assert respuesta.status_code == 422
 

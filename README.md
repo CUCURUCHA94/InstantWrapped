@@ -40,9 +40,18 @@ Rutas de analisis:
 
 - `GET /api/v1/health`
 - `GET /api/v1/analisis/general`
+- `GET /api/v1/analisis/temporal`
 - `GET /api/v1/artistas` y `GET /api/v1/artistas/{id}/estadisticas`
 - `GET /api/v1/canciones` y `GET /api/v1/canciones/{id}/estadisticas`
 
 Los catalogos aceptan `buscar`, `limite` y `desplazamiento`; los rankings
-aceptan `limite_top`. Los endpoints no permiten importar, modificar ni borrar
-datos.
+aceptan `limite_top`. El analisis temporal acepta `desde`, `hasta`,
+`granularidad` (`mes` o `dia`) e `id_artista`; el agrupamiento diario requiere
+ambas fechas y admite intervalos de hasta 366 dias; el mensual admite hasta 20
+anos. Devuelve tendencias, rankings del intervalo y reproducciones por dia de
+la semana/hora, ademas de totales, tiempos, momentos y patrones de escucha
+calculados solo dentro del rango seleccionado. Si se indica `id_artista`, estas
+metricas y rankings se limitan a las reproducciones asociadas al artista, e
+incluye sus porcentajes frente al total del mismo intervalo, mejores canciones
+y albumes, tasas de escucha y cobertura del catalogo en ese rango. Los endpoints
+no permiten importar, modificar ni borrar datos.

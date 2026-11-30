@@ -1,7 +1,8 @@
 """API HTTP de solo lectura para las estadisticas de InstantWrapped"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
-from typing import Any, Callable, Dict
+from datetime import date
+from typing import Any, Callable, Dict, Literal
 #--| Terceros
 import psycopg2
 import uvicorn
@@ -13,6 +14,7 @@ from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.catalogos import listar_artistas, listar_canciones
 from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.conexdb import verificar_conexion
 from src.backend.logs import logger_personalizado
 
@@ -64,6 +66,52 @@ def analisis_general(
     """Devuelve el resumen general calculado por InstantWrapped."""
     return _consultar_bd(
         lambda: obtener_estadisticas_generales(limite_top=limite_top))
+
+
+#----| Analisis por intervalo y tendencias temporales
+@app.get('/api/v1/analisis/temporal')
+def analisis_temporal(
+        desde: date | None = Query(default=None),
+        hasta: date | None = Query(default=None),
+        granularidad: Literal['mes', 'dia'] = Query(default='mes'),
+        id_artista: int | None = Query(default=None, ge=1),
+        limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
+    """Devuelve tendencias y rankings para un intervalo inclusivo."""
+    if desde is not None and hasta is not None and desde > hasta:
+        raise HTTPException(
+            status_code=422,
+            detail='La fecha inicial debe ser anterior o igual a la final.',
+        )
+    if (desde is None) != (hasta is None):
+        raise HTTPException(
+            status_code=422,
+            detail='Indica ambas fechas o deja ambas sin especificar.',
+        )
+    if granularidad == 'dia':
+        if desde is None or hasta is None:
+            raise HTTPException(
+                status_code=422,
+                detail='El agrupamiento diario requiere ambas fechas.',
+            )
+        if (hasta - desde).days > 365:
+            raise HTTPException(
+                status_code=422,
+                detail='El agrupamiento diario admite como maximo 366 dias.',
+            )
+    elif (desde is not None and hasta is not None
+          and (hasta - desde).days > 366 * 20):
+        raise HTTPException(
+            status_code=422,
+            detail='El agrupamiento mensual admite intervalos de hasta 20 anos.',
+        )
+    return _consultar_bd(
+        lambda: obtener_estadisticas_temporales(
+            desde=desde,
+            hasta=hasta,
+            granularidad=granularidad,
+            id_artista=id_artista,
+            limite_top=limite_top,
+        ))
 
 
 #----| Catalogo paginado de artistas
