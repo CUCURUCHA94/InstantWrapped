@@ -7,3 +7,8 @@ python-dotenv
 
 #----| /src/backend/logs.py
 psycopg2-binary
+
+#----| /src/backend/api.py
+fastapi>=0.110,<0.116
+uvicorn[standard]>=0.29,<1.0
+httpx>=0.27,<0.28

@@ -40,6 +40,18 @@ class Settings:
     DB_USER: str = os.getenv('DB_USER', 'postgres')
     DB_PASSWORD: str = os.getenv('DB_PASSWORD', '')
 
+    #----| API web
+    API_HOST: str = os.getenv('API_HOST', '127.0.0.1')
+    API_PORT: int = int(os.getenv('API_PORT', '8000'))
+    API_CORS_ORIGINS: tuple[str, ...] = tuple(
+        origen.strip()
+        for origen in os.getenv(
+            'API_CORS_ORIGINS',
+            'http://localhost:4321,http://127.0.0.1:4321',
+        ).split(',')
+        if origen.strip()
+    )
+
     #----| Telegram
     TELEGRAM_BOT_TOKEN: str = os.getenv('TELEGRAM_BOT_TOKEN', '')
     TELEGRAM_USER_ID: int = int(os.getenv('TELEGRAM_USER_ID', '0'))
@@ -81,22 +93,6 @@ class Settings:
         cls.PROC_DIR.mkdir(parents=True, exist_ok=True)
         cls.GRAF_DIR.mkdir(parents=True, exist_ok=True)
         cls.SPOTIFY_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-
-    #----| Validación (se ejecuta al importar settings)
-    _obligatorias = {
-        'DB_PASSWORD': DB_PASSWORD,
-        'TELEGRAM_BOT_TOKEN': TELEGRAM_BOT_TOKEN,
-        'TELEGRAM_USER_ID': TELEGRAM_USER_ID,
-        'SPOTIFY_CLIENT_ID': SPOTIFY_CLIENT_ID,
-        'SPOTIFY_CLIENT_SECRET': SPOTIFY_CLIENT_SECRET,
-    }
-    _faltantes = [n for n, v in _obligatorias.items()
-                    if v is None or (isinstance(v, str) and not v.strip() and n != 'DB_PASSWORD')]
-    if _faltantes:
-        raise SystemExit('Faltan variables en el .env: ' +
-                         ', '.join(_faltantes))
-    del _obligatorias, _faltantes
-
 
 ## -- ## -- ## -- ## --| INICIALIZACIÓN |-- ## -- ## -- ## -- ##
 settings: Settings = Settings()

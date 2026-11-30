@@ -1,0 +1,129 @@
+"""API HTTP de solo lectura para las estadisticas de InstantWrapped"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
+from typing import Any, Callable, Dict
+#--| Terceros
+import psycopg2
+import uvicorn
+from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.middleware.cors import CORSMiddleware
+#--| Mis imports
+from config.settings import settings
+from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.canciones import obtener_estadisticas_cancion
+from src.backend.analisis.catalogos import listar_artistas, listar_canciones
+from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.conexdb import verificar_conexion
+from src.backend.logs import logger_personalizado
+
+api_logger = logger_personalizado('API', 'api.log')
+
+app = FastAPI(
+    title='InstantWrapped API',
+    description='API de solo lectura para las estadisticas musicales.',
+    version='1.0.0',
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(settings.API_CORS_ORIGINS),
+    allow_credentials=False,
+    allow_methods=['GET'],
+    allow_headers=['*'],
+)
+
+
+#----| Traduce errores de PostgreSQL a respuestas seguras para el cliente
+def _consultar_bd(consulta: Callable[[], Any]) -> Any:
+    """Ejecuta una consulta y no filtra detalles internos de PostgreSQL."""
+    try:
+        return consulta()
+    except psycopg2.Error as error:
+        api_logger.error('[API_BD_ERROR] --> Fallo al consultar PostgreSQL')
+        raise HTTPException(
+            status_code=503,
+            detail='La base de datos no esta disponible.',
+        ) from error
+
+
+#----| Comprobacion de disponibilidad de la API y su base de datos
+@app.get('/api/v1/health')
+def health() -> Dict[str, str]:
+    """Comprueba que PostgreSQL responde antes de servir analiticas."""
+    if not verificar_conexion():
+        raise HTTPException(
+            status_code=503,
+            detail='La base de datos no esta disponible.',
+        )
+    return {'status': 'ok'}
+
+
+#----| Analisis global
+@app.get('/api/v1/analisis/general')
+def analisis_general(
+        limite_top: int = Query(default=5, ge=1, le=20)) -> Dict[str, Any]:
+    """Devuelve el resumen general calculado por InstantWrapped."""
+    return _consultar_bd(
+        lambda: obtener_estadisticas_generales(limite_top=limite_top))
+
+
+#----| Catalogo paginado de artistas
+@app.get('/api/v1/artistas')
+def artistas(
+        buscar: str = Query(default='', max_length=100),
+        limite: int = Query(default=50, ge=1, le=100),
+        desplazamiento: int = Query(default=0, ge=0)) -> Dict[str, Any]:
+    """Busca artistas para seleccionar sus estadisticas."""
+    return _consultar_bd(
+        lambda: listar_artistas(busqueda=buscar,
+                                limite=limite,
+                                desplazamiento=desplazamiento))
+
+
+#----| Catalogo paginado de canciones
+@app.get('/api/v1/canciones')
+def canciones(
+        buscar: str = Query(default='', max_length=100),
+        limite: int = Query(default=50, ge=1, le=100),
+        desplazamiento: int = Query(default=0, ge=0)) -> Dict[str, Any]:
+    """Busca canciones para seleccionar sus estadisticas."""
+    return _consultar_bd(
+        lambda: listar_canciones(busqueda=buscar,
+                                 limite=limite,
+                                 desplazamiento=desplazamiento))
+
+
+#----| Analisis individual de artista
+@app.get('/api/v1/artistas/{id_artista}/estadisticas')
+def estadisticas_artista(
+        id_artista: int = Path(ge=1),
+        limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
+    """Devuelve las estadisticas de un artista existente."""
+    datos = _consultar_bd(
+        lambda: obtener_estadisticas_artistas(
+            id_artista=id_artista,
+            limite_top=limite_top,
+        ))
+    if not datos:
+        raise HTTPException(status_code=404, detail='Artista no encontrado.')
+    return datos
+
+
+#----| Analisis individual de cancion
+@app.get('/api/v1/canciones/{id_cancion}/estadisticas')
+def estadisticas_cancion(
+        id_cancion: int = Path(ge=1)) -> Dict[str, Any]:
+    """Devuelve las estadisticas de una cancion existente."""
+    datos = _consultar_bd(
+        lambda: obtener_estadisticas_cancion(id_cancion=id_cancion))
+    if not datos:
+        raise HTTPException(status_code=404, detail='Cancion no encontrada.')
+    return datos
+
+
+if __name__ == '__main__':
+    uvicorn.run(
+        'src.backend.api:app',
+        host=settings.API_HOST,
+        port=settings.API_PORT,
+        reload=settings.ENVIRONMENT == 'development',
+    )
