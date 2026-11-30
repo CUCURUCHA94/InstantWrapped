@@ -19,11 +19,33 @@ def _obtener_rango_disponible(
     return fila if fila else (None, None)
 
 
+def _filtro_reproducciones(
+        filtros: Tuple[Optional[int], Optional[int]]
+        ) -> Tuple[str, Tuple[int, ...]]:
+    """Construye el filtro exclusivo por artista o canción."""
+    id_artista, id_cancion = filtros
+    if id_artista is not None and id_cancion is not None:
+        raise ValueError('Indica un artista o una canción, no ambos.')
+    if id_cancion is not None:
+        return ' AND r.id_cancion = %s ', (id_cancion,)
+    if id_artista is not None:
+        return """
+            AND EXISTS (
+                SELECT 1
+                FROM analisis.artista_cancion ac
+                WHERE ac.id_cancion = r.id_cancion
+                  AND ac.id_artista = %s
+            )
+        """, (id_artista,)
+    return '', ()
+
+
 #----| Totales de reproducciones y tiempo para el periodo seleccionado
 def _obtener_totales(cursor, desde: date, hasta: date,
-                     id_artista: Optional[int]
+                     filtros: Tuple[Optional[int], Optional[int]]
                      ) -> Tuple[int, int, int, int, int, float, int, int]:
     """Calcula totales de reproducciones y tiempo dentro del intervalo."""
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
     cursor.execute(
         """
         WITH filtradas AS (
@@ -31,15 +53,7 @@ def _obtener_totales(cursor, desde: date, hasta: date,
             FROM analisis.reproduccion r
             WHERE r.ts >= %s::DATE
               AND r.ts < %s::DATE + INTERVAL '1 day'
-              AND (
-                  %s::BIGINT IS NULL
-                  OR EXISTS (
-                      SELECT 1
-                      FROM analisis.artista_cancion ac
-                      WHERE ac.id_cancion = r.id_cancion
-                        AND ac.id_artista = %s
-                  )
-              )
+        """ + filtro + """
         )
         SELECT
             COUNT(*)::BIGINT AS reproducciones,
@@ -59,7 +73,7 @@ def _obtener_totales(cursor, desde: date, hasta: date,
             COALESCE(MAX(f.ms_played), 0)::BIGINT AS maximo_ms,
             COALESCE(MIN(f.ms_played), 0)::BIGINT AS minimo_ms
         FROM filtradas f
-        """, (desde, hasta, id_artista, id_artista))
+        """, (desde, hasta, *parametros_filtro))
     fila = cursor.fetchone()
     return fila if fila else (0, 0, 0, 0, 0, 0.0, 0, 0)
 
@@ -94,27 +108,18 @@ def _formatear_totales_temporales(
 
 #----| Momentos de escucha durante el intervalo
 def _obtener_momentos(cursor, desde: date, hasta: date,
-                      id_artista: Optional[int]) -> Dict[str, Any]:
+                      filtros: Tuple[Optional[int], Optional[int]]
+                      ) -> Dict[str, Any]:
     """Calcula horas, días y meses con más reproducciones en el intervalo."""
-    filtro_artista = """
-        AND (
-            %s::BIGINT IS NULL
-            OR EXISTS (
-                SELECT 1
-                FROM analisis.artista_cancion ac
-                WHERE ac.id_cancion = r.id_cancion
-                  AND ac.id_artista = %s
-            )
-        )
-    """
-    parametros = (desde, hasta, id_artista, id_artista)
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
+    parametros = (desde, hasta, *parametros_filtro)
     cursor.execute(
         """
         SELECT EXTRACT(HOUR FROM r.ts)::INT AS hora, COUNT(*)::BIGINT AS total
         FROM analisis.reproduccion r
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY hora
         ORDER BY total DESC, hora ASC
         LIMIT 1
@@ -128,7 +133,7 @@ def _obtener_momentos(cursor, desde: date, hasta: date,
         JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY f.nombre_dia_semana
         ORDER BY total DESC, f.nombre_dia_semana ASC
         LIMIT 1
@@ -142,7 +147,7 @@ def _obtener_momentos(cursor, desde: date, hasta: date,
         JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY f.nombre_mes
         ORDER BY total DESC, f.nombre_mes ASC
         LIMIT 1
@@ -158,7 +163,7 @@ def _obtener_momentos(cursor, desde: date, hasta: date,
         JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista,
+        """ + filtro,
         parametros)
     fila_finde = cursor.fetchone()
     finde, entre_semana = fila_finde if fila_finde else (0, 0)
@@ -174,20 +179,11 @@ def _obtener_momentos(cursor, desde: date, hasta: date,
 
 #----| Patrones y plataformas de reproduccion durante el intervalo
 def _obtener_patrones(cursor, desde: date, hasta: date,
-                      id_artista: Optional[int]) -> Dict[str, Any]:
+                      filtros: Tuple[Optional[int], Optional[int]]
+                      ) -> Dict[str, Any]:
     """Cuenta shuffle, saltos, incógnito y plataformas."""
-    filtro_artista = """
-        AND (
-            %s::BIGINT IS NULL
-            OR EXISTS (
-                SELECT 1
-                FROM analisis.artista_cancion ac
-                WHERE ac.id_cancion = r.id_cancion
-                  AND ac.id_artista = %s
-            )
-        )
-    """
-    parametros = (desde, hasta, id_artista, id_artista)
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
+    parametros = (desde, hasta, *parametros_filtro)
     cursor.execute(
         """
         SELECT
@@ -202,7 +198,7 @@ def _obtener_patrones(cursor, desde: date, hasta: date,
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista,
+        """ + filtro,
         parametros)
     fila_patrones = cursor.fetchone()
 
@@ -215,7 +211,7 @@ def _obtener_patrones(cursor, desde: date, hasta: date,
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY plataforma
         ORDER BY total DESC, plataforma ASC
         """, parametros)
@@ -250,25 +246,46 @@ def _obtener_totales_globales_periodo(
 #----| Ranking conjunto de canciones para el resumen del artista
 def _obtener_ranking_canciones_artista(
         cursor, desde: date, hasta: date, id_artista: int,
-        limite: int) -> List[Tuple[str, int, int]]:
-    """Combina reproducciones y tiempo por canción dentro del intervalo."""
+        limite: int) -> List[Tuple[str, int, int, int, int]]:
+    """Calcula reproducciones, bucles y saltos por canción en el intervalo."""
     cursor.execute(
         """
+        WITH secuencia AS (
+            SELECT
+                r.id_reproduccion,
+                r.id_cancion,
+                r.ts,
+                r.ms_played,
+                r.id_contexto,
+                LAG(r.id_cancion) OVER (
+                    ORDER BY r.ts, r.id_reproduccion
+                ) AS cancion_anterior
+            FROM analisis.reproduccion r
+        ),
+        filtradas AS (
+            SELECT s.*
+            FROM secuencia s
+            WHERE s.ts >= %s::DATE
+              AND s.ts < %s::DATE + INTERVAL '1 day'
+              AND EXISTS (
+                  SELECT 1
+                  FROM analisis.artista_cancion ac
+                  WHERE ac.id_cancion = s.id_cancion
+                    AND ac.id_artista = %s
+              )
+        )
         SELECT
             c.nombre,
             COUNT(*)::BIGINT AS reproducciones,
-            COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
-        FROM analisis.reproduccion r
-        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        WHERE r.ts >= %s::DATE
-          AND r.ts < %s::DATE + INTERVAL '1 day'
-          AND EXISTS (
-              SELECT 1
-              FROM analisis.artista_cancion ac
-              WHERE ac.id_cancion = r.id_cancion
-                AND ac.id_artista = %s
-          )
-        GROUP BY c.id_cancion, c.nombre
+            COALESCE(SUM(f.ms_played), 0)::BIGINT AS tiempo_ms,
+            COUNT(*) FILTER (
+                WHERE f.id_cancion = f.cancion_anterior
+            )::BIGINT AS bucles,
+            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos
+        FROM filtradas f
+        JOIN analisis.dim_cancion c ON c.id_cancion = f.id_cancion
+        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = f.id_contexto
+        GROUP BY f.id_cancion, c.nombre
         ORDER BY reproducciones DESC, tiempo_ms DESC, c.nombre ASC
         LIMIT %s
         """, (desde, hasta, id_artista, limite))
@@ -357,7 +374,7 @@ def _obtener_tops_artista_periodo(
     """Combina canción y álbum más escuchados con el ranking del artista."""
     ranking = _obtener_ranking_canciones_artista(
         cursor, desde, hasta, id_artista, limite_top)
-    top_cancion = ranking[0] if ranking else (None, 0, 0)
+    top_cancion = ranking[0] if ranking else (None, 0, 0, 0, 0)
     album_top = _obtener_album_top_artista_periodo(
         cursor, desde, hasta, id_artista)
     return {
@@ -365,6 +382,8 @@ def _obtener_tops_artista_periodo(
             'nombre': top_cancion[0],
             'reproducciones': top_cancion[1],
             'tiempo_ms': top_cancion[2],
+            'bucles': top_cancion[3],
+            'saltos': top_cancion[4],
         },
         'album_mas_escuchado': {
             'nombre': album_top[0],
@@ -436,13 +455,146 @@ def _obtener_resumen_artista_periodo(
     return artista
 
 
+def _obtener_resumen_cancion_periodo(
+        cursor, rango: Tuple[date, date], id_cancion: int
+        ) -> Dict[str, Any]:
+    """Calcula métricas de una canción usando solo reproducciones del rango."""
+    desde, hasta = rango
+    cursor.execute(
+        """
+        SELECT
+            COUNT(*)::BIGINT,
+            COUNT(DISTINCT r.ts::DATE)::BIGINT,
+            COALESCE(SUM(r.ms_played), 0)::BIGINT,
+            COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION,
+            COALESCE(MAX(r.ms_played), 0)::BIGINT,
+            COALESCE(MIN(r.ms_played), 0)::BIGINT,
+            MIN(r.ts),
+            MAX(r.ts),
+            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT,
+            COUNT(*) FILTER (WHERE ctx.reason_end = 'trackdone')::BIGINT,
+            COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT
+        FROM analisis.reproduccion r
+        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
+        WHERE r.id_cancion = %s
+          AND r.ts >= %s::DATE
+          AND r.ts < %s::DATE + INTERVAL '1 day'
+        """, (id_cancion, desde, hasta))
+    valores = cursor.fetchone() or (
+        0, 0, 0, 0.0, 0, 0, None, None, 0, 0, 0)
+
+    cursor.execute(
+        """
+        WITH dias AS (
+            SELECT DISTINCT r.ts::DATE AS fecha
+            FROM analisis.reproduccion r
+            WHERE r.id_cancion = %s
+              AND r.ts >= %s::DATE
+              AND r.ts < %s::DATE + INTERVAL '1 day'
+        ),
+        grupos AS (
+            SELECT
+                fecha,
+                fecha - (ROW_NUMBER() OVER (ORDER BY fecha))::INT AS grupo
+            FROM dias
+        )
+        SELECT COALESCE(MAX(tamano), 0)::BIGINT
+        FROM (
+            SELECT COUNT(*) AS tamano
+            FROM grupos
+            GROUP BY grupo
+        ) rachas
+        """, (id_cancion, desde, hasta))
+    racha = cursor.fetchone()
+    racha = int(racha[0]) if racha and racha[0] else 0
+
+    cursor.execute(
+        """
+        WITH secuencia AS (
+            SELECT
+                r.id_cancion,
+                r.ts,
+                LAG(r.id_cancion) OVER (
+                    ORDER BY r.ts, r.id_reproduccion
+                ) AS cancion_anterior
+            FROM analisis.reproduccion r
+        )
+        SELECT COUNT(*)::BIGINT
+        FROM secuencia
+        WHERE id_cancion = %s
+          AND cancion_anterior = %s
+          AND ts >= %s::DATE
+          AND ts < %s::DATE + INTERVAL '1 day'
+        """, (id_cancion, id_cancion, desde, hasta))
+    bucles = cursor.fetchone()
+    bucles = int(bucles[0]) if bucles and bucles[0] else 0
+
+    cursor.execute(
+        """
+        SELECT
+            f.anio,
+            f.nombre_mes,
+            COUNT(*)::BIGINT,
+            COALESCE(SUM(r.ms_played), 0)::BIGINT
+        FROM analisis.reproduccion r
+        JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
+        WHERE r.id_cancion = %s
+          AND r.ts >= %s::DATE
+          AND r.ts < %s::DATE + INTERVAL '1 day'
+        GROUP BY f.anio, f.mes, f.nombre_mes
+        ORDER BY COUNT(*) DESC, SUM(r.ms_played) DESC
+        LIMIT 1
+        """, (id_cancion, desde, hasta))
+    mes_top = cursor.fetchone() or (None, None, 0, 0)
+
+    return {
+        'totales': {
+            'reproducciones': valores[0],
+            'dias_distintos': valores[1],
+            'media_diaria_reproducciones': round(
+                valores[0] / valores[1], 2) if valores[1] else 0.0,
+            'racha_maxima_dias': racha,
+            'veces_en_bucle': bucles,
+            'primera_escucha': valores[6],
+            'ultima_escucha': valores[7],
+        },
+        'tiempos_ms': {
+            'total': valores[2],
+            'promedio': round(valores[3], 2),
+            'maximo': valores[4],
+            'minimo': valores[5],
+            'media_diaria': round(
+                valores[2] / valores[1], 2) if valores[1] else 0.0,
+        },
+        'mes_mas_escuchado': {
+            'anio': mes_top[0],
+            'nombre_mes': mes_top[1],
+            'reproducciones': mes_top[2],
+            'tiempo_ms': mes_top[3],
+        },
+        'patrones': {
+            'saltos': valores[8],
+            'tasa_saltos': round(valores[8] / valores[0] * 100, 2)
+            if valores[0] else 0.0,
+            'finalizadas': valores[9],
+            'tasa_finalizacion': round(
+                valores[9] / valores[0] * 100, 2)
+            if valores[0] else 0.0,
+            'modo_incognito': valores[10],
+        },
+    }
+
+
 #----| Serie con reproducciones y tiempo por dia o mes
-def _obtener_serie(cursor, desde: date, hasta: date, granularidad: str,
-                   id_artista: Optional[int]) -> List[Tuple[str, int, int]]:
+def _obtener_serie(
+        cursor, desde: date, hasta: date, granularidad: str,
+        filtros: Tuple[Optional[int], Optional[int]]
+        ) -> List[Tuple[str, int, int]]:
     """Agrupa el historial y conserva periodos sin reproducciones."""
     campo_fecha = 'day' if granularidad == 'dia' else 'month'
     unidad = '1 day' if granularidad == 'dia' else '1 month'
     formato = 'YYYY-MM-DD' if granularidad == 'dia' else 'YYYY-MM'
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
     cursor.execute(
         """
         WITH periodos AS (
@@ -462,39 +614,22 @@ def _obtener_serie(cursor, desde: date, hasta: date, granularidad: str,
            AND r.ts < p.periodo + %s::INTERVAL
            AND r.ts >= %s::DATE
            AND r.ts < %s::DATE + INTERVAL '1 day'
-           AND (
-               %s::BIGINT IS NULL
-               OR EXISTS (
-                   SELECT 1
-                   FROM analisis.artista_cancion ac
-                   WHERE ac.id_cancion = r.id_cancion
-                     AND ac.id_artista = %s
-               )
-           )
+        """ + filtro + """
         GROUP BY p.periodo
         ORDER BY p.periodo
         """, (campo_fecha, desde, campo_fecha, hasta, unidad, formato,
-              unidad, desde, hasta, id_artista, id_artista))
+              unidad, desde, hasta, *parametros_filtro))
     return cursor.fetchall()
 
 
 #----| Ranking de canciones dentro del periodo
-def _obtener_tops_canciones(cursor, desde: date, hasta: date,
-                            id_artista: Optional[int], limite: int
-                            ) -> Dict[str, List[Tuple[str, int]]]:
+def _obtener_tops_canciones(
+        cursor, desde: date, hasta: date,
+        filtros: Tuple[Optional[int], Optional[int]], limite: int
+        ) -> Dict[str, List[Tuple[str, int]]]:
     """Calcula tops de canciones por reproducciones y tiempo."""
-    filtro_artista = """
-        AND (
-            %s::BIGINT IS NULL
-            OR EXISTS (
-                SELECT 1
-                FROM analisis.artista_cancion ac
-                WHERE ac.id_cancion = r.id_cancion
-                  AND ac.id_artista = %s
-            )
-        )
-    """
-    parametros = (desde, hasta, id_artista, id_artista, limite)
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
+    parametros = (desde, hasta, *parametros_filtro, limite)
     cursor.execute(
         """
         SELECT c.nombre, COUNT(*)::BIGINT AS total
@@ -502,7 +637,7 @@ def _obtener_tops_canciones(cursor, desde: date, hasta: date,
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY c.id_cancion, c.nombre
         ORDER BY total DESC, c.nombre ASC
         LIMIT %s
@@ -516,7 +651,7 @@ def _obtener_tops_canciones(cursor, desde: date, hasta: date,
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY c.id_cancion, c.nombre
         ORDER BY total DESC, c.nombre ASC
         LIMIT %s
@@ -529,23 +664,13 @@ def _obtener_tops_canciones(cursor, desde: date, hasta: date,
 
 
 #----| Ranking de artistas dentro del periodo
-def _obtener_tops_artistas(cursor, desde: date, hasta: date,
-                           limite: int,
-                           id_artista: Optional[int]
-                           ) -> Dict[str, List[Tuple[str, int]]]:
+def _obtener_tops_artistas(
+        cursor, desde: date, hasta: date, limite: int,
+        filtros: Tuple[Optional[int], Optional[int]]
+        ) -> Dict[str, List[Tuple[str, int]]]:
     """Calcula los tops de artistas respetando el filtro seleccionado."""
-    filtro_artista = """
-        AND (
-            %s::BIGINT IS NULL
-            OR EXISTS (
-                SELECT 1
-                FROM analisis.artista_cancion artista_filtrado
-                WHERE artista_filtrado.id_cancion = r.id_cancion
-                  AND artista_filtrado.id_artista = %s
-            )
-        )
-    """
-    parametros = (desde, hasta, id_artista, id_artista, limite)
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
+    parametros = (desde, hasta, *parametros_filtro, limite)
     cursor.execute(
         """
         SELECT a.nombre, COUNT(*)::BIGINT AS total
@@ -554,7 +679,7 @@ def _obtener_tops_artistas(cursor, desde: date, hasta: date,
         JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY a.id_artista, a.nombre
         ORDER BY total DESC, a.nombre ASC
         LIMIT %s
@@ -569,7 +694,7 @@ def _obtener_tops_artistas(cursor, desde: date, hasta: date,
         JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-        """ + filtro_artista + """
+        """ + filtro + """
         GROUP BY a.id_artista, a.nombre
         ORDER BY total DESC, a.nombre ASC
         LIMIT %s
@@ -582,9 +707,12 @@ def _obtener_tops_artistas(cursor, desde: date, hasta: date,
 
 
 #----| Reproducciones agrupadas por dia de semana y hora
-def _obtener_mapa_calor(cursor, desde: date, hasta: date,
-                        id_artista: Optional[int]) -> List[Tuple[int, int, int]]:
+def _obtener_mapa_calor(
+        cursor, desde: date, hasta: date,
+        filtros: Tuple[Optional[int], Optional[int]]
+        ) -> List[Tuple[int, int, int]]:
     """Devuelve los conteos de las 168 combinaciones posibles."""
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
     cursor.execute(
         """
         SELECT
@@ -594,40 +722,34 @@ def _obtener_mapa_calor(cursor, desde: date, hasta: date,
         FROM analisis.reproduccion r
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-          AND (
-              %s::BIGINT IS NULL
-              OR EXISTS (
-                  SELECT 1
-                  FROM analisis.artista_cancion ac
-                  WHERE ac.id_cancion = r.id_cancion
-                    AND ac.id_artista = %s
-              )
-          )
+        """ + filtro + """
         GROUP BY dia_semana, hora
         ORDER BY dia_semana, hora
-        """, (desde, hasta, id_artista, id_artista))
+        """, (desde, hasta, *parametros_filtro))
     return cursor.fetchall()
 
 
 #----| Agrega resultados de consultas para un mismo periodo
 def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
                               granularidad: str,
-                              id_artista: Optional[int],
+                              filtros: Tuple[Optional[int], Optional[int]],
                               limite_top: int) -> Dict[str, Any]:
     """Calcula totales, series, rankings y mapa de calor."""
     totales, tiempos = _formatear_totales_temporales(
-        _obtener_totales(cursor, rango[0], rango[1], id_artista))
-    serie = _obtener_serie(cursor, rango[0], rango[1], granularidad, id_artista)
+        _obtener_totales(
+            cursor, rango[0], rango[1], filtros))
+    serie = _obtener_serie(
+        cursor, rango[0], rango[1], granularidad, filtros)
     tops_canciones = _obtener_tops_canciones(
-        cursor, rango[0], rango[1], id_artista, limite_top)
+        cursor, rango[0], rango[1], filtros, limite_top)
     tops_artistas = _obtener_tops_artistas(
-        cursor, rango[0], rango[1], limite_top, id_artista)
+        cursor, rango[0], rango[1], limite_top, filtros)
     mapa_calor = _obtener_mapa_calor(
-        cursor, rango[0], rango[1], id_artista)
+        cursor, rango[0], rango[1], filtros)
     momentos = _obtener_momentos(
-        cursor, rango[0], rango[1], id_artista)
+        cursor, rango[0], rango[1], filtros)
     patrones = _obtener_patrones(
-        cursor, rango[0], rango[1], id_artista)
+        cursor, rango[0], rango[1], filtros)
     resultado = {
         'totales': totales,
         'tiempos_ms': tiempos,
@@ -647,8 +769,8 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
     }
     artista = (
         _obtener_resumen_artista_periodo(
-            cursor, rango, id_artista, resultado, limite_top)
-        if id_artista is not None else None
+            cursor, rango, filtros[0], resultado, limite_top)
+        if filtros[0] is not None else None
     )
     resultado['artista'] = artista
     resultado['mapa_calor'] = [{
@@ -656,21 +778,29 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
             'hora': hora,
             'total': total,
         } for dia_semana, hora, total in mapa_calor]
+    resultado['cancion_periodo'] = (
+        _obtener_resumen_cancion_periodo(cursor, rango, filtros[1])
+        if filtros[1] is not None else None
+    )
     return resultado
 
 
 #----| Analisis temporal global o filtrado por artista
+# pylint: disable=too-many-arguments,too-many-positional-arguments
 def obtener_estadisticas_temporales(
         desde: Optional[date] = None,
         hasta: Optional[date] = None,
         granularidad: str = 'mes',
         id_artista: Optional[int] = None,
+        id_cancion: Optional[int] = None,
         limite_top: int = 10) -> Dict[str, Any]:
     """Agrupa reproducciones por periodo, rankings y franjas horarias."""
     if granularidad not in ('dia', 'mes'):
         raise ValueError('La granularidad debe ser dia o mes.')
     if desde is not None and hasta is not None and desde > hasta:
         raise ValueError('La fecha inicial debe ser anterior a la fecha final.')
+    if id_artista is not None and id_cancion is not None:
+        raise ValueError('Indica un artista o una canción, no ambos.')
 
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -719,6 +849,7 @@ def obtener_estadisticas_temporales(
                         'finalizadas': 0,
                     },
                     'artista': None,
+                    'cancion_periodo': None,
                     'mapa_calor': [],
                 }
 
@@ -728,7 +859,7 @@ def obtener_estadisticas_temporales(
                 cursor,
                 (fecha_desde, fecha_hasta),
                 granularidad,
-                id_artista,
+                (id_artista, id_cancion),
                 limite_top,
             )
 

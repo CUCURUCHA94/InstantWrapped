@@ -1,7 +1,10 @@
 """Se encarga de los test de analisis por artista"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from unittest.mock import MagicMock, patch
-from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.artistas import (
+    _obtener_top_canciones_artista,
+    obtener_estadisticas_artistas,
+)
 
 
 #----| Auxiliar para construir un cursor mockeado con secuencia de fetchone/fetchall
@@ -44,7 +47,8 @@ def test_obtener_estadisticas_artistas_con_datos(
             (10, 8, 5, 4),               # Cobertura: cat_tot, cat_principal, esc_tot, esc_principal
         ],
         fetchall_resultados=[
-            [('Cancion Top', 6, 600000), ('Cancion B', 4, 400000)],
+            [('Cancion Top', 6, 600000, 2, 1),
+             ('Cancion B', 4, 400000, 1, 0)],
         ],
     )
 
@@ -53,7 +57,7 @@ def test_obtener_estadisticas_artistas_con_datos(
     assert set(resultado.keys()) == {
         'artista', 'totales', 'tiempos_ms', 'tops', 'patrones', 'cobertura_catalogo'
     }
-    assert resultado['artista'] == {'id': 4, 'nombre': 'Artista Ejemplo'}
+    assert resultado['artista'] == {'id': 1, 'nombre': 'Artista Ejemplo'}
     assert resultado['totales'] == {
         'reproducciones': 10,
         'porcentaje_escucha_reproducciones': 10.0,
@@ -70,6 +74,8 @@ def test_obtener_estadisticas_artistas_con_datos(
     assert resultado['patrones']['tasa_finalizacion'] == 70.0
     assert resultado['cobertura_catalogo']['porcentaje_cobertura_total'] == 50.0
     assert resultado['cobertura_catalogo']['porcentaje_cobertura_principal'] == 50.0
+    assert resultado['tops']['ranking_canciones'][0] == (
+        'Cancion Top', 6, 600000, 2, 1)
 
 
 #----| Test cuando el artista no existe en la base de datos
@@ -84,3 +90,17 @@ def test_obtener_estadisticas_artistas_no_encontrado(
 
     resultado = obtener_estadisticas_artistas(1)
     assert not resultado
+
+
+def test_ranking_artista_incluye_reproducciones_bucles_y_saltos() -> None:
+    """Calcula conteos base de bucles y saltos por canción."""
+    cursor = MagicMock()
+    cursor.fetchall.return_value = [('Cancion Top', 6, 600000, 2, 1)]
+
+    resultado = _obtener_top_canciones_artista(cursor, 4, 5)
+
+    consulta, parametros = cursor.execute.call_args.args
+    assert 'LAG(r.id_cancion)' in consulta
+    assert 'ra.skipped IS TRUE' in consulta
+    assert parametros == (4, 5)
+    assert resultado == [('Cancion Top', 6, 600000, 2, 1)]

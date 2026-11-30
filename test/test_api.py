@@ -76,8 +76,53 @@ def test_api_analisis_temporal(mock_estadisticas: MagicMock) -> None:
         hasta=date(2025, 3, 31),
         granularidad='mes',
         id_artista=7,
+        id_cancion=None,
         limite_top=10,
     )
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_analisis_temporal_filtra_por_cancion(
+        mock_estadisticas: MagicMock) -> None:
+    """Permite filtrar el análisis temporal por una canción."""
+    mock_estadisticas.return_value = {'cancion_periodo': {}}
+
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal'
+        '?desde=2025-01-01&hasta=2025-01-31&id_cancion=8'
+    )
+
+    assert respuesta.status_code == 200
+    mock_estadisticas.assert_called_once_with(
+        desde=date(2025, 1, 1),
+        hasta=date(2025, 1, 31),
+        granularidad='mes',
+        id_artista=None,
+        id_cancion=8,
+        limite_top=10,
+    )
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_rechaza_filtros_de_artista_y_cancion_simultaneos(
+        mock_estadisticas: MagicMock) -> None:
+    """No mezcla los filtros de artista y canción en un mismo análisis."""
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal?id_artista=7&id_cancion=8'
+    )
+
+    assert respuesta.status_code == 422
+    mock_estadisticas.assert_not_called()
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_rechaza_id_cancion_temporal_invalido(
+        mock_estadisticas: MagicMock) -> None:
+    """Valida que el filtro de canción sea un identificador positivo."""
+    respuesta = cliente.get('/api/v1/analisis/temporal?id_cancion=0')
+
+    assert respuesta.status_code == 422
+    mock_estadisticas.assert_not_called()
 
 
 #----| Rechaza intervalos invertidos o demasiado extensos para agrupar por dia

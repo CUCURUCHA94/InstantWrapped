@@ -70,11 +70,13 @@ def analisis_general(
 
 #----| Analisis por intervalo y tendencias temporales
 @app.get('/api/v1/analisis/temporal')
+# pylint: disable=too-many-arguments,too-many-positional-arguments
 def analisis_temporal(
         desde: date | None = Query(default=None),
         hasta: date | None = Query(default=None),
         granularidad: Literal['mes', 'dia'] = Query(default='mes'),
         id_artista: int | None = Query(default=None, ge=1),
+        id_cancion: int | None = Query(default=None, ge=1),
         limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve tendencias y rankings para un intervalo inclusivo."""
     if desde is not None and hasta is not None and desde > hasta:
@@ -86,6 +88,11 @@ def analisis_temporal(
         raise HTTPException(
             status_code=422,
             detail='Indica ambas fechas o deja ambas sin especificar.',
+        )
+    if id_artista is not None and id_cancion is not None:
+        raise HTTPException(
+            status_code=422,
+            detail='Filtra por artista o por canción, no por ambos.',
         )
     if granularidad == 'dia':
         if desde is None or hasta is None:
@@ -110,6 +117,7 @@ def analisis_temporal(
             hasta=hasta,
             granularidad=granularidad,
             id_artista=id_artista,
+            id_cancion=id_cancion,
             limite_top=limite_top,
         ))
 

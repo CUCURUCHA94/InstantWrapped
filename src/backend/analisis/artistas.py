@@ -156,25 +156,56 @@ def _obtener_cobertura_catalogo(cursor,
 
 
 def _obtener_top_canciones_artista(cursor, id_artista: int,
-                                    limite: int) -> List[Tuple[str, int, int]]:
-    """Obtiene el ranking de canciones mas escuchadas del artista."""
+                                    limite: int
+                                    ) -> List[Tuple[str, int, int, int, int]]:
+    """Obtiene reproducciones, tiempo, bucles y saltos por canción."""
     cursor.execute(
         """
+        WITH secuencia AS (
+            SELECT
+                r.id_reproduccion,
+                r.id_cancion,
+                LAG(r.id_cancion) OVER (
+                    ORDER BY r.ts, r.id_reproduccion
+                ) AS cancion_anterior
+            FROM analisis.reproduccion r
+        ),
+        reproducciones_artista AS (
+            SELECT
+                r.id_reproduccion,
+                r.id_cancion,
+                r.ms_played,
+                ctx.skipped,
+                s.cancion_anterior
+            FROM analisis.reproduccion r
+            JOIN secuencia s ON s.id_reproduccion = r.id_reproduccion
+            LEFT JOIN analisis.dim_contexto ctx
+                ON ctx.id_contexto = r.id_contexto
+            WHERE EXISTS (
+                SELECT 1
+                FROM analisis.artista_cancion ac
+                WHERE ac.id_cancion = r.id_cancion
+                  AND ac.id_artista = %s
+            )
+        )
         SELECT
             c.nombre,
             COUNT(*)::BIGINT AS total_rep,
-            COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
-        FROM analisis.reproduccion r
-        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
-        WHERE ac.id_artista = %s
-        GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_rep DESC
+            COALESCE(SUM(ra.ms_played), 0)::BIGINT AS total_ms,
+            COUNT(*) FILTER (
+                WHERE ra.id_cancion = ra.cancion_anterior
+            )::BIGINT AS veces_en_bucle,
+            COUNT(*) FILTER (WHERE ra.skipped IS TRUE)::BIGINT AS saltos
+        FROM reproducciones_artista ra
+        JOIN analisis.dim_cancion c ON c.id_cancion = ra.id_cancion
+        GROUP BY ra.id_cancion, c.nombre
+        ORDER BY total_rep DESC, c.nombre ASC
         LIMIT %s
         """, (id_artista, limite))
     return cursor.fetchall()
 
 
+# pylint: disable=too-many-locals
 def obtener_estadisticas_artistas(id_artista: int,
                                     limite_top: int = 5) -> Dict[str, Any]:
     """Calcula las estadisticas completas de escucha de un artista concreto."""
