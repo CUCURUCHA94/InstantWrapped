@@ -5,23 +5,31 @@ from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 import psycopg2
 from fastapi.testclient import TestClient
+import pytest
 #--| Mis imports
+from src.backend import api as modulo_api
 from src.backend.api import app
 
 cliente = TestClient(app)
 
 
 #----| Devuelve el resumen global existente con una peticion GET
-@patch('src.backend.api.obtener_estadisticas_generales')
-def test_api_analisis_general(mock_estadisticas: MagicMock) -> None:
+def test_api_analisis_general(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reutiliza la funcion general y respeta el limite solicitado."""
-    mock_estadisticas.return_value = {'totales': {'reproducciones': 12}}
+    llamadas = []
+
+    def fake_estadisticas_generales(limite_top: int) -> dict[str, object]:
+        llamadas.append(limite_top)
+        return {'totales': {'reproducciones': 12}}
+
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_generales',
+                        fake_estadisticas_generales)
 
     respuesta = cliente.get('/api/v1/analisis/general?limite_top=8')
 
     assert respuesta.status_code == 200
     assert respuesta.json() == {'totales': {'reproducciones': 12}}
-    mock_estadisticas.assert_called_once_with(limite_top=8)
+    assert llamadas == [8]
 
 
 #----| Comprueba el origen de desarrollo permitido por CORS
@@ -188,11 +196,136 @@ def test_api_artista_no_encontrado(mock_estadisticas: MagicMock) -> None:
 
 #----| No filtra errores de base de datos al cliente web
 @patch('src.backend.api.obtener_estadisticas_generales')
-def test_api_base_datos_no_disponible(mock_estadisticas: MagicMock) -> None:
+def test_api_base_datos_no_disponible(
+        mock_estadisticas: MagicMock,
+        monkeypatch: pytest.MonkeyPatch) -> None:
     """Devuelve un error controlado si PostgreSQL no esta disponible."""
     mock_estadisticas.side_effect = psycopg2.OperationalError('credencial secreta')
+
+    def fake_registro_error(mensaje: str) -> None:
+        return None
+
+    monkeypatch.setattr(modulo_api.api_logger, 'error', fake_registro_error)
 
     respuesta = cliente.get('/api/v1/analisis/general')
 
     assert respuesta.status_code == 503
     assert 'credencial secreta' not in respuesta.text
+
+
+#----| Comprueba la salud de la API sin conectar con PostgreSQL
+def test_api_health_disponible(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Devuelve el estado correcto cuando la conexión está disponible."""
+    def fake_verificar_conexion() -> bool:
+        return True
+
+    monkeypatch.setattr(modulo_api, 'verificar_conexion',
+                        fake_verificar_conexion)
+
+    respuesta = cliente.get('/api/v1/health')
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {'status': 'ok'}
+
+
+def test_api_health_no_disponible(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Devuelve 503 cuando la conexión no está disponible."""
+    def fake_verificar_conexion() -> bool:
+        return False
+
+    monkeypatch.setattr(modulo_api, 'verificar_conexion',
+                        fake_verificar_conexion)
+
+    respuesta = cliente.get('/api/v1/health')
+
+    assert respuesta.status_code == 503
+
+
+#----| Rechaza parámetros temporales inválidos sin consultar la base de datos
+@pytest.mark.parametrize('parametros', [
+    {'desde': '2025-02-01', 'hasta': '2025-01-01'},
+    {'desde': '2025-01-01'},
+    {'id_artista': '7', 'id_cancion': '8'},
+    {'granularidad': 'dia'},
+    {
+        'desde': '2024-01-01',
+        'hasta': '2025-01-02',
+        'granularidad': 'dia',
+    },
+])
+def test_api_analisis_temporal_rechaza_parametros_invalidos(
+        monkeypatch: pytest.MonkeyPatch,
+        parametros: dict[str, str]) -> None:
+    """Valida las combinaciones de fechas, filtros y granularidad diaria."""
+    llamadas = []
+
+    def fake_estadisticas_temporales(**kwargs: object) -> dict[str, object]:
+        llamadas.append(kwargs)
+        return {}
+
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_temporales',
+                        fake_estadisticas_temporales)
+
+    respuesta = cliente.get('/api/v1/analisis/temporal', params=parametros)
+
+    assert respuesta.status_code == 422
+    assert llamadas == []
+
+
+#----| Devuelve un analisis temporal valido con parametros aislados
+def test_api_analisis_temporal_valido(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sirve un intervalo válido sin acceder a PostgreSQL."""
+    llamadas = []
+
+    def fake_estadisticas_temporales(**kwargs: object) -> dict[str, str]:
+        llamadas.append(kwargs)
+        return {'resultado': 'ok'}
+
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_temporales',
+                        fake_estadisticas_temporales)
+
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal'
+        '?desde=2025-01-01&hasta=2025-01-31&granularidad=dia'
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {'resultado': 'ok'}
+    assert llamadas == [{
+        'desde': date(2025, 1, 1),
+        'hasta': date(2025, 1, 31),
+        'granularidad': 'dia',
+        'id_artista': None,
+        'id_cancion': None,
+        'limite_top': 10,
+    }]
+
+
+#----| Informa cuando las estadisticas individuales estan vacias
+def test_api_artista_vacio_no_encontrado(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Devuelve 404 si el análisis del artista no encuentra resultados."""
+    def fake_estadisticas_artistas(
+            id_artista: int, limite_top: int) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_artistas',
+                        fake_estadisticas_artistas)
+
+    respuesta = cliente.get('/api/v1/artistas/99/estadisticas')
+
+    assert respuesta.status_code == 404
+
+
+def test_api_cancion_vacia_no_encontrada(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Devuelve 404 si el análisis de la canción no encuentra resultados."""
+    def fake_estadisticas_cancion(id_cancion: int) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_cancion',
+                        fake_estadisticas_cancion)
+
+    respuesta = cliente.get('/api/v1/canciones/99/estadisticas')
+
+    assert respuesta.status_code == 404

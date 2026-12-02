@@ -36,6 +36,22 @@ autenticacion: CORS no protege el acceso a la API. Si se publica, sus
 estadisticas seran visibles para cualquiera que conozca la direccion del
 servicio, tal como se ha decidido para esta beta.
 
+## API con Docker
+
+1. Copia `.env.example` a `.env` y configura las credenciales de tu PostgreSQL
+   existente. `DB_HOST` debe ser un hostname o una IP accesible desde el
+   contenedor; `localhost` apunta al propio contenedor. Compose no crea ni
+   publica la base de datos.
+2. Construye la imagen e inicia la API:
+
+   ```powershell
+   docker compose build api
+   docker compose up -d api
+   ```
+
+La API queda disponible en `http://localhost:8000` y Compose comprueba
+`/api/v1/health`. Para detener el servicio ejecuta `docker compose down`.
+
 Rutas de analisis:
 
 - `GET /api/v1/health`

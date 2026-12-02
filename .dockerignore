@@ -1,0 +1,13 @@
+#----| Entorno y credenciales locales
+.venv
+venv
+.env
+
+#----| Metadatos y archivos de prueba
+.git
+test
+
+#----| Archivos generados por Python
+__pycache__
+**/__pycache__
+*.py[cod]
