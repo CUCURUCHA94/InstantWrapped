@@ -1,5 +1,3 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
 --| 1. POBLAR DIM_FECHA
 INSERT INTO analisis.dim_fecha (
     fecha, momento_dia, finde, dia,  mes, anio, 
@@ -20,14 +18,14 @@ SELECT DISTINCT
     EXTRACT(ISODOW FROM (r.ts::TIMESTAMPTZ))::INT AS dia_semana,
     TO_CHAR((r.ts::TIMESTAMPTZ), 'TMDay') AS nombre_dia_semana,
     EXTRACT(WEEK FROM (r.ts::TIMESTAMPTZ))::INT AS num_semana
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
 ON CONFLICT (fecha) DO NOTHING;
 
 --| 2. POBLAR DIM_ARTISTA
 INSERT INTO analisis.dim_artista (nombre)
 SELECT DISTINCT TRIM(r.master_metadata_album_artist_name)
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
   AND r.master_metadata_album_artist_name IS NOT NULL
   AND TRIM(r.master_metadata_album_artist_name) <> ''
@@ -36,7 +34,7 @@ ON CONFLICT (nombre) DO NOTHING;
 --| 3. POBLAR DIM_ALBUM (evitando duplicar si ya existe un álbum con ese nombre)
 INSERT INTO analisis.dim_album (nombre)
 SELECT DISTINCT TRIM(r.master_metadata_album_album_name)
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
   AND r.master_metadata_album_album_name IS NOT NULL
   AND TRIM(r.master_metadata_album_album_name) <> ''
@@ -57,7 +55,7 @@ SELECT
     MAX(r.ms_played)::INT AS duracion_ms,
     MAX(r.master_metadata_album_artist_name) AS artista_principal,
     MAX(r.master_metadata_album_album_name) AS nombre_album
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
   AND r.master_metadata_track_name IS NOT NULL
 GROUP BY r.spotify_track_uri
@@ -75,7 +73,7 @@ SELECT DISTINCT
     r.reason_end,
     r.conn_country,
     r.platform
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
 ON CONFLICT (shuffle, skipped, incognito, reason_start, reason_end, conn_country, platform)
 DO NOTHING;
@@ -84,7 +82,7 @@ DO NOTHING;
 ------| Artista - Cancion
 INSERT INTO analisis.artista_cancion (id_cancion, id_artista)
 SELECT DISTINCT dc.id_cancion, da.id_artista
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_cancion dc ON dc.uri_original = r.spotify_track_uri
 JOIN analisis.dim_artista da ON da.nombre = TRIM(r.master_metadata_album_artist_name)
 WHERE r.spotify_track_uri IS NOT NULL
@@ -93,7 +91,7 @@ ON CONFLICT (id_cancion, id_artista) DO NOTHING;
 ------| Cancion - Album
 INSERT INTO analisis.cancion_album (id_cancion, id_album)
 SELECT DISTINCT dc.id_cancion, dal.id_album
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_cancion dc ON dc.uri_original = r.spotify_track_uri
 JOIN analisis.dim_album dal ON dal.nombre = TRIM(r.master_metadata_album_album_name)
 WHERE r.spotify_track_uri IS NOT NULL
@@ -102,7 +100,7 @@ ON CONFLICT (id_cancion, id_album) DO NOTHING;
 ------| Album - Artista
 INSERT INTO analisis.album_artista (id_album, id_artista)
 SELECT DISTINCT dal.id_album, da.id_artista
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_album dal ON dal.nombre = TRIM(r.master_metadata_album_album_name)
 JOIN analisis.dim_artista da ON da.nombre = TRIM(r.master_metadata_album_artist_name)
 WHERE r.spotify_track_uri IS NOT NULL
@@ -115,21 +113,9 @@ INSERT INTO analisis.reproduccion (
     ts, hash_evento, id_cancion,
     id_fecha, id_contexto, ms_played)
 SELECT (r.ts::TIMESTAMPTZ)::TIMESTAMP AS ts,
-    ENCODE(
-        DIGEST(
-            CONVERT_TO(
-                CONCAT_WS(
-                    '|',
-                    COALESCE(r.ts, ''),
-                    COALESCE(r.spotify_track_uri, ''),
-                    COALESCE(r.ms_played::TEXT, ''),
-                    COALESCE(r.platform, '')
-                ), 'UTF8'
-            ), 'sha256'
-        ), 'hex'
-    ) AS hash_evento, dc.id_cancion, 
+    r.hash_evento, dc.id_cancion,
     df.id_fecha, dctx.id_contexto, r.ms_played
-FROM raw.reproducciones r
+FROM raw.v_reproducciones_validas r
 LEFT JOIN analisis.dim_cancion dc
     ON dc.uri_original = r.spotify_track_uri
 LEFT JOIN analisis.dim_fecha df
