@@ -10,7 +10,7 @@ services:
       DB_HOST: postgres_db
       DB_PORT: "5432"
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     networks:
       - default
       - dbnet
