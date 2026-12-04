@@ -3,6 +3,7 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 #--| Terceros
@@ -11,8 +12,14 @@ from psycopg2.extras import execute_batch
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
+from config.settings import settings
 
 importar_logger = logger_personalizado('IMPORTAR_JSON', 'importar.log')
+
+## -- ## -- ## -- ## --| VARIABLES IMPORTANTES |-- ## -- ## -- ## -- ##
+
+#----| Tamaño de lote por defecto para inserción masiva
+BATCH_DEF: int = 5000
 
 ## -- ## -- ## -- ## --| FUNCIONES PRIVADAS |-- ## -- ## -- ## -- ##
 
@@ -82,15 +89,28 @@ def _extraer_campos_raw(evento: dict[str, Any]) -> tuple:
     )
 
 
-## -- ## -- ## -- ## --| FUNCION PUBLICA |-- ## -- ## -- ## -- ##
+#----| Inserta un lote en una transacción propia y devuelve (leidos, insertados)
+def _procesar_lote_transaccion(lote: list[tuple]) -> tuple[int, int]:
+    """Ejecuta la inserción de un lote dentro de una transacción."""
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            insertados = _insertar_lote_raw(cursor, lote)
+    return len(lote), insertados
+
+
+## -- ## -- ## -- ## --| FUNCIONES PUBLICAS |-- ## -- ## -- ## -- ##
 
 
 #----| Importa archivos JSON de historial de Spotify a raw.reproducciones
-def importar_historial_json(ruta_directorio: str | Path) -> dict[str, int]:
+def importar_historial_json(
+    ruta_directorio: str | Path,
+    tamano_lote: int = BATCH_DEF,
+) -> dict[str, int]:
     """Importa todos los JSON de un directorio a raw.reproducciones.
 
     Args:
         ruta_directorio: Ruta al directorio con archivos JSON de Spotify.
+        tamano_lote: Cantidad de eventos procesados por transacción.
 
     Returns:
         Dict con 'archivos', 'eventos_leidos', 'eventos_insertados', 'duplicados'.
@@ -100,41 +120,43 @@ def importar_historial_json(ruta_directorio: str | Path) -> dict[str, int]:
         importar_logger.error('[IMPORTAR] --> Directorio no existe: %s', ruta)
         raise FileNotFoundError(f'Directorio no encontrado: {ruta}')
 
-    archivos_json = list(ruta.glob('*.json'))
+    archivos_json = sorted(ruta.glob('*.json'))
     if not archivos_json:
         importar_logger.warning('[IMPORTAR] --> Sin archivos JSON en: %s', ruta)
         return {'archivos': 0, 'eventos_leidos': 0, 'eventos_insertados': 0, 'duplicados': 0}
 
     total_leidos = 0
     total_insertados = 0
+    lote: list[tuple] = []
 
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            for archivo in archivos_json:
-                try:
-                    with open(archivo, 'r', encoding='utf-8') as f:
-                        datos = json.load(f)
-                except json.JSONDecodeError as e:
-                    importar_logger.warning('[IMPORTAR] --> JSON inválido %s: %s', archivo.name, e)
-                    continue
+    for archivo in archivos_json:
+        try:
+            with open(archivo, 'r', encoding='utf-8') as f:
+                datos = json.load(f)
+        except json.JSONDecodeError as e:
+            importar_logger.warning('[IMPORTAR] --> JSON inválido %s: %s', archivo.name, e)
+            continue
 
-                if not isinstance(datos, list):
-                    importar_logger.warning('[IMPORTAR] --> %s no es lista, se omite', archivo.name)
-                    continue
+        if not isinstance(datos, list):
+            importar_logger.warning('[IMPORTAR] --> %s no es lista, se omite', archivo.name)
+            continue
 
+        for evento in datos:
+            if not isinstance(evento, dict):
+                continue
+            if not evento.get('ts'):
+                continue
+            lote.append(_extraer_campos_raw(evento))
+            if len(lote) >= tamano_lote:
+                leidos, insertados = _procesar_lote_transaccion(lote)
+                total_leidos += leidos
+                total_insertados += insertados
                 lote = []
-                for evento in datos:
-                    if not isinstance(evento, dict):
-                        continue
-                    ts = evento.get('ts')
-                    if not ts:
-                        continue
-                    lote.append(_extraer_campos_raw(evento))
 
-                if lote:
-                    insertados = _insertar_lote_raw(cursor, lote)
-                    total_leidos += len(lote)
-                    total_insertados += insertados
+    if lote:
+        leidos, insertados = _procesar_lote_transaccion(lote)
+        total_leidos += leidos
+        total_insertados += insertados
 
     duplicados = total_leidos - total_insertados
     importar_logger.info('[IMPORTAR] --> Archivos: %d, Leidos: %d, Insertados: %d, Duplicados: %d',
@@ -143,3 +165,29 @@ def importar_historial_json(ruta_directorio: str | Path) -> dict[str, int]:
             'eventos_leidos': total_leidos,
             'eventos_insertados': total_insertados,
             'duplicados': duplicados}
+
+
+#----| Entrada principal CLI: importar desde ENTR_DIR y mover a PROC_DIR
+def importar_json_entrante(
+    carpeta_entrada: Path | None = None,
+    carpeta_procesado: Path | None = None,
+    mover_procesados: bool = True,
+    tamano_lote: int = BATCH_DEF,
+) -> int:
+    """Importa todos los .json de ENTR_DIR y opcionalmente los mueve a PROC_DIR."""
+    origen = Path(carpeta_entrada or settings.ENTR_DIR)
+    destino_base = Path(carpeta_procesado or settings.PROC_DIR)
+    archivos_json = sorted(origen.glob('*.json'))
+
+    resultado = importar_historial_json(origen, tamano_lote=tamano_lote)
+
+    if mover_procesados and archivos_json:
+        destino_base.mkdir(parents=True, exist_ok=True)
+        for archivo in archivos_json:
+            destino = destino_base / archivo.name
+            if destino.exists():
+                destino.unlink()
+            shutil.move(str(archivo), str(destino))
+            importar_logger.info('[ARCHIVO_MOVIDO] --> %s -> %s', archivo.name, destino)
+
+    return resultado['eventos_insertados']
