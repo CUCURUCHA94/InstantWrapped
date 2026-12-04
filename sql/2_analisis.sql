@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS analisis.dim_cancion (
     explicita BOOLEAN,
     numero_pista INT,
     artista_principal VARCHAR(255),
-    nombre_album VARCHAR(255)
+    nombre_album VARCHAR(255),
+    enriquecida_api boolean NOT NULL DEFAULT false
 );
 
 --| 3. DIM ARTISTA
