@@ -18,13 +18,7 @@ CREATE TABLE IF NOT EXISTS raw.reproducciones (
     offline_timestamp BIGINT,
     incognito_mode BOOLEAN,
     hash_evento VARCHAR(32) GENERATED ALWAYS AS (
-        md5(concat_ws(
-            '|',
-            COALESCE(ts, ''),
-            COALESCE(spotify_track_uri, ''),
-            COALESCE(ms_played::TEXT, ''),
-            COALESCE(platform, '')
-        ))
+        md5(COALESCE(ts, '') || '|' || COALESCE(spotify_track_uri, '') || '|' || COALESCE(ms_played::TEXT, '') || '|' || COALESCE(platform, ''))
     ) STORED,
     UNIQUE (hash_evento));
 
@@ -37,4 +31,4 @@ FROM raw.reproducciones
 WHERE NOT (
     COALESCE(ms_played < 30000, FALSE)
     AND COALESCE(platform = 'unknown', FALSE)
-);
+);

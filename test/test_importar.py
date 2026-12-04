@@ -1,124 +1,165 @@
-"""Test de importaciones"""
+"""Test del importador de historial JSON a raw.reproducciones."""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from pathlib import Path
 import json
+from typing import Any
+from unittest.mock import MagicMock, patch, call
 #--| Terceros
-from unittest.mock import MagicMock, patch
+from psycopg2.extras import execute_batch
 #--| Mis imports
-from src.backend.importar import (
-    importar_json_entrante,
-    mapear_reproduccion,
-    obtener_ruta_destino,
-)
-from config.settings import settings
+from src.backend.importar import importar_historial_json
 
 
-
-#----| Test de resolución de ruta destino con sobrescritura
-def test_obtener_ruta_destino(tmp_path: Path) -> None:
-    """Verifica que devuelve carpeta_destino / nombre_archivo y reemplaza si existe."""
-    archivo_previo = tmp_path / 'historial.json'
-    archivo_previo.write_text('[{"ts": "2025-01-01T10:00:00Z"}]',
-                              encoding='utf-8')
-    ruta_resultante = obtener_ruta_destino(tmp_path, 'historial.json')
-    assert ruta_resultante == archivo_previo
-    assert not archivo_previo.exists()
-
-
-#----| Test de mapeo de registro JSON a tupla
-def test_mapear_reproduccion_valida_y_sin_ts() -> None:
-    """Comprueba el mapeo correcto de campos y el rechazo si falta 'ts'."""
-    registro_ok = {
-        'ts': '2025-05-10T18:30:00Z',
-        'platform': 'android',
-        'ms_played': 185000,
-        'conn_country': 'ES',
-        'master_metadata_track_name': 'Cancion Prueba',
-        'master_metadata_album_artist_name': 'Artista Prueba',
-        'master_metadata_album_album_name': 'Album Prueba',
-        'spotify_track_uri': 'spotify:track:123456',
-        'reason_start': 'trackdone',
-        'reason_end': 'trackdone',
-        'shuffle': False,
-        'skipped': False,
-        'offline': False,
-        'offline_timestamp': 0,
-        'incognito_mode': False,
-    }
-    tupla = mapear_reproduccion(registro_ok)
-    assert tupla is not None
-    assert tupla[0] == '2025-05-10T18:30:00Z'
-    assert tupla[4] == 'Cancion Prueba'
-    assert tupla[7] == 'spotify:track:123456'
-    assert mapear_reproduccion({'platform': 'ios'}) is None
-
-
-#----| Test de importación usando archivos analizador_test*.json
+#----| Test de importación exitosa sin duplicados
 @patch('src.backend.importar.gestionar_conexion')
-def test_importar_archivos_analizador_test(mock_conexion: MagicMock,
-                                           tmp_path: Path) -> None:
-    """Importa archivos analizador_test*.json (de ENTR_DIR si existen o en tmp_path)."""
+@patch('src.backend.importar.execute_batch')
+def test_importar_historial_json_sin_duplicados(mock_execute_batch: MagicMock,
+                                                 mock_conexion: MagicMock,
+                                                 tmp_path: Path) -> None:
+    """Importa JSON válidos y devuelve conteos correctos sin duplicados."""
     mock_cursor = MagicMock()
     mock_conn = MagicMock()
     mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
     mock_conexion.return_value.__enter__.return_value = mock_conn
-    carpeta_entrante = Path(settings.ENTR_DIR)
-    archivos_reales = sorted(
-        carpeta_entrante.glob('Streaming_History_Audio_test*.json'))
 
-    if archivos_reales:
-        #Copiamos los analizador_test*.json a tmp_path para no mover ni alterar los originales
-        carpeta_origen_test = tmp_path / 'entrante'
-        carpeta_origen_test.mkdir()
-        esperado_total = 0
-        for arch in archivos_reales:
-            datos = json.loads(arch.read_text(encoding='utf-8'))
-            if isinstance(datos, list):
-                esperado_total += sum(
-                    1 for item in datos
-                    if isinstance(item, dict) and item.get('ts'))
-            (carpeta_origen_test / arch.name).write_text(
-                arch.read_text(encoding='utf-8'), encoding='utf-8')
-    else:
-        #Fallback con archivo analizador_test_muestra.json si aún no hay archivos en ENTR_DIR
-        carpeta_origen_test = tmp_path / 'entrante'
-        carpeta_origen_test.mkdir()
-        muestra = [
-            {
-                'ts': '2025-01-01T12:00:00Z',
-                'ms_played': 120000,
-                'spotify_track_uri': 'spotify:track:t1'
-            },
-            {
-                'ts': '2025-01-01T12:03:00Z',
-                'ms_played': 150000,
-                'spotify_track_uri': 'spotify:track:t2'
-            },
-            {
-                'ts': '2025-01-01T12:06:00Z',
-                'ms_played': 90000,
-                'spotify_track_uri': 'spotify:track:t3'
-            },
-            {
-                'ts': '2025-01-01T12:08:00Z',
-                'ms_played': 200000,
-                'spotify_track_uri': 'spotify:track:t4'
-            },
-        ]
-        (carpeta_origen_test / 'analizador_test_muestra.json').write_text(
-            json.dumps(muestra), encoding='utf-8')
-        esperado_total = 4
+    # Simula conteo de filas antes/después para _insertar_lote_raw
+    mock_cursor.fetchone.side_effect = [(0,), (3,)]  # antes=0, despues=3
 
-    carpeta_proc_test = tmp_path / 'procesado'
-    carpeta_proc_test.mkdir()
+    datos = [
+        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
+        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
+         'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+        {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
+         'master_metadata_album_artist_name': 'F', 'ms_played': 3000},
+    ]
+    (tmp_path / 'hist1.json').write_text(json.dumps(datos), encoding='utf-8')
 
-    total = importar_json_entrante(carpeta_entrada=carpeta_origen_test,
-                                   carpeta_procesado=carpeta_proc_test,
-                                   mover_procesados=True,
-                                   tamano_lote=2)
+    resultado = importar_historial_json(tmp_path)
 
-    assert total == esperado_total
-    assert not list(carpeta_origen_test.glob('*.json'))
-    assert len(list(carpeta_proc_test.glob('*.json'))) >= 1
-    assert mock_cursor.executemany.called
+    assert resultado['archivos'] == 1
+    assert resultado['eventos_leidos'] == 3
+    assert resultado['eventos_insertados'] == 3
+    assert resultado['duplicados'] == 0
+    mock_execute_batch.assert_called_once()
+    # Verifica que se llama con tuplas de 2 elementos (ts, json_evento)
+    args, _ = mock_execute_batch.call_args
+    lote_pasado = args[2]
+    assert all(len(t) == 2 for t in lote_pasado)
+    assert mock_cursor.execute.call_count >= 1  # SELECT COUNT
+
+
+#----| Test de importación con duplicados (ON CONFLICT DO NOTHING)
+@patch('src.backend.importar.gestionar_conexion')
+@patch('src.backend.importar.execute_batch')
+def test_importar_historial_json_con_duplicados(mock_execute_batch: MagicMock,
+                                                 mock_conexion: MagicMock,
+                                                 tmp_path: Path) -> None:
+    """Importa JSON donde algunos hash_evento ya existen en BD."""
+    mock_cursor = MagicMock()
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conexion.return_value.__enter__.return_value = mock_conn
+
+    # Simula: antes=5, despues=7 (solo 2 insertados de 4 leídos)
+    mock_cursor.fetchone.side_effect = [(5,), (7,)]
+
+    datos = [
+        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
+        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+        {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
+         'master_metadata_album_artist_name': 'F', 'ms_played': 3000},
+        {'ts': '2025-01-01T12:15:00Z', 'master_metadata_track_name': 'G',
+         'master_metadata_album_artist_name': 'H', 'ms_played': 4000},
+    ]
+    (tmp_path / 'hist2.json').write_text(json.dumps(datos), encoding='utf-8')
+
+    resultado = importar_historial_json(tmp_path)
+
+    assert resultado['archivos'] == 1
+    assert resultado['eventos_leidos'] == 4
+    assert resultado['eventos_insertados'] == 2  # solo 2 nuevos
+    assert resultado['duplicados'] == 2
+    mock_execute_batch.assert_called_once()
+    args, _ = mock_execute_batch.call_args
+    lote_pasado = args[2]
+    assert all(len(t) == 2 for t in lote_pasado)
+
+
+#----| Test de importación con directorio vacío
+@patch('src.backend.importar.gestionar_conexion')
+def test_importar_historial_json_sin_archivos(mock_conexion: MagicMock,
+                                               tmp_path: Path) -> None:
+    """Directorio sin JSON devuelve ceros y no abre conexión."""
+    resultado = importar_historial_json(tmp_path)
+
+    assert resultado == {'archivos': 0, 'eventos_leidos': 0,
+                         'eventos_insertados': 0, 'duplicados': 0}
+    mock_conexion.assert_not_called()
+
+
+#----| Test de importación con JSON inválido (se omite)
+@patch('src.backend.importar.gestionar_conexion')
+@patch('src.backend.importar.execute_batch')
+def test_importar_historial_json_invalido(mock_execute_batch: MagicMock,
+                                           mock_conexion: MagicMock,
+                                           tmp_path: Path) -> None:
+    """Archivo JSON malformado se salta y no rompe la importación."""
+    mock_cursor = MagicMock()
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conexion.return_value.__enter__.return_value = mock_conn
+    mock_cursor.fetchone.side_effect = [(0,), (2,)]
+
+    (tmp_path / 'malo.json').write_text('no es json', encoding='utf-8')
+    datos_ok = [
+        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
+        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
+         'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+    ]
+    (tmp_path / 'bueno.json').write_text(json.dumps(datos_ok), encoding='utf-8')
+
+    resultado = importar_historial_json(tmp_path)
+
+    assert resultado['archivos'] == 2
+    assert resultado['eventos_leidos'] == 2
+    assert resultado['eventos_insertados'] == 2
+    assert resultado['duplicados'] == 0
+    mock_execute_batch.assert_called_once()
+    args, _ = mock_execute_batch.call_args
+    lote_pasado = args[2]
+    assert all(len(t) == 2 for t in lote_pasado)
+
+
+#----| Test de importación con eventos sin 'ts' (se ignoran)
+@patch('src.backend.importar.gestionar_conexion')
+@patch('src.backend.importar.execute_batch')
+def test_importar_historial_json_sin_ts(mock_execute_batch: MagicMock,
+                                         mock_conexion: MagicMock,
+                                         tmp_path: Path) -> None:
+    """Eventos sin campo 'ts' no se cuentan ni insertan."""
+    mock_cursor = MagicMock()
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conexion.return_value.__enter__.return_value = mock_conn
+    mock_cursor.fetchone.side_effect = [(0,), (1,)]
+
+    datos = [
+        {'master_metadata_track_name': 'A', 'ms_played': 1000},  # sin ts
+        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'B',
+         'master_metadata_album_artist_name': 'C', 'ms_played': 2000},
+    ]
+    (tmp_path / 'hist3.json').write_text(json.dumps(datos), encoding='utf-8')
+
+    resultado = importar_historial_json(tmp_path)
+
+    assert resultado['eventos_leidos'] == 1
+    assert resultado['eventos_insertados'] == 1
+    assert resultado['duplicados'] == 0
+    mock_execute_batch.assert_called_once()
+    args, _ = mock_execute_batch.call_args
+    lote_pasado = args[2]
+    assert all(len(t) == 2 for t in lote_pasado)
