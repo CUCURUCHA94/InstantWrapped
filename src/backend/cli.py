@@ -131,8 +131,10 @@ def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
         print(f"Álbum top               : {top_a['nombre']} ({top_a['reproducciones']} rep)")
 
     print(f"\n=== TOP {limite_top} CANCIONES DEL ARTISTA ===")
-    for idx, (nombre, rep, ms) in enumerate(tops['ranking_canciones'], 1):
-        print(f'  {idx}. {nombre} - {rep} rep ({formatear_ms(ms)})')
+    columnas = ('nombre', 'reproducciones', 'tiempo_ms', 'bucles', 'saltos')
+    for idx, fila in enumerate(tops['ranking_canciones'], 1):
+        datos = dict(zip(columnas, fila))
+        print(f'  {idx}. {datos["nombre"]} - {datos["reproducciones"]} rep ({formatear_ms(datos["tiempo_ms"])})')
 
     print('\n=== PATRONES DE ESCUCHA ===')
     print(f"Saltos totales          : {patrones['saltos_totales']} (Tasa de saltos: {patrones['tasa_saltos']}%)")
