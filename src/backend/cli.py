@@ -147,7 +147,7 @@ def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
 #----| Comandos CLI
 def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
-    for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql'):
+    for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql', '4_spotify_cache.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -235,7 +235,7 @@ def construir_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest='comando', required=True)
 
     subparsers.add_parser(
-        'init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql y 1_raw.sql.')
+        'init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql, 1_raw.sql y 4_spotify_cache.sql.')
 
     p_imp = subparsers.add_parser(
         'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')

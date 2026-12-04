@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 #----| Copia del código necesario para la API
 COPY config ./config
 COPY src ./src
+COPY sql ./sql
 
 #----| Ejecución con un usuario sin privilegios
 RUN useradd --create-home --uid 10001 appuser \

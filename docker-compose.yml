@@ -15,6 +15,9 @@ services:
       - default
       - dbnet
     restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
     healthcheck:
       test:
         - CMD
