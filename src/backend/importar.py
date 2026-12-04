@@ -31,20 +31,55 @@ def _insertar_lote_raw(cursor, lote: list[tuple]) -> int:
 
     Args:
         cursor: Cursor de psycopg2.
-        lote: Lista de tuplas (ts, json_evento).
+        lote: Lista de tuplas con 15 campos tipados de raw.reproducciones.
 
     Returns:
         int: Filas insertadas (ignora duplicados por hash_evento).
     """
     sql = """
-        INSERT INTO raw.reproducciones (ts, json_evento)
-        VALUES (%s, %s)
+        INSERT INTO raw.reproducciones (
+            ts, platform, ms_played, conn_country,
+            master_metadata_track_name, master_metadata_album_artist_name,
+            master_metadata_album_album_name, spotify_track_uri,
+            reason_start, reason_end, shuffle, skipped,
+            offline, offline_timestamp, incognito_mode
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (hash_evento) DO NOTHING
     """
     antes = _contar_filas_raw(cursor)
     execute_batch(cursor, sql, lote)
     despues = _contar_filas_raw(cursor)
     return despues - antes
+
+
+#----| Extrae los 15 campos tipados de un evento JSON de Spotify
+def _extraer_campos_raw(evento: dict[str, Any]) -> tuple:
+    """Convierte un evento JSON en tupla para raw.reproducciones.
+
+    Args:
+        evento: Diccionario con claves del historial de Spotify.
+
+    Returns:
+        Tupla de 15 valores en el orden de columnas de la tabla.
+    """
+    return (
+        evento.get('ts'),
+        evento.get('platform'),
+        evento.get('ms_played'),
+        evento.get('conn_country'),
+        evento.get('master_metadata_track_name'),
+        evento.get('master_metadata_album_artist_name'),
+        evento.get('master_metadata_album_album_name'),
+        evento.get('spotify_track_uri'),
+        evento.get('reason_start'),
+        evento.get('reason_end'),
+        evento.get('shuffle'),
+        evento.get('skipped'),
+        evento.get('offline'),
+        evento.get('offline_timestamp'),
+        evento.get('incognito_mode'),
+    )
 
 
 ## -- ## -- ## -- ## --| FUNCION PUBLICA |-- ## -- ## -- ## -- ##
@@ -94,7 +129,7 @@ def importar_historial_json(ruta_directorio: str | Path) -> dict[str, int]:
                     ts = evento.get('ts')
                     if not ts:
                         continue
-                    lote.append((ts, json.dumps(evento, ensure_ascii=False)))
+                    lote.append(_extraer_campos_raw(evento))
 
                 if lote:
                     insertados = _insertar_lote_raw(cursor, lote)

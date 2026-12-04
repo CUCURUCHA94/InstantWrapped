@@ -10,7 +10,7 @@ def test_raw_schema_deduplicates_and_filters_null_safely() -> None:
 
     assert 'CREATE TABLE IF NOT EXISTS raw.reproducciones' in sql
     assert 'hash_evento VARCHAR(32) GENERATED ALWAYS AS' in sql
-    assert "md5(concat_ws(" in sql
+    assert "md5(COALESCE(ts, '') || '|' || COALESCE(spotify_track_uri, '')" in sql
     assert 'UNIQUE (hash_evento)' in sql
     assert 'CREATE OR REPLACE VIEW raw.v_reproducciones_validas AS' in sql
     assert 'COALESCE(ms_played < 30000, FALSE)' in sql

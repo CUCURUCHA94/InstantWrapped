@@ -28,11 +28,29 @@ def test_importar_historial_json_sin_duplicados(mock_execute_batch: MagicMock,
 
     datos = [
         {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
+         'platform': 'android', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album1',
+         'spotify_track_uri': 'spotify:track:111',
+         'reason_start': 'clickrow', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
         {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
-         'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+         'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
+         'platform': 'ios', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album2',
+         'spotify_track_uri': 'spotify:track:222',
+         'reason_start': 'playbtn', 'reason_end': 'trackdone',
+         'shuffle': True, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
         {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
-         'master_metadata_album_artist_name': 'F', 'ms_played': 3000},
+         'master_metadata_album_artist_name': 'F', 'ms_played': 3000,
+         'platform': 'web', 'conn_country': 'US',
+         'master_metadata_album_album_name': 'Album3',
+         'spotify_track_uri': 'spotify:track:333',
+         'reason_start': 'remote', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': True, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
     ]
     (tmp_path / 'hist1.json').write_text(json.dumps(datos), encoding='utf-8')
 
@@ -43,10 +61,30 @@ def test_importar_historial_json_sin_duplicados(mock_execute_batch: MagicMock,
     assert resultado['eventos_insertados'] == 3
     assert resultado['duplicados'] == 0
     mock_execute_batch.assert_called_once()
-    # Verifica que se llama con tuplas de 2 elementos (ts, json_evento)
+    # Verifica que se llama con tuplas de 15 elementos (campos tipados)
     args, _ = mock_execute_batch.call_args
     lote_pasado = args[2]
-    assert all(len(t) == 2 for t in lote_pasado)
+    assert all(len(t) == 15 for t in lote_pasado)
+    # Verifica orden de campos: ts, platform, ms_played, conn_country,
+    # master_metadata_track_name, master_metadata_album_artist_name,
+    # master_metadata_album_album_name, spotify_track_uri,
+    # reason_start, reason_end, shuffle, skipped, offline, offline_timestamp, incognito_mode
+    primera = lote_pasado[0]
+    assert primera[0] == '2025-01-01T12:00:00Z'  # ts
+    assert primera[1] == 'android'  # platform
+    assert primera[2] == 1000  # ms_played
+    assert primera[3] == 'ES'  # conn_country
+    assert primera[4] == 'A'  # master_metadata_track_name
+    assert primera[5] == 'B'  # master_metadata_album_artist_name
+    assert primera[6] == 'Album1'  # master_metadata_album_album_name
+    assert primera[7] == 'spotify:track:111'  # spotify_track_uri
+    assert primera[8] == 'clickrow'  # reason_start
+    assert primera[9] == 'trackdone'  # reason_end
+    assert primera[10] is False  # shuffle
+    assert primera[11] is False  # skipped
+    assert primera[12] is False  # offline
+    assert primera[13] is None  # offline_timestamp
+    assert primera[14] is False  # incognito_mode
     assert mock_cursor.execute.call_count >= 1  # SELECT COUNT
 
 
@@ -67,12 +105,36 @@ def test_importar_historial_json_con_duplicados(mock_execute_batch: MagicMock,
 
     datos = [
         {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
-        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
+         'platform': 'android', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album1',
+         'spotify_track_uri': 'spotify:track:111',
+         'reason_start': 'clickrow', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
+        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
+         'platform': 'ios', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album2',
+         'spotify_track_uri': 'spotify:track:222',
+         'reason_start': 'playbtn', 'reason_end': 'trackdone',
+         'shuffle': True, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
         {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
-         'master_metadata_album_artist_name': 'F', 'ms_played': 3000},
+         'master_metadata_album_artist_name': 'F', 'ms_played': 3000,
+         'platform': 'web', 'conn_country': 'US',
+         'master_metadata_album_album_name': 'Album3',
+         'spotify_track_uri': 'spotify:track:333',
+         'reason_start': 'remote', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': True, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
         {'ts': '2025-01-01T12:15:00Z', 'master_metadata_track_name': 'G',
-         'master_metadata_album_artist_name': 'H', 'ms_played': 4000},
+         'master_metadata_album_artist_name': 'H', 'ms_played': 4000,
+         'platform': 'android', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album4',
+         'spotify_track_uri': 'spotify:track:444',
+         'reason_start': 'clickrow', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
     ]
     (tmp_path / 'hist2.json').write_text(json.dumps(datos), encoding='utf-8')
 
@@ -85,7 +147,7 @@ def test_importar_historial_json_con_duplicados(mock_execute_batch: MagicMock,
     mock_execute_batch.assert_called_once()
     args, _ = mock_execute_batch.call_args
     lote_pasado = args[2]
-    assert all(len(t) == 2 for t in lote_pasado)
+    assert all(len(t) == 15 for t in lote_pasado)
 
 
 #----| Test de importación con directorio vacío
@@ -116,9 +178,21 @@ def test_importar_historial_json_invalido(mock_execute_batch: MagicMock,
     (tmp_path / 'malo.json').write_text('no es json', encoding='utf-8')
     datos_ok = [
         {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000},
+         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
+         'platform': 'android', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album1',
+         'spotify_track_uri': 'spotify:track:111',
+         'reason_start': 'clickrow', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
         {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
-         'master_metadata_album_artist_name': 'D', 'ms_played': 2000},
+         'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
+         'platform': 'ios', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album2',
+         'spotify_track_uri': 'spotify:track:222',
+         'reason_start': 'playbtn', 'reason_end': 'trackdone',
+         'shuffle': True, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
     ]
     (tmp_path / 'bueno.json').write_text(json.dumps(datos_ok), encoding='utf-8')
 
@@ -131,7 +205,7 @@ def test_importar_historial_json_invalido(mock_execute_batch: MagicMock,
     mock_execute_batch.assert_called_once()
     args, _ = mock_execute_batch.call_args
     lote_pasado = args[2]
-    assert all(len(t) == 2 for t in lote_pasado)
+    assert all(len(t) == 15 for t in lote_pasado)
 
 
 #----| Test de importación con eventos sin 'ts' (se ignoran)
@@ -150,7 +224,13 @@ def test_importar_historial_json_sin_ts(mock_execute_batch: MagicMock,
     datos = [
         {'master_metadata_track_name': 'A', 'ms_played': 1000},  # sin ts
         {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'B',
-         'master_metadata_album_artist_name': 'C', 'ms_played': 2000},
+         'master_metadata_album_artist_name': 'C', 'ms_played': 2000,
+         'platform': 'android', 'conn_country': 'ES',
+         'master_metadata_album_album_name': 'Album1',
+         'spotify_track_uri': 'spotify:track:111',
+         'reason_start': 'clickrow', 'reason_end': 'trackdone',
+         'shuffle': False, 'skipped': False, 'offline': False,
+         'offline_timestamp': None, 'incognito_mode': False},
     ]
     (tmp_path / 'hist3.json').write_text(json.dumps(datos), encoding='utf-8')
 
@@ -162,4 +242,4 @@ def test_importar_historial_json_sin_ts(mock_execute_batch: MagicMock,
     mock_execute_batch.assert_called_once()
     args, _ = mock_execute_batch.call_args
     lote_pasado = args[2]
-    assert all(len(t) == 2 for t in lote_pasado)
+    assert all(len(t) == 15 for t in lote_pasado)
