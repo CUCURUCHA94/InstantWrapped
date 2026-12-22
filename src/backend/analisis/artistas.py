@@ -4,6 +4,9 @@
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.metricas import (
+    SECUENCIA_SQL, actividad_diaria, porcentaje, ratio,
+)
 from src.backend.logs import logger_personalizado
 #----| Variables importantes
 artistas_logger = logger_personalizado('ARTISTAS', 'artistas.log')
@@ -43,7 +46,8 @@ def _obtener_totales_artista(
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
-            COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms
+            COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
+            COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos
         FROM analisis.reproduccion r
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         WHERE ac.id_artista = %s
@@ -85,7 +89,7 @@ def _obtener_cancion_top(
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         WHERE ac.id_artista = %s
         GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_rep DESC, total_ms DESC
+        ORDER BY total_rep DESC, total_ms DESC, c.nombre ASC, c.id_cancion ASC
         LIMIT 1
         """, (id_artista, ))
     fila = cursor.fetchone()
@@ -109,7 +113,7 @@ def _obtener_album_top(
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         WHERE ac.id_artista = %s
         GROUP BY al.id_album, al.nombre
-        ORDER BY total_rep DESC, total_ms DESC
+        ORDER BY total_rep DESC, total_ms DESC, al.nombre ASC, al.id_album ASC
         LIMIT 1
         """, (id_artista, ))
     fila = cursor.fetchone()
@@ -162,13 +166,7 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
     cursor.execute(
         """
         WITH secuencia AS (
-            SELECT
-                r.id_reproduccion,
-                r.id_cancion,
-                LAG(r.id_cancion) OVER (
-                    ORDER BY r.ts, r.id_reproduccion
-                ) AS cancion_anterior
-            FROM analisis.reproduccion r
+        """ + SECUENCIA_SQL + """
         ),
         reproducciones_artista AS (
             SELECT
@@ -178,7 +176,7 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
                 ctx.skipped,
                 s.cancion_anterior
             FROM analisis.reproduccion r
-            JOIN secuencia s ON s.id_reproduccion = r.id_reproduccion
+            JOIN secuencia s ON s.id_reproduccion = r.id_reproduccion AND s.ts = r.ts
             LEFT JOIN analisis.dim_contexto ctx
                 ON ctx.id_contexto = r.id_contexto
             WHERE EXISTS (
@@ -199,7 +197,7 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
         FROM reproducciones_artista ra
         JOIN analisis.dim_cancion c ON c.id_cancion = ra.id_cancion
         GROUP BY ra.id_cancion, c.nombre
-        ORDER BY total_rep DESC, c.nombre ASC
+        ORDER BY total_rep DESC, total_ms DESC, c.nombre ASC, ra.id_cancion ASC
         LIMIT %s
         """, (id_artista, limite))
     return cursor.fetchall()
@@ -209,6 +207,8 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
 def obtener_estadisticas_artistas(id_artista: int,
                                     limite_top: int = 5) -> Dict[str, Any]:
     """Calcula las estadisticas completas de escucha de un artista concreto."""
+    if id_artista < 1 or limite_top < 1:
+        raise ValueError('El identificador y el límite deben ser positivos.')
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             info_artista = _obtener_datos_artista(cursor, id_artista)
@@ -221,8 +221,9 @@ def obtener_estadisticas_artistas(id_artista: int,
             nombre_artista = info_artista[1]
             total_global_rep, total_global_ms = _obtener_totales_globales(
                 cursor)
-            total_rep, tiempo_ms, prom_ms, max_ms, min_ms = _obtener_totales_artista(
-                cursor, id_artista)
+            valores = _obtener_totales_artista(cursor, id_artista)
+            total_rep, tiempo_ms, prom_ms, max_ms, min_ms = valores[:5]
+            dias = valores[5] if len(valores) > 5 else 0
             distintas, principales, colabs = _obtener_metricas_canciones(
                 cursor, id_artista)
             top_cancion_id, top_cancion_nom, top_cancion_rep, top_cancion_ms = _obtener_cancion_top(
@@ -236,25 +237,14 @@ def obtener_estadisticas_artistas(id_artista: int,
             ranking_canciones = _obtener_top_canciones_artista(
                 cursor, id_artista, limite_top)
 
-    pct_escucha_rep: float = (round(
-        (total_rep / total_global_rep *
-            100.0), 2) if total_global_rep > 0 else 0.0)
-    pct_escucha_tiempo: float = (round(
-        (tiempo_ms / total_global_ms *
-            100.0), 2) if total_global_ms > 0 else 0.0)
-    ratio_repeticion: float = (round(total_rep /
-                                        distintas, 2) if distintas > 0 else 0.0)
-    dominacion_top_cancion: float = (round(
-        (top_cancion_rep / total_rep * 100.0), 2) if total_rep > 0 else 0.0)
-    tasa_saltos: float = (round(
-        (saltos / total_rep * 100.0), 2) if total_rep > 0 else 0.0)
-    tasa_finalizacion: float = (round(
-        (finalizadas / total_rep * 100.0), 2) if total_rep > 0 else 0.0)
-    pct_cobertura_total: float = (round(
-        (esc_total / cat_total * 100.0), 2) if cat_total > 0 else 0.0)
-    pct_cobertura_principal: float = (round(
-        (esc_principal / cat_principal *
-            100.0), 2) if cat_principal > 0 else 0.0)
+    pct_escucha_rep = porcentaje(total_rep, total_global_rep)
+    pct_escucha_tiempo = porcentaje(tiempo_ms, total_global_ms)
+    ratio_repeticion = ratio(total_rep, distintas)
+    dominacion_top_cancion = porcentaje(top_cancion_rep, total_rep)
+    tasa_saltos = porcentaje(saltos, total_rep)
+    tasa_finalizacion = porcentaje(finalizadas, total_rep)
+    pct_cobertura_total = porcentaje(esc_total, cat_total)
+    pct_cobertura_principal = porcentaje(esc_principal, cat_principal)
 
     artistas_logger.info(
         '[ESTADISTICAS_ARTISTA] --> Metricas calculadas para: %s (%s)',
@@ -280,6 +270,7 @@ def obtener_estadisticas_artistas(id_artista: int,
             'maximo': max_ms,
             'minimo': min_ms,
         },
+        'actividad': actividad_diaria(tiempo_ms, dias),
         'tops': {
             'cancion_mas_escuchada': {
                 'id': top_cancion_id,

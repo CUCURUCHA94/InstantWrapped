@@ -1,0 +1,62 @@
+"""Cálculos compartidos para los análisis de escucha"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
+from typing import Dict
+
+
+#----| Secuencia global antes de aplicar filtros de entidad o fecha
+SECUENCIA_SQL = """
+    SELECT r.id_reproduccion, r.ts, r.id_cancion, r.ms_played,
+           r.id_contexto,
+           LAG(r.id_cancion) OVER (ORDER BY r.ts, r.id_reproduccion)
+               AS cancion_anterior
+    FROM analisis.reproduccion r
+"""
+
+PATRONES_SQL = """
+    SELECT
+        COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE)::BIGINT AS shuffle,
+        COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS skipped,
+        COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito,
+        COUNT(*) FILTER (
+            WHERE ctx.reason_end IN ('trackdone', 'fwdbtn', 'endplay')
+              AND (ctx.skipped IS FALSE OR ctx.skipped IS NULL)
+        )::BIGINT AS finalizadas
+    FROM analisis.reproduccion r
+    LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
+    WHERE TRUE
+"""
+
+PLATAFORMAS_SQL = """
+    SELECT COALESCE(ctx.platform, 'desconocida') AS plataforma,
+           COUNT(*)::BIGINT AS total
+    FROM analisis.reproduccion r
+    LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
+    WHERE TRUE
+"""
+
+AGRUPAR_PLATAFORMAS_SQL = """
+    GROUP BY plataforma
+    ORDER BY total DESC, plataforma ASC
+"""
+
+
+#----| Tasas y tiempos derivados
+def porcentaje(parte: int | float, total: int | float) -> float:
+    """Calcula un porcentaje con dos decimales y admite un total vacío."""
+    return round(parte / total * 100, 2) if total > 0 else 0.0
+
+
+def ratio(parte: int | float, total: int | float) -> float:
+    """Calcula una razón con dos decimales y admite un total vacío."""
+    return round(parte / total, 2) if total > 0 else 0.0
+
+
+def porcentaje_repeticion(reproducciones: int, distintas: int) -> float:
+    """Conserva la fórmula histórica de porcentaje_bucle."""
+    return round(100.0 - distintas / reproducciones * 100, 2) if reproducciones else 0.0
+
+
+def actividad_diaria(tiempo_ms: int, dias: int) -> Dict:
+    """Resume el tiempo medio de los días con reproducciones."""
+    return {'dias_activos': dias, 'media_diaria_ms': ratio(tiempo_ms, dias)}

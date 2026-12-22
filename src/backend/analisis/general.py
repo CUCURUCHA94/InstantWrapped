@@ -2,6 +2,10 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from typing import Any, Dict, List, Tuple
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.metricas import (
+    AGRUPAR_PLATAFORMAS_SQL, PATRONES_SQL, PLATAFORMAS_SQL,
+    actividad_diaria, porcentaje_repeticion,
+)
 
 
 #----| Subconsultas auxiliares para aislar variables locales
@@ -14,7 +18,8 @@ def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int]:
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
-            COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms
+            COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
+            COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos
         FROM analisis.reproduccion r
     """)
     fila = cursor.fetchone()
@@ -49,11 +54,11 @@ def _obtener_tops(cursor, limite_top: int) -> Dict[str, List[Tuple[str, Any]]]:
     """Obtiene los rankings top de canciones y artistas."""
     cursor.execute(
         """
-        SELECT c.nombre, SUM(r.ms_played)::BIGINT AS total_ms
+        SELECT c.nombre, COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_ms DESC
+        ORDER BY total_ms DESC, c.nombre ASC, c.id_cancion ASC
         LIMIT %s
         """, (limite_top, ))
     top_canciones_tiempo = cursor.fetchall()
@@ -64,19 +69,19 @@ def _obtener_tops(cursor, limite_top: int) -> Dict[str, List[Tuple[str, Any]]]:
         FROM analisis.reproduccion r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_rep DESC
+        ORDER BY total_rep DESC, COALESCE(SUM(r.ms_played), 0) DESC, c.nombre ASC, c.id_cancion ASC
         LIMIT %s
         """, (limite_top, ))
     top_canciones_rep = cursor.fetchall()
 
     cursor.execute(
         """
-        SELECT a.nombre, SUM(r.ms_played)::BIGINT AS total_ms
+        SELECT a.nombre, COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
         GROUP BY a.id_artista, a.nombre
-        ORDER BY total_ms DESC
+        ORDER BY total_ms DESC, a.nombre ASC, a.id_artista ASC
         LIMIT %s
         """, (limite_top, ))
     top_artistas_tiempo = cursor.fetchall()
@@ -101,22 +106,22 @@ def _obtener_momentos(cursor) -> Dict[str, Any]:
     hora_top = fila_hora[0] if fila_hora else None
 
     cursor.execute("""
-        SELECT f.nombre_dia_semana, COUNT(*)::BIGINT AS total
+        SELECT TO_CHAR(r.ts, 'TMDay'), COUNT(*)::BIGINT AS total
         FROM analisis.reproduccion r
-        JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
-        GROUP BY f.nombre_dia_semana
-        ORDER BY total DESC, f.nombre_dia_semana ASC
+
+        GROUP BY TO_CHAR(r.ts, 'TMDay')
+        ORDER BY total DESC, MIN(EXTRACT(ISODOW FROM r.ts)) ASC
         LIMIT 1
     """)
     fila_dia = cursor.fetchone()
     dia_top = fila_dia[0] if fila_dia else None
 
     cursor.execute("""
-        SELECT f.nombre_mes, COUNT(*)::BIGINT AS total
+        SELECT TO_CHAR(r.ts, 'TMMonth'), COUNT(*)::BIGINT AS total
         FROM analisis.reproduccion r
-        JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
-        GROUP BY f.nombre_mes
-        ORDER BY total DESC
+
+        GROUP BY TO_CHAR(r.ts, 'TMMonth')
+        ORDER BY total DESC, MIN(EXTRACT(MONTH FROM r.ts)) ASC
         LIMIT 1
     """)
     fila_mes = cursor.fetchone()
@@ -124,10 +129,10 @@ def _obtener_momentos(cursor) -> Dict[str, Any]:
 
     cursor.execute("""
         SELECT
-            COUNT(*) FILTER (WHERE f.finde IS TRUE)::BIGINT AS finde,
-            COUNT(*) FILTER (WHERE f.finde IS FALSE)::BIGINT AS entre_semana
+            COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) IN (6, 7))::BIGINT AS finde,
+            COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) NOT IN (6, 7))::BIGINT AS entre_semana
         FROM analisis.reproduccion r
-        JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
+
     """)
     fila_finde = cursor.fetchone()
     finde_total, semana_total = fila_finde if fila_finde else (0, 0)
@@ -143,28 +148,11 @@ def _obtener_momentos(cursor) -> Dict[str, Any]:
 
 def _obtener_patrones(cursor) -> Dict[str, Any]:
     """Calcula patrones técnicos como plataformas, shuffle, saltos e incógnito."""
-    cursor.execute("""
-        SELECT
-            COALESCE(ctx.platform, 'desconocida') AS plataforma,
-            COUNT(*)::BIGINT AS total
-        FROM analisis.reproduccion r
-        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-        GROUP BY plataforma
-        ORDER BY total DESC
-    """)
+    cursor.execute(PLATAFORMAS_SQL + AGRUPAR_PLATAFORMAS_SQL)
     plataformas = cursor.fetchall()
-
-    cursor.execute("""
-        SELECT
-            COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE)::BIGINT AS shuffle_total,
-            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS skipped_total,
-            COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito_total
-        FROM analisis.reproduccion r
-        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-    """)
-    fila_patrones = cursor.fetchone()
-    shuffle_total, skipped_total, incognito_total = fila_patrones if fila_patrones else (
-        0, 0, 0)
+    cursor.execute(PATRONES_SQL)
+    fila = cursor.fetchone()
+    shuffle_total, skipped_total, incognito_total = fila[:3] if fila else (0, 0, 0)
 
     return {
         'plataformas': plataformas,
@@ -184,19 +172,20 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: Diccionario con totales, tiempos, rankings, momentos y patrones.
     """
+    if limite_top < 1:
+        raise ValueError('El límite debe ser positivo.')
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            total_repro, canciones_dist, tiempo_total_ms,\
-                prom_ms, max_ms, min_ms = _obtener_totales(cursor)
+            valores = _obtener_totales(cursor)
+            total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = valores[:6]
+            dias = valores[6] if len(valores) > 6 else 0
             artistas_dist = _obtener_artistas_distintos(cursor)
             albumes_dist = _obtener_albumes_distintos(cursor)
             tops = _obtener_tops(cursor, limite_top)
             momentos = _obtener_momentos(cursor)
             patrones = _obtener_patrones(cursor)
 
-    porcentaje_bucle: float = (round(
-        100.0 -
-        (canciones_dist / total_repro * 100.0), 2) if total_repro > 0 else 0.0)
+    porcentaje_bucle = porcentaje_repeticion(total_repro, canciones_dist)
 
     return {
         'totales': {
@@ -212,6 +201,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
             'maximo': max_ms,
             'minimo': min_ms,
         },
+        'actividad': actividad_diaria(tiempo_total_ms, dias),
         'tops': tops,
         'momentos': momentos,
         'patrones': patrones,

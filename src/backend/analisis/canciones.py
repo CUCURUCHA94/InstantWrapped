@@ -4,6 +4,7 @@
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.metricas import SECUENCIA_SQL, porcentaje, ratio
 from src.backend.logs import logger_personalizado
 #----| Variables importantes
 canciones_logger = logger_personalizado('CANCIONES', 'canciones.log')
@@ -45,11 +46,11 @@ def _obtener_totales_cancion(
             COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
             COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
-            COUNT(DISTINCT f.fecha)::BIGINT AS dias_distintos,
+            COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_distintos,
             MIN(r.ts) AS primera_escucha,
             MAX(r.ts) AS ultima_escucha
         FROM analisis.reproduccion r
-        LEFT JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
+
         WHERE r.id_cancion = %s
         """, (id_cancion, ))
     fila = cursor.fetchone()
@@ -67,7 +68,7 @@ def _obtener_artistas_cancion(
         FROM analisis.artista_cancion ac
         JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
         WHERE ac.id_cancion = %s
-        ORDER BY a.nombre ASC
+        ORDER BY a.nombre ASC, a.id_artista ASC
         """, (id_cancion, ))
     return cursor.fetchall()
 
@@ -83,7 +84,7 @@ def _obtener_albumes_cancion(
         FROM analisis.cancion_album ca
         JOIN analisis.dim_album al ON al.id_album = ca.id_album
         WHERE ca.id_cancion = %s
-        ORDER BY al.nombre ASC
+        ORDER BY al.nombre ASC, al.id_album ASC
         """, (id_cancion, ))
     return cursor.fetchall()
 
@@ -96,16 +97,16 @@ def _obtener_mes_mas_escuchado(
     cursor.execute(
         """
         SELECT
-            f.anio,
-            f.mes,
-            f.nombre_mes,
+            EXTRACT(YEAR FROM r.ts)::INT,
+            EXTRACT(MONTH FROM r.ts)::INT,
+            TO_CHAR(r.ts, 'TMMonth'),
             COUNT(*)::BIGINT AS total_rep,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
-        JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
+
         WHERE r.id_cancion = %s
-        GROUP BY f.anio, f.mes, f.nombre_mes
-        ORDER BY total_rep DESC, total_ms DESC
+        GROUP BY EXTRACT(YEAR FROM r.ts)::INT, EXTRACT(MONTH FROM r.ts)::INT, TO_CHAR(r.ts, 'TMMonth')
+        ORDER BY total_rep DESC, total_ms DESC, EXTRACT(YEAR FROM r.ts)::INT ASC, EXTRACT(MONTH FROM r.ts)::INT ASC
         LIMIT 1
         """, (id_cancion, ))
     fila = cursor.fetchone()
@@ -117,9 +118,8 @@ def _obtener_racha_dias(cursor, id_cancion: int) -> int:
     cursor.execute(
         """
         WITH dias AS (
-            SELECT DISTINCT f.fecha
+            SELECT DISTINCT r.ts::DATE AS fecha
             FROM analisis.reproduccion r
-            JOIN analisis.dim_fecha f ON f.id_fecha = r.id_fecha
             WHERE r.id_cancion = %s
         ),
         grupos AS (
@@ -144,10 +144,7 @@ def _obtener_reproducciones_en_bucle(cursor, id_cancion: int) -> int:
     cursor.execute(
         """
         WITH secuencia AS (
-            SELECT
-                r.id_cancion,
-                LAG(r.id_cancion) OVER (ORDER BY r.ts) AS cancion_anterior
-            FROM analisis.reproduccion r
+        """ + SECUENCIA_SQL + """
         )
         SELECT COUNT(*)::BIGINT
         FROM secuencia
@@ -188,6 +185,8 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
     Returns:
         Diccionario anidado con métricas de la canción, o {} si no existe.
     """
+    if id_cancion < 1:
+        raise ValueError('El identificador debe ser positivo.')
     canciones_logger.info(
         '[CANCIONES] --> consultando estadisticas para id_cancion: %s',
         id_cancion)
@@ -217,14 +216,10 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
     anio_top, mes_num_top, nombre_mes_top, rep_mes_top, ms_mes_top = mes_top
     saltos, finalizadas, incognito = patrones
 
-    media_diaria_rep = (round(total_rep / dias_distintos, 2)
-                        if dias_distintos > 0 else 0.0)
-    media_diaria_ms = (round(tiempo_total_ms / dias_distintos, 2)
-                      if dias_distintos > 0 else 0.0)
-    tasa_saltos = (round((saltos / total_rep) * 100, 2)
-                    if total_rep > 0 else 0.0)
-    tasa_finalizacion = (round((finalizadas / total_rep) * 100, 2)
-                            if total_rep > 0 else 0.0)
+    media_diaria_rep = ratio(total_rep, dias_distintos)
+    media_diaria_ms = ratio(tiempo_total_ms, dias_distintos)
+    tasa_saltos = porcentaje(saltos, total_rep)
+    tasa_finalizacion = porcentaje(finalizadas, total_rep)
     pertenece_a_album = bool(albumes) or bool(nombre_album)
 
     return {

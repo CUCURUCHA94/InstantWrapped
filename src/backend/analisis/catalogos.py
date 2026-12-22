@@ -11,6 +11,8 @@ def listar_artistas(busqueda: Optional[str] = None,
                     limite: int = 50,
                     desplazamiento: int = 0) -> Dict[str, Any]:
     """Devuelve una pagina de artistas y el total que coincide con la busqueda."""
+    if limite < 1 or desplazamiento < 0:
+        raise ValueError('La paginación no es válida.')
     patron = f'%{(busqueda or "").strip()}%'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -47,6 +49,8 @@ def listar_canciones(busqueda: Optional[str] = None,
                      limite: int = 50,
                      desplazamiento: int = 0) -> Dict[str, Any]:
     """Devuelve una pagina de canciones y el total que coincide con la busqueda."""
+    if limite < 1 or desplazamiento < 0:
+        raise ValueError('La paginación no es válida.')
     patron = f'%{(busqueda or "").strip()}%'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:

@@ -34,7 +34,7 @@ def test_obtener_estadisticas_generales_con_datos(
     """Verifica la estructura del diccionario, cálculos y rankings con datos de prueba."""
     mock_conexion.return_value = _crear_conexion_mock(
         fetchone_resultados=[
-            (10, 4, 2000000, 200000.0, 350000, 60000),
+            (10, 4, 2000000, 200000.0, 350000, 60000, 5),
             (2, ),
             (3, ),
             (21, ),
@@ -54,7 +54,7 @@ def test_obtener_estadisticas_generales_con_datos(
     resultado = obtener_estadisticas_generales(limite_top=2)
 
     assert set(resultado.keys()) == {
-        'totales', 'tiempos_ms', 'tops', 'momentos', 'patrones'
+        'totales', 'tiempos_ms', 'tops', 'momentos', 'patrones', 'actividad'
     }
     assert resultado['totales'] == {
         'reproducciones': 10,
@@ -63,6 +63,7 @@ def test_obtener_estadisticas_generales_con_datos(
         'albumes_distintos': 3,
         'porcentaje_bucle': 60.0
     }
+    assert resultado['actividad'] == {'dias_activos': 5, 'media_diaria_ms': 400000.0}
     assert resultado['tiempos_ms']['total'] == 2000000
     assert resultado['tops']['canciones_tiempo'][0] == ('Cancion A', 900000)
     assert resultado['momentos'] == {

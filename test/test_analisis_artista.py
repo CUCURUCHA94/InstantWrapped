@@ -39,7 +39,7 @@ def test_obtener_estadisticas_artistas_con_datos(
         fetchone_resultados=[
             ('art_1', 'Artista Ejemplo'),
             (100, 10000000),             # Globales: 100 rep, 10.000.000 ms
-            (10, 1000000, 100000.0, 200000, 50000), # Artista: rep, ms total, avg, max, min
+            (10, 1000000, 100000.0, 200000, 50000, 4), # Artista: rep, ms total, avg, max, min
             (5, 4, 1),                   # Canciones: distintas, principales, colabs
             ('c_1', 'Cancion Top', 6, 600000), # Cancion top: id, nombre, rep, ms
             ('al_1', 'Album Top', 8, 800000),  # Album top: id, nombre, rep, ms
@@ -55,7 +55,7 @@ def test_obtener_estadisticas_artistas_con_datos(
     resultado = obtener_estadisticas_artistas(1, limite_top=2)
 
     assert set(resultado.keys()) == {
-        'artista', 'totales', 'tiempos_ms', 'tops', 'patrones', 'cobertura_catalogo'
+        'artista', 'totales', 'tiempos_ms', 'tops', 'patrones', 'cobertura_catalogo', 'actividad'
     }
     assert resultado['artista'] == {'id': 1, 'nombre': 'Artista Ejemplo'}
     assert resultado['totales'] == {
@@ -67,6 +67,7 @@ def test_obtener_estadisticas_artistas_con_datos(
         'colaboraciones': 1,
         'ratio_repeticion': 2.0
     }
+    assert resultado['actividad'] == {'dias_activos': 4, 'media_diaria_ms': 250000.0}
     assert resultado['tiempos_ms']['total'] == 1000000
     assert resultado['tops']['cancion_mas_escuchada']['nombre'] == 'Cancion Top'
     assert resultado['tops']['cancion_mas_escuchada']['dominacion_porcentaje'] == 60.0
