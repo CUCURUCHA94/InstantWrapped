@@ -1,6 +1,8 @@
 """Orquesta el enriquecimiento de datos mediante la API de Spotify."""
 #----| IMPORTS
 import argparse
+import os
+import subprocess
 import signal
 import sys
 import threading
@@ -489,7 +491,33 @@ def main() -> None:
     parser.add_argument(
         '--catalogo', action='store_true',
         help='Consulta discografías y pistas de álbum si su uso está permitido.')
+    parser.add_argument(
+        '--segundo-plano', action='store_true',
+        help='Inicia un supervisor independiente que reanuda las esperas.')
+    parser.add_argument('--supervisar', action='store_true',
+                        help=argparse.SUPPRESS)
     argumentos = parser.parse_args()
+    if argumentos.limite_canciones is not None and argumentos.limite_canciones < 0:
+        parser.error('limite-canciones no puede ser negativo')
+    if argumentos.segundo_plano:
+        comando = [sys.executable, '-m', 'src.backend.spotify.enriquecimiento',
+                   '--supervisar']
+        if argumentos.limite_canciones is not None:
+            comando.extend(['--limite-canciones', str(argumentos.limite_canciones)])
+        if argumentos.catalogo:
+            comando.append('--catalogo')
+        opciones = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP |
+                     subprocess.DETACHED_PROCESS} if os.name == 'nt'
+                    else {'start_new_session': True})
+        proceso = subprocess.Popen(
+            comando, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, **opciones)
+        print(f'Supervisor iniciado. PID: {proceso.pid}. Consulta logs/spotify.log.')
+        return
+    if argumentos.supervisar:
+        #Importación diferida para evitar dependencias circulares
+        from src.backend.spotify.supervisor import supervisar
+        sys.exit(supervisar(argumentos.limite_canciones, argumentos.catalogo))
     sys.exit(ejecutar_enriquecimiento(
         argumentos.limite_canciones, argumentos.catalogo))
 
