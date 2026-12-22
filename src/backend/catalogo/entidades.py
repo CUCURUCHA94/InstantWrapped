@@ -98,10 +98,16 @@ def obtener_ediciones(cursor, mbid: str, desplazamiento: int, contacto: str) -> 
     if siguiente < total:
         return {'estado': 'continuar', 'offset': siguiente}
     cursor.execute("""
-        UPDATE catalogo.vinculo SET vigente = FALSE
-        WHERE vigente AND (grabacion = %s::UUID OR
-            (cardinality(candidatos) = 1 AND candidatos[1] = %s::UUID))
-    """, (mbid, mbid))
+        UPDATE catalogo.trabajo SET parametros =
+            parametros || '{"vinculos_pendientes": true}'::JSONB
+        WHERE tipo = 'ediciones' AND clave = %s
+    """, (mbid, ))
+    if cursor.rowcount == 0:
+        cursor.execute("""
+            UPDATE catalogo.vinculo SET vigente = FALSE
+            WHERE vigente AND (grabacion = %s::UUID OR
+                (cardinality(candidatos) = 1 AND candidatos[1] = %s::UUID))
+        """, (mbid, mbid))
     return {'estado': 'ok'}
 
 

@@ -205,6 +205,19 @@ def vincular(id_cancion: int, mbid: str) -> dict:
     return datos
 
 
+def _obtener_busqueda(cursor, id_cancion: int) -> dict | None:
+    """Consulta el estado de búsqueda incluso si el vínculo requiere revisión."""
+    cursor.execute("""
+        SELECT estado, COALESCE(parametros->'candidatos', '[]'::JSONB),
+               detalle, proximo
+        FROM catalogo.trabajo WHERE tipo = 'buscar' AND clave = %s
+    """, (str(id_cancion), ))
+    fila = cursor.fetchone()
+    if not fila:
+        return None
+    return dict(zip(('estado', 'candidatos', 'detalle', 'proximo'), fila))
+
+
 def consultar_cancion(id_cancion: int, completa: bool = False) -> dict:
     """Muestra el vínculo y las evidencias del nivel de detalle alcanzado."""
     with gestionar_conexion() as conexion:
@@ -218,7 +231,14 @@ def consultar_cancion(id_cancion: int, completa: bool = False) -> dict:
             """, (id_cancion, ))
             fila = cursor.fetchone()
             if not fila or not fila[8]:
-                return {'estado': 'pendiente', 'metadatos': []}
+                datos = {'estado': 'pendiente', 'metadatos': [],
+                         'motivo': 'revision_pendiente' if fila else 'sin_vinculo'}
+                if fila:
+                    datos['estado_anterior'] = fila[0]
+                    datos['actualizado'] = fila[6]
+                if completa:
+                    datos['busqueda'] = _obtener_busqueda(cursor, id_cancion)
+                return datos
             claves = ('estado', 'confianza', 'nivel', 'candidatos',
                       'grabacion', 'edicion', 'actualizado', 'revision')
             datos = dict(zip(claves, fila))
@@ -230,14 +250,7 @@ def consultar_cancion(id_cancion: int, completa: bool = False) -> dict:
                     candidatos[mbid] = _obtener_ficha(cursor, mbid, 4, True)
             busqueda = None
             if completa:
-                cursor.execute("""
-                    SELECT estado, parametros->'candidatos', detalle, proximo
-                    FROM catalogo.trabajo WHERE tipo = 'buscar' AND clave = %s
-                """, (str(id_cancion), ))
-                trabajo = cursor.fetchone()
-                if trabajo:
-                    busqueda = dict(zip(
-                        ('estado', 'candidatos', 'detalle', 'proximo'), trabajo))
+                busqueda = _obtener_busqueda(cursor, id_cancion)
     return {**datos, 'metadatos': campos, 'catalogo_completo': False,
             'disponible': bool(campos), 'metadatos_candidatos': candidatos,
             **({'busqueda': busqueda} if completa else {})}

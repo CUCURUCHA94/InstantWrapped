@@ -12,12 +12,16 @@ from src.backend.conexdb import gestionar_conexion
 LOCK_CATALOGO = 187946212
 
 
+class CatalogoOcupado(ValueError):
+    """Otra transacción está actualizando el catálogo."""
+
+
 #----| Escritura serializada e independiente de Spotify
 def _bloquear(cursor) -> None:
     """Evita calcular vínculos con dos revisiones distintas en un lote."""
     cursor.execute('SELECT pg_try_advisory_xact_lock(%s)', (LOCK_CATALOGO, ))
     if not cursor.fetchone()[0]:
-        raise ValueError('Hay una actualización del catálogo activa')
+        raise CatalogoOcupado('Hay una actualización del catálogo activa')
 
 
 def _invalidar_vinculos(cursor, modulo: str, nuevo: int) -> None:
@@ -37,7 +41,47 @@ def _invalidar_vinculos(cursor, modulo: str, nuevo: int) -> None:
     """, (modulo, nuevo))
 
 
-def _instalar(cursor, datos: dict) -> dict:
+def _invalidar_pendientes(cursor) -> None:
+    """Revisa juntas las grabaciones descargadas desde el último lote."""
+    cursor.execute("""
+        SELECT 1 FROM catalogo.trabajo
+        WHERE tipo IN ('grabacion', 'ediciones')
+          AND parametros->>'vinculos_pendientes' = 'true' LIMIT 1
+    """)
+    if not cursor.fetchone():
+        return
+    _bloquear(cursor)
+    cursor.execute("""
+        WITH pendientes AS (
+            SELECT tipo, CASE WHEN tipo IN ('grabacion', 'ediciones')
+                              THEN clave::UUID END AS mbid
+            FROM catalogo.trabajo
+            WHERE tipo IN ('grabacion', 'ediciones')
+              AND parametros->>'vinculos_pendientes' = 'true'
+        ), cambios AS (
+            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo
+            FROM pendientes t JOIN catalogo.registro r ON r.mbid = t.mbid
+            JOIN catalogo.paquete p USING (id_paquete)
+            WHERE t.tipo = 'grabacion' AND p.activo AND p.fuente = 'musicbrainz'
+        )
+        UPDATE catalogo.vinculo v SET vigente = FALSE
+        FROM analisis.dim_cancion c
+        WHERE v.id_cancion = c.id_cancion AND v.vigente AND (
+            LOWER(TRIM(c.nombre)) IN (SELECT titulo FROM cambios)
+            OR v.grabacion IN (SELECT mbid FROM cambios)
+            OR v.grabacion IN (SELECT mbid FROM pendientes WHERE tipo = 'ediciones')
+            OR (cardinality(v.candidatos) = 1 AND v.candidatos[1] IN
+                (SELECT mbid FROM pendientes WHERE tipo = 'ediciones'))
+        )
+    """)
+    cursor.execute("""
+        UPDATE catalogo.trabajo SET parametros = parametros - 'vinculos_pendientes'
+        WHERE tipo IN ('grabacion', 'ediciones')
+          AND parametros->>'vinculos_pendientes' = 'true'
+    """)
+
+
+def _instalar(cursor, datos: dict, invalidar: bool = True) -> dict:
     """Activa solo un conjunto completo, conservando la revisión anterior."""
     _bloquear(cursor)
     fuente, modulo = datos['fuente'], datos['modulo']
@@ -74,7 +118,7 @@ def _instalar(cursor, datos: dict) -> dict:
     """, (nuevo, ))
     if cursor.fetchone()[0] != datos['cantidad']:
         raise ValueError('Instalación incompleta')
-    if fuente == 'musicbrainz':
+    if fuente == 'musicbrainz' and invalidar:
         _invalidar_vinculos(cursor, modulo, nuevo)
     cursor.execute("""
         UPDATE catalogo.paquete SET activo = FALSE

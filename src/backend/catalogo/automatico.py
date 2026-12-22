@@ -7,20 +7,36 @@ import re
 import time
 from urllib.parse import urlencode
 #--| Terceros
+import psycopg2
 from psycopg2.extras import Json
 #--| Mis imports
 from src.backend.catalogo import entidades
+from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.identidades import enriquecer
 from src.backend.catalogo.remoto import (
     obtener_entidad, pedir_json, validar_contacto,
 )
 from src.backend.conexdb import gestionar_conexion
+from src.backend.logs import logger_personalizado
 
 _LOCK_TRABAJOS = 187946215
 _MAX_INTENTOS = 5
+_MAX_RECONEXIONES = 5
+_LOTE_VINCULOS = 250
 _LIMITE_BUSQUEDA = 25
 _MAX_CANDIDATOS = 5
+trabajos_logger = logger_personalizado('CATALOGO_TRABAJOS', 'catalogo.log')
+
+
+class ErrorCatalogoBD(RuntimeError):
+    """Error de base de datos con información apta para mostrar en la CLI."""
+
+    def __init__(self, etapa: str, tipo: str, codigo: str | None) -> None:
+        self.etapa = etapa
+        self.tipo = tipo
+        self.codigo = codigo
+        super().__init__(f'{etapa}, {tipo}, SQLSTATE {codigo or "sin código"}')
 
 
 #----| Búsqueda literal y comparación de identidades
@@ -286,7 +302,7 @@ def _datos_busqueda(cursor, clave: str) -> tuple | None:
         SELECT c.nombre, c.artista_principal, c.nombre_album
         FROM analisis.dim_cancion c
         JOIN catalogo.vinculo v USING (id_cancion)
-        WHERE c.id_cancion = %s::BIGINT AND v.vigente
+        WHERE c.id_cancion = %s::BIGINT
           AND v.estado IN ('sin_datos', 'candidato')
     """, (clave, ))
     return cursor.fetchone()
@@ -306,7 +322,8 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
             return respuesta
         return _elegir(respuesta['datos'], titulo, artista, album)
     if tipo == 'grabacion':
-        return obtener_entidad('musicbrainz', clave, contacto)
+        return obtener_entidad('musicbrainz', clave, contacto,
+                               diferir_invalidacion=True)
     if tipo == 'ediciones':
         return entidades.obtener_ediciones(cursor, clave,
                                            parametros.get('offset', 0), contacto)
@@ -342,7 +359,7 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
     if tipo == 'ediciones' and estado in ('continuar', 'ok'):
         parametros = {'offset': resultado.get('offset', 0)}
         cursor.execute("""
-            UPDATE catalogo.trabajo SET estado = %s, parametros = %s,
+            UPDATE catalogo.trabajo SET estado = %s, parametros = parametros || %s::JSONB,
                 proximo = CURRENT_TIMESTAMP, detalle = NULL,
                 actualizado = CURRENT_TIMESTAMP
             WHERE tipo = %s AND clave = %s
@@ -350,7 +367,7 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
               Json(parametros), tipo, clave))
         return estado
     proximo = datetime.now(timezone.utc)
-    detalle = None
+    detalle = resultado.get('detalle')
     parametros = {}
     if estado in ('pausa', 'ocupado'):
         estado = 'espera'
@@ -361,15 +378,17 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
         if intentos < _MAX_INTENTOS:
             estado = 'espera'
             proximo += timedelta(seconds=min(3600, 30 * 2 ** (intentos - 1)))
-        detalle = 'error_temporal'
+        detalle = detalle or 'error_temporal'
     else:
         intentos += 1
         if estado == 'local':
             estado = 'ok'
         if estado == 'no_existe':
             estado = 'sin_datos'
-        if estado == 'error':
-            detalle = 'error_proveedor'
+        if estado == 'error' and not detalle:
+            codigo = resultado.get('codigo')
+            detalle = (f'http_{codigo}' if type(codigo) is int
+                       and 100 <= codigo <= 599 else 'error_proveedor')
         if tipo == 'buscar' and estado == 'ok':
             mbid = resultado['candidatos'][0]
             _encolar(cursor, 'grabacion', mbid, {}, prioridad + 1)
@@ -404,6 +423,49 @@ def estado_trabajos() -> list:
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             return _resumen(cursor)
+
+
+def _diagnosticar() -> dict:
+    """Resume estados y pausas sin mostrar títulos ni datos de escucha."""
+    with gestionar_conexion() as conexion:
+        conexion.set_session(readonly=True)
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                SELECT tipo, estado, CASE
+                    WHEN detalle IN ('error_temporal', 'error_proveedor',
+                                     'respuesta_invalida') THEN detalle
+                    WHEN detalle ~ '^http_[1-5][0-9][0-9]$' THEN detalle
+                    WHEN detalle IS NOT NULL THEN 'otro'
+                END AS detalle, COUNT(*)::BIGINT, MIN(proximo) FILTER (
+                    WHERE estado = 'espera')
+                FROM catalogo.trabajo
+                GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+            """)
+            trabajos = [
+                dict(zip(('tipo', 'estado', 'detalle', 'cantidad', 'proximo'), fila))
+                for fila in cursor.fetchall()]
+            cursor.execute("""
+                SELECT fuente, reanudar_desde FROM catalogo.pausa
+                WHERE reanudar_desde > CURRENT_TIMESTAMP ORDER BY fuente
+            """)
+            pausas = dict(cursor.fetchall())
+            cursor.execute("""
+                SELECT COUNT(*)::BIGINT FROM catalogo.vinculo WHERE NOT vigente
+            """)
+            revisiones = cursor.fetchone()[0]
+            cursor.execute("""
+                SELECT COUNT(*)::BIGINT FROM catalogo.trabajo
+                WHERE tipo IN ('grabacion', 'ediciones')
+                  AND parametros->>'vinculos_pendientes' = 'true'
+            """)
+            lotes = cursor.fetchone()[0]
+    return {'trabajos': trabajos, 'pausas': pausas,
+            'vinculos_por_revisar': revisiones, 'cambios_por_aplicar': lotes}
+
+
+def diagnosticar() -> dict:
+    """Consulta el diagnóstico con reintentos de conexión."""
+    return _con_reconexion(_diagnosticar, 'diagnóstico')
 
 
 def reintentar(estado: str = 'error', tipo: str | None = None,
@@ -446,13 +508,82 @@ def _sumar_local(acumulado: dict, lote: dict) -> None:
     acumulado.update(estados=dict(estados), revision=lote['revision'])
 
 
-def _actualizar_vinculos(conexion, local: dict, limite: int,
-                         id_artista: int | None) -> None:
-    """Reevalúa una sola vez los vínculos invalidados por varias descargas."""
-    _sumar_local(local, _resolver_lotes(limite, id_artista))
+def _con_reconexion(operacion, etapa: str, progreso=None):
+    """Reintenta fallos transitorios con conexiones nuevas y mensajes seguros."""
+    for intento in range(1, _MAX_RECONEXIONES + 1):
+        try:
+            return operacion()
+        except (psycopg2.Error, CatalogoOcupado) as error:
+            codigo = getattr(error, 'pgcode', None)
+            if not isinstance(codigo, str) or not re.fullmatch(r'[A-Z0-9]{5}', codigo):
+                codigo = None
+            transitorio = (
+                isinstance(error, CatalogoOcupado)
+                or (codigo is None and isinstance(
+                    error, (psycopg2.OperationalError, psycopg2.InterfaceError)))
+                or (codigo is not None and
+                    (codigo[:2] in ('08', '40', '53') or
+                     codigo in ('55P03', '57P01', '57P02', '57P03'))))
+            if not transitorio or intento == _MAX_RECONEXIONES:
+                raise ErrorCatalogoBD(etapa, type(error).__name__, codigo) from error
+            demora = min(16, 2 ** intento)
+            trabajos_logger.warning(
+                '[RECONEXION] --> etapa=%s tipo=%s codigo=%s intento=%s',
+                etapa, type(error).__name__, codigo or 'sin_codigo', intento)
+            if progreso:
+                motivo = ('Catálogo ocupado' if isinstance(error, CatalogoOcupado)
+                          else 'Error temporal de PostgreSQL')
+                progreso(f'{motivo} en {etapa}. Reintentando en {demora} segundos.')
+            time.sleep(demora)
+
+
+def _bloquear_trabajos(conexion) -> bool:
+    """Serializa un paso y libera el bloqueo al cerrar la conexión."""
     with conexion.cursor() as cursor:
-        _sincronizar(cursor, id_artista)
+        cursor.execute('SELECT pg_try_advisory_lock(%s)', (_LOCK_TRABAJOS, ))
+        adquirido = cursor.fetchone()[0]
     conexion.commit()
+    return adquirido
+
+
+def _preparar(limite: int, id_artista: int | None) -> dict | None:
+    """Confirma invalidaciones pendientes y prepara la cola."""
+    with gestionar_conexion() as conexion:
+        if not _bloquear_trabajos(conexion):
+            return None
+        with conexion.cursor() as cursor:
+            _invalidar_pendientes(cursor)
+        conexion.commit()
+        local = _resolver_lotes(limite, id_artista)
+        with conexion.cursor() as cursor:
+            _sincronizar(cursor, id_artista)
+        conexion.commit()
+        return local
+
+
+def _procesar_paso(id_artista: int | None, contacto: str) -> dict:
+    """Procesa un trabajo y cierra su conexión antes de la siguiente espera."""
+    with gestionar_conexion() as conexion:
+        if not _bloquear_trabajos(conexion):
+            return {'estado': 'ocupado'}
+        with conexion.cursor() as cursor:
+            trabajo = _siguiente(cursor, id_artista)
+        conexion.commit()
+        if not trabajo:
+            with conexion.cursor() as cursor:
+                futuro = _siguiente(cursor, id_artista, True)
+            return {'estado': 'sin_trabajo',
+                    'proximo': futuro[5] if futuro else None}
+        with conexion.cursor() as cursor:
+            try:
+                resultado = _ejecutar(cursor, trabajo, contacto)
+            except CatalogoOcupado:
+                raise
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+                resultado = {'estado': 'error', 'detalle': 'respuesta_invalida'}
+            estado = _terminar(cursor, trabajo, resultado)
+        conexion.commit()
+        return {'estado': 'procesado', 'tipo': trabajo[0], 'resultado': estado}
 
 
 #----| Lotes locales y consultas externas interrumpibles
@@ -470,73 +601,76 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
         solo_local: Impide cualquier consulta externa.
         id_artista: Restringe el trabajo a las canciones del artista local.
         supervisar: Espera hasta quince minutos por una reanudación.
+        progreso: Función opcional para comunicar el avance.
     """
     if (limite < 1 or (max_peticiones is not None and max_peticiones < 1)
             or (id_artista is not None and id_artista < 1)):
         raise ValueError('Los límites deben ser positivos')
     if contacto and not solo_local:
         validar_contacto(contacto)
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            cursor.execute('SELECT pg_try_advisory_lock(%s)',
-                           (_LOCK_TRABAJOS, ))
-            if not cursor.fetchone()[0]:
-                return {'estado': 'ocupado'}
-        conexion.commit()
-        if progreso:
-            progreso('Resolviendo las coincidencias locales.')
-            if not contacto and not solo_local:
-                progreso('Para consultar la red, configura CATALOGO_CONTACTO '
-                         'con una URL HTTPS pública.')
-        local = _resolver_lotes(limite, id_artista)
-        with conexion.cursor() as cursor:
-            _sincronizar(cursor, id_artista)
-        conexion.commit()
-        hechas = 0
-        cambios = False
-        ultimo_aviso = time.monotonic()
-        if contacto and not solo_local:
-            while max_peticiones is None or hechas < max_peticiones:
-                with conexion.cursor() as cursor:
-                    trabajo = _siguiente(cursor, id_artista)
-                conexion.commit()
-                if not trabajo:
-                    if cambios:
-                        _actualizar_vinculos(conexion, local, limite, id_artista)
-                        cambios = False
-                        continue
-                    with conexion.cursor() as cursor:
-                        futuro = _siguiente(cursor, id_artista, True)
-                    conexion.commit()
-                    if not futuro:
+    if progreso:
+        progreso('Resolviendo las coincidencias locales.')
+        if not contacto and not solo_local:
+            progreso('Para consultar la red, configura CATALOGO_CONTACTO '
+                     'con una URL HTTPS pública.')
+    local = _con_reconexion(lambda: _preparar(limite, id_artista),
+                            'preparación', progreso)
+    if local is None:
+        return {'estado': 'ocupado'}
+    hechas = cambios = 0
+    estado_final = 'local' if solo_local or not contacto else 'procesado'
+    ultimo_aviso = time.monotonic()
+    if contacto and not solo_local:
+        while max_peticiones is None or hechas < max_peticiones:
+            if cambios >= _LOTE_VINCULOS:
+                lote = _con_reconexion(lambda: _preparar(limite, id_artista),
+                                       'actualización de vínculos', progreso)
+                if lote is None:
+                    estado_final = 'ocupado'
+                    break
+                _sumar_local(local, lote)
+                cambios = 0
+            paso = _con_reconexion(lambda: _procesar_paso(id_artista, contacto),
+                                    'trabajo de catálogo', progreso)
+            if paso['estado'] == 'ocupado':
+                estado_final = 'ocupado'
+                break
+            if paso['estado'] == 'sin_trabajo':
+                if cambios:
+                    lote = _con_reconexion(lambda: _preparar(limite, id_artista),
+                                           'actualización de vínculos', progreso)
+                    if lote is None:
+                        estado_final = 'ocupado'
                         break
-                    segundos = max(0, (futuro[5] -
-                                       datetime.now(timezone.utc)).total_seconds())
-                    if segundos > (900 if supervisar else 2):
-                        break
-                    if progreso and segundos > 2:
-                        progreso(f'Esperando {segundos:.0f} segundos al proveedor.')
-                    time.sleep(max(0.1, segundos))
+                    _sumar_local(local, lote)
+                    cambios = 0
                     continue
-                with conexion.cursor() as cursor:
-                    try:
-                        resultado = _ejecutar(cursor, trabajo, contacto)
-                    except (ValueError, KeyError, TypeError, IndexError):
-                        resultado = {'estado': 'error'}
-                    estado = _terminar(cursor, trabajo, resultado)
-                conexion.commit()
-                hechas += 1
+                futuro = paso['proximo']
+                if not futuro:
+                    break
+                segundos = max(0, (futuro - datetime.now(timezone.utc)).total_seconds())
+                if segundos > (900 if supervisar else 2):
+                    break
                 ahora = time.monotonic()
-                if progreso and ahora - ultimo_aviso >= 10:
-                    progreso(f'Trabajos procesados {hechas}. Última etapa {trabajo[0]}.')
+                if progreso and segundos > 2 and ahora - ultimo_aviso >= 30:
+                    progreso(f'Esperando al proveedor. Quedan {segundos:.0f} segundos.')
                     ultimo_aviso = ahora
-                if trabajo[0] in ('grabacion', 'ediciones') and estado == 'ok':
-                    cambios = True
-            if cambios:
-                _actualizar_vinculos(conexion, local, limite, id_artista)
-        with conexion.cursor() as cursor:
-            resumen = _resumen(cursor)
-    return {'estado': 'local' if solo_local or not contacto else 'procesado',
-            'local': local, 'trabajos_procesados': hechas,
-            'requiere_contacto': not contacto and not solo_local,
-            'cola': resumen}
+                time.sleep(min(5, max(0.1, segundos)))
+                continue
+            hechas += 1
+            if paso['tipo'] in ('grabacion', 'ediciones') and paso['resultado'] == 'ok':
+                cambios += 1
+            ahora = time.monotonic()
+            if progreso and ahora - ultimo_aviso >= 10:
+                progreso(f'Trabajos procesados {hechas}. Última etapa {paso["tipo"]}.')
+                ultimo_aviso = ahora
+        if cambios and estado_final != 'ocupado':
+            lote = _con_reconexion(lambda: _preparar(limite, id_artista),
+                                   'actualización de vínculos', progreso)
+            if lote is not None:
+                _sumar_local(local, lote)
+            else:
+                estado_final = 'ocupado'
+    resumen = _con_reconexion(estado_trabajos, 'resumen', progreso)
+    return {'estado': estado_final, 'local': local, 'trabajos_procesados': hechas,
+            'requiere_contacto': not contacto and not solo_local, 'cola': resumen}

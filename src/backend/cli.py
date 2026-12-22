@@ -12,7 +12,8 @@ from src.backend.catalogo.almacen import (
     consultar_grabacion, instalar_paquete, obtener_estado,
 )
 from src.backend.catalogo.automatico import (
-    enriquecer_automatico, estado_trabajos, reintentar,
+    ErrorCatalogoBD, diagnosticar, enriquecer_automatico, estado_trabajos,
+    reintentar,
 )
 from src.backend.catalogo.fuentes import FUENTES
 from src.backend.catalogo.identidades import consultar_cancion, vincular
@@ -442,6 +443,9 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     estado = acciones.add_parser('estado', help='Muestra el progreso local.')
     estado.set_defaults(operacion=lambda _: {
         **obtener_estado(), 'trabajos': estado_trabajos()})
+    diagnostico = acciones.add_parser(
+        'diagnostico', help='Resume errores, pausas y vínculos pendientes.')
+    diagnostico.set_defaults(operacion=lambda _: diagnosticar())
 
     lote = acciones.add_parser('enriquecer', help='Enriquece desde catálogo y red.')
     lote.add_argument('--limite', type=_entero_positivo, default=100)
@@ -622,6 +626,21 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 130
         raise
+    except ErrorCatalogoBD as e:
+        cli_logger.error('[CATALOGO_BD] --> etapa=%s tipo=%s codigo=%s',
+                         e.etapa, e.tipo, e.codigo or 'sin_codigo')
+        print(f'Error de PostgreSQL en el catálogo ({e}). '
+              'El progreso confirmado se conserva.', file=sys.stderr)
+        if e.codigo in ('42P01', '42703', '42804'):
+            print('Revisa el esquema y las migraciones 6 y 7.',
+                  file=sys.stderr)
+        elif e.codigo == '42501':
+            print('Revisa los permisos del usuario de PostgreSQL.',
+                  file=sys.stderr)
+        else:
+            print('Revisa la disponibilidad de PostgreSQL y repite el comando.',
+                  file=sys.stderr)
+        return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
         if args.comando == 'catalogo':
             cli_logger.error('[CATALOGO_ERROR] --> tipo=%s', type(e).__name__)

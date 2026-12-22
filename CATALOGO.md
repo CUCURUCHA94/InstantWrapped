@@ -16,6 +16,89 @@ psql -X -v ON_ERROR_STOP=1 -d instantwrapped_pruebas -f sql/7_catalogo_trabajos.
 
 Las instalaciones nuevas incluyen ambos scripts en `python -m src.backend.cli init-db`. Evita ejecutar init-db sobre una instalación existente. Comprueba que la CLI apunta a la base prevista antes de utilizarla.
 
+## Tablas y metadatos
+
+El esquema `catalogo` guarda los datos abiertos por separado de las dimensiones
+de `analisis`. Muchos campos están dentro de la columna JSONB `datos`. En
+pgAdmin se pueden consultar con `->` para obtener JSON y `->>` para obtener texto.
+
+| Tabla o vista | Contenido |
+| --- | --- |
+| `catalogo.paquete` | Fuente, módulo, versión, licencia, fecha y estado de cada paquete. |
+| `catalogo.registro` | Metadatos de grabaciones MusicBrainz y de módulos antiguos de Wikidata, en `datos`. Se une a `paquete` por `id_paquete`. |
+| `catalogo.entidad` | Datos de artistas, obras, ediciones y entidades de Wikidata, con fuente, tipo, versión y fecha. Filtra por `vigente` para ver la versión actual. |
+| `catalogo.edicion_grabacion` | Ediciones encontradas al recorrer las páginas de una grabación pública. |
+| `catalogo.v_metadato` y `catalogo.v_metadato_entidad` | Vistas con una fila por campo y su procedencia. La primera lee `registro` y la segunda lee `entidad`. |
+| `catalogo.vinculo` | Correspondencia local entre una canción de `analisis` y una grabación pública. Conserva el estado, los candidatos y la confianza. Es información privada. |
+| `catalogo.trabajo` y `catalogo.pausa` | Cola de enriquecimiento, reintentos y pausas por proveedor. No contienen el catálogo musical consultable. |
+
+La duración de una grabación se guarda en `registro.datos.duracion_ms`.
+En artistas de MusicBrainz, `entidad.datos` puede incluir `alias`, `pais` y
+`vida`, con fechas `begin` y `end` si existen. En Wikidata puede incluir
+`nacimiento`, `fallecimiento`, `fundacion` y `generos`. Los géneros son
+identificadores de Wikidata. Los campos opcionales ausentes no se rellenan.
+
+Estas consultas son de solo lectura y muestran los datos que haya guardados.
+
+~~~sql
+SELECT r.datos->>'titulo' AS cancion,
+       r.datos->>'duracion_ms' AS duracion_ms,
+       p.fuente, p.modulo, p.version, p.fecha
+FROM catalogo.registro r
+JOIN catalogo.paquete p USING (id_paquete)
+WHERE p.activo AND p.fuente = 'musicbrainz'
+LIMIT 50;
+
+SELECT e.fuente, e.mbid,
+       COALESCE(e.datos->>'nombre', e.datos->'etiqueta'->>'texto') AS artista,
+       e.datos->'alias' AS nombres_alternativos,
+       e.datos->>'pais' AS pais,
+       e.datos->'vida' AS fechas_musicbrainz,
+       e.datos->'nacimiento' AS nacimiento,
+       e.datos->'generos' AS generos,
+       e.fecha
+FROM catalogo.entidad e
+WHERE e.vigente AND e.tipo = 'artista'
+LIMIT 50;
+~~~
+
+Para ver los datos asociados a una canción local, usa
+`python -m src.backend.cli catalogo ficha --id-cancion 7 --completa`.
+La ficha distingue vínculos probables o manuales de los metadatos de
+candidatos. Puede estar vacía si aún no hay datos o un vínculo.
+
+### Relación con las dimensiones
+
+`analisis.dim_cancion`, `analisis.dim_artista` y `analisis.dim_album` siguen
+siendo las dimensiones locales. El enriquecimiento abierto no las sobrescribe.
+`catalogo.vinculo` enlaza canciones con grabaciones, y los créditos y las
+ediciones del catálogo abierto contienen identificadores públicos de sus
+entidades relacionadas. No hay un vínculo verificado directo entre cada
+`id_artista` o `id_album` local y su identificador de MusicBrainz.
+
+Para facilitar las consultas, se pueden añadir vistas de lectura que combinen
+las dimensiones con el catálogo y conserven la fuente y el estado del vínculo.
+Antes de ofrecer datos por artista o álbum local habría que resolver sus
+identidades. Un artista puede compartir nombre con otro y un álbum puede
+corresponder a varias ediciones. Conviene conservar las dimensiones y los datos
+de origen para revisar esas correspondencias y sus cambios.
+
+Para consultar ambos conjuntos desde SQL se pueden unir los vínculos vigentes
+con los registros activos. Una canción puede tener más de un registro si hay
+varios módulos activos que contienen la misma grabación.
+
+~~~sql
+SELECT v.id_cancion, v.estado, v.confianza,
+       r.datos->>'titulo' AS titulo,
+       r.datos->>'duracion_ms' AS duracion_ms,
+       p.fuente, p.modulo, p.version, p.fecha
+FROM catalogo.vinculo v
+JOIN catalogo.registro r ON r.mbid = v.grabacion
+JOIN catalogo.paquete p USING (id_paquete)
+WHERE v.vigente AND p.activo AND p.fuente = 'musicbrainz'
+LIMIT 50;
+~~~
+
 ## Enriquecimiento automático
 
 Configura una URL HTTPS pública de contacto de la aplicación. MusicBrainz exige identificar al cliente. Sustituye el ejemplo por la URL pública de tu proyecto. No se necesita una clave.
@@ -24,6 +107,7 @@ Configura una URL HTTPS pública de contacto de la aplicación. MusicBrainz exig
 $env:CATALOGO_CONTACTO = "https://github.com/TU_USUARIO/InstantWrapped"
 python -m src.backend.cli catalogo enriquecer --supervisar
 python -m src.backend.cli catalogo estado
+python -m src.backend.cli catalogo diagnostico
 python -m src.backend.cli catalogo ficha --id-cancion 7 --completa
 ~~~
 
@@ -34,6 +118,13 @@ El servicio recibe el título y el artista para buscar una grabación. Las consu
 Sin contacto, el comando resuelve lo disponible localmente y prepara la cola. `--solo-local` impide la red aunque exista contacto. `--limite` controla el tamaño del lote local. `--max-peticiones 25` limita el número de trabajos externos de una ejecución. `--id-artista 4` restringe el alcance al artista local. El comando continúa hasta agotar el trabajo disponible o encontrar una espera larga. Con `--supervisar` espera hasta quince minutos por una pausa. Si el proveedor pide más tiempo, repite el comando después. El progreso confirmado se conserva al interrumpir con Ctrl+C.
 
 El comando se ejecuta cuando lo invocas. Después de importar y transformar nuevas canciones, vuelve a ejecutarlo. No se inicia un servicio en segundo plano.
+
+El diagnóstico agrupa trabajos por etapa, estado y error, e informa de las
+pausas y los vínculos pendientes de revisión. Las descargas se confirman por
+trabajo y los vínculos se revisan por lotes. Tras una interrupción, vuelve a
+ejecutar el comando para continuar. Los fallos temporales de PostgreSQL
+se reintentan hasta cinco intentos con conexiones nuevas. Un fallo de esquema
+o permisos muestra su código cuando PostgreSQL lo proporciona.
 
 ## Identidades y revisión
 

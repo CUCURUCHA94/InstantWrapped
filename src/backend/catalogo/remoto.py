@@ -135,7 +135,8 @@ def _guardar_espera(cursor, fuente: str, segundos: float) -> datetime:
 
 
 #----| Exclusión por proveedor y pausas persistentes
-def _intentar(fuente: str, identidad: str, contacto: str) -> dict:
+def _intentar(fuente: str, identidad: str, contacto: str,
+              diferir_invalidacion: bool = False) -> dict:
     """Libera el bloqueo de sesión al cerrar la conexión, incluso ante error."""
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -172,19 +173,28 @@ def _intentar(fuente: str, identidad: str, contacto: str) -> dict:
                 return {'estado': 'error', 'reintentar': True}
             except (ValueError, KeyError, TypeError):
                 return {'estado': 'error', 'reintentar': False}
-            _instalar(cursor, paquete)
+            if diferir_invalidacion and fuente == 'musicbrainz':
+                cursor.execute("""
+                    UPDATE catalogo.trabajo SET parametros =
+                        parametros || '{"vinculos_pendientes": true}'::JSONB
+                    WHERE tipo = 'grabacion' AND clave = %s
+                """, (identidad, ))
+                _instalar(cursor, paquete, invalidar=cursor.rowcount == 0)
+            else:
+                _instalar(cursor, paquete)
             return _obtener_local(cursor, fuente, identidad)
 
 
 def obtener_entidad(fuente: str, identidad: str, contacto: str,
-                    supervisar: bool = False) -> dict:
+                    supervisar: bool = False,
+                    diferir_invalidacion: bool = False) -> dict:
     """Consulta primero los módulos locales y permite una reanudación."""
     validar_id(fuente, identidad)
-    datos = _intentar(fuente, identidad, contacto)
+    datos = _intentar(fuente, identidad, contacto, diferir_invalidacion)
     if supervisar and datos.get('estado') == 'pausa':
         hasta = datos['reanudar_desde']
         if (hasta - datetime.now(timezone.utc)).total_seconds() <= 900:
             if esperar_reanudacion(hasta, remoto_logger):
-                return _intentar(fuente, identidad, contacto)
+                return _intentar(fuente, identidad, contacto, diferir_invalidacion)
             return {'estado': 'interrumpido'}
     return datos

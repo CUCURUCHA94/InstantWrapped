@@ -8,6 +8,9 @@ El [catálogo abierto opcional](CATALOGO.md) permite consultar MusicBrainz y
 Wikidata sin Spotify Premium. Consulta el [historial de cambios](CHANGELOG.md)
 para ver las novedades de cada versión.
 
+La guía del catálogo incluye el [mapa de tablas y metadatos](CATALOGO.md#tablas-y-metadatos)
+y ejemplos de consulta en PostgreSQL.
+
 ## Beta web local
 
 1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las
