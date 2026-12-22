@@ -133,7 +133,7 @@ def test_dependencias_y_reintentos() -> None:
             'estado': 'ok', 'qid': 'Q123'})
         encolar.assert_called_once_with(
             cursor, 'entidad_wikidata', ARTISTA,
-            {'qid': 'Q123', 'tipo_entidad': 'artista'}, 11)
+            {'qid': 'Q123', 'tipo_entidad': 'artista', 'habilitado': True}, 11)
     assert automatico._terminar(cursor, ('ediciones', GRABACION, {'offset': 0},
                                         0, 10), {
         'estado': 'continuar', 'offset': 50}) == 'continuar'
@@ -153,37 +153,24 @@ def test_wikidata_reutiliza_identificador_instalado() -> None:
 
 
 def test_flujo_automatico_y_reanudacion() -> None:
-    trabajos = [('buscar', '7', {}, 0, 1),
-                ('grabacion', GRABACION, {}, 0, 2),
-                ('wikidata', ARTISTA, {}, 0, 2),
-                ('entidad_wikidata', ARTISTA, {'qid': 'Q123'}, 0, 3)]
-    conexion = crear_conexion_mock([(True,)], [])
-    with patch.object(automatico, 'gestionar_conexion', return_value=conexion), \
-            patch.object(automatico, '_resolver_lotes', return_value={
-                'procesadas': 0}) as local, \
-            patch.object(automatico, '_sincronizar'), \
-            patch.object(automatico, '_siguiente', side_effect=trabajos), \
-            patch.object(automatico, '_ejecutar', return_value={
-                'estado': 'ok'}), \
-            patch.object(automatico, '_terminar', return_value='ok') as terminar, \
-            patch.object(automatico, '_actualizar_vinculos') as actualizar, \
-            patch.object(automatico, '_resumen', return_value=[]):
+    pasos = [{'estado': 'procesado', 'tipo': tipo, 'resultado': 'ok'}
+             for tipo in ('buscar', 'grabacion', 'wikidata', 'entidad_wikidata')]
+    with patch.object(automatico, '_preparar', return_value={
+                'procesadas': 0, 'estados': {}, 'revision': 1}) as preparar, \
+            patch.object(automatico, '_procesar_paso', side_effect=pasos) as paso, \
+            patch.object(automatico, 'estado_trabajos', return_value=[]):
         datos = automatico.enriquecer_automatico(10, 4, CONTACTO)
     assert datos['trabajos_procesados'] == 4
-    assert terminar.call_count == 4 and local.call_count == 1
-    actualizar.assert_called_once()
+    assert paso.call_count == 4 and preparar.call_count == 2
 
 
 def test_solo_local_no_consulta_red() -> None:
-    conexion = crear_conexion_mock([(True,)], [])
-    with patch.object(automatico, 'gestionar_conexion', return_value=conexion), \
-            patch.object(automatico, '_resolver_lotes', return_value={}), \
-            patch.object(automatico, '_sincronizar') as sincronizar, \
-            patch.object(automatico, '_ejecutar') as pedir, \
-            patch.object(automatico, '_resumen', return_value=[]):
+    with patch.object(automatico, '_preparar', return_value={}) as preparar, \
+            patch.object(automatico, '_procesar_paso') as pedir, \
+            patch.object(automatico, 'estado_trabajos', return_value=[]):
         datos = automatico.enriquecer_automatico(solo_local=True)
     assert datos['trabajos_procesados'] == 0
-    sincronizar.assert_called_once()
+    preparar.assert_called_once()
     pedir.assert_not_called()
 
 
@@ -193,3 +180,39 @@ def test_migracion_aditiva() -> None:
     assert 'create table if not exists catalogo.trabajo' in sql
     for palabra in ('drop ', 'delete ', 'truncate ', 'alter ', 'cache_spotify'):
         assert palabra not in sql
+
+
+def test_sincronizacion_respeta_niveles_y_conserva_parametros() -> None:
+    conexion = crear_conexion_mock([], [])
+    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    automatico._sincronizar(cursor, 4)
+    consultas = cursor.execute.call_args_list
+    assert len(consultas) == 4
+    desactivar = consultas[1].args[0]
+    assert "parametros ||" in desactivar
+    assert "'pendiente', 'espera'" in desactivar
+    referencias, parametros = consultas[2].args
+    assert parametros == (4, 4)
+    assert "r.tipo = 'artista' AND r.nivel >= 1" in referencias
+    assert "r.tipo = 'edicion' AND r.nivel >= 2" in referencias
+    assert "r.tipo = 'obra' AND r.nivel >= 3" in referencias
+    assert 'WHERE r.nivel >= 4' in referencias
+    assert 't.parametros ||' in referencias
+    assert "t.tipo = 'entidad_wikidata'" in consultas[3].args[0]
+
+
+def test_siguiente_omite_trabajos_aplazados() -> None:
+    conexion = crear_conexion_mock([None], [])
+    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    assert automatico._siguiente(cursor) is None
+    consulta = cursor.execute.call_args.args[0]
+    assert "t.parametros->>'habilitado' = 'true'" in consulta
+    assert "t.tipo IN ('buscar', 'grabacion')" in consulta
+
+
+def test_diagnostico_cuenta_aplazados() -> None:
+    conexion = crear_conexion_mock([(0,), (0,), (2,)], [[], []])
+    with patch.object(automatico, 'gestionar_conexion', return_value=conexion):
+        datos = automatico._diagnosticar()
+    assert datos['trabajos_aplazados'] == 2
+    assert datos['cambios_por_aplicar'] == 0

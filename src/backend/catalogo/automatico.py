@@ -126,7 +126,7 @@ def _encolar(cursor, tipo: str, clave: str, parametros: dict,
 
 
 def _sincronizar(cursor, id_artista: int | None = None) -> None:
-    """Encola búsquedas y entidades relacionadas según su actividad local."""
+    """Prepara la cola y habilita las consultas según el nivel alcanzado."""
     cursor.execute("""
         WITH prioridad AS (
             SELECT r.id_cancion, COUNT(*)::BIGINT AS veces
@@ -161,84 +161,90 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
                               ELSE t.parametros END,
             firma = EXCLUDED.firma
     """, (id_artista, id_artista))
+    #Los trabajos ya terminados y sus datos se conservan al cambiar el nivel.
+    cursor.execute("""
+        UPDATE catalogo.trabajo SET parametros = parametros ||
+            '{"habilitado": false}'::JSONB
+        WHERE tipo IN ('entidad_musicbrainz', 'wikidata',
+                       'entidad_wikidata', 'ediciones')
+          AND estado IN ('pendiente', 'espera')
+          AND parametros->>'habilitado' IS DISTINCT FROM 'false'
+    """)
     cursor.execute("""
         WITH prioridad AS (
             SELECT id_cancion, COUNT(*)::BIGINT AS veces
             FROM analisis.reproduccion GROUP BY id_cancion
         ), referencias AS (
-        SELECT e.tipo, e.mbid, MAX(pr.veces) AS prioridad
-        FROM catalogo.vinculo v
-        JOIN prioridad pr USING (id_cancion)
-        JOIN catalogo.registro r ON r.mbid = COALESCE(
-            v.grabacion, CASE WHEN cardinality(v.candidatos) = 1
-                              THEN v.candidatos[1] END)
-        JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
-        CROSS JOIN LATERAL (
-            SELECT 'grabacion' AS tipo, r.mbid::TEXT AS mbid
-            UNION ALL
-            SELECT 'artista', a->>'mbid' FROM jsonb_array_elements(
-                COALESCE(r.datos->'creditos', '[]'::JSONB)) a
-            UNION ALL
-            SELECT 'obra', a->>'mbid' FROM jsonb_array_elements(
-                COALESCE(r.datos->'obras', '[]'::JSONB)) a
-            UNION ALL
-            SELECT 'edicion', a->>'mbid' FROM jsonb_array_elements(
-                COALESCE(r.datos->'ediciones', '[]'::JSONB)) a
-            UNION ALL
-            SELECT 'edicion', e.edicion::TEXT FROM catalogo.edicion_grabacion e
-            WHERE e.grabacion = r.mbid AND e.vigente
-        ) e
-        WHERE v.vigente AND v.estado IN ('probable', 'manual', 'candidato')
-          AND p.activo AND p.fuente = 'musicbrainz'
-          AND (%s::BIGINT IS NULL OR EXISTS (
-              SELECT 1 FROM analisis.artista_cancion ac
-              WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
-          ))
-        GROUP BY e.tipo, e.mbid
+            SELECT e.tipo, e.mbid, MAX(pr.veces) AS prioridad,
+                   MAX(v.nivel) AS nivel,
+                   BOOL_OR(%s::BIGINT IS NULL OR EXISTS (
+                       SELECT 1 FROM analisis.artista_cancion ac
+                       WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
+                   )) AS en_alcance
+            FROM catalogo.vinculo v
+            JOIN prioridad pr USING (id_cancion)
+            JOIN catalogo.registro r ON r.mbid = COALESCE(
+                v.grabacion, CASE WHEN cardinality(v.candidatos) = 1
+                                  THEN v.candidatos[1] END)
+            JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
+            CROSS JOIN LATERAL (
+                SELECT 'grabacion' AS tipo, r.mbid::TEXT AS mbid
+                UNION ALL
+                SELECT 'artista', a->>'mbid' FROM jsonb_array_elements(
+                    COALESCE(r.datos->'creditos', '[]'::JSONB)) a
+                UNION ALL
+                SELECT 'obra', a->>'mbid' FROM jsonb_array_elements(
+                    COALESCE(r.datos->'obras', '[]'::JSONB)) a
+                UNION ALL
+                SELECT 'edicion', a->>'mbid' FROM jsonb_array_elements(
+                    COALESCE(r.datos->'ediciones', '[]'::JSONB)) a
+                UNION ALL
+                SELECT 'edicion', e.edicion::TEXT FROM catalogo.edicion_grabacion e
+                WHERE e.grabacion = r.mbid AND e.vigente
+            ) e
+            WHERE v.vigente AND v.estado IN ('probable', 'manual', 'candidato')
+              AND p.activo AND p.fuente = 'musicbrainz'
+            GROUP BY e.tipo, e.mbid
         ), trabajos AS (
-            SELECT 'entidad_musicbrainz' AS tipo_trabajo, r.*,
-                   'musicbrainz' AS fuente, 1 AS extra
-            FROM referencias r WHERE r.tipo <> 'grabacion'
+            SELECT 'entidad_musicbrainz' AS tipo_trabajo, r.*, 'musicbrainz' AS fuente
+            FROM referencias r
+            WHERE (r.tipo = 'artista' AND r.nivel >= 1)
+               OR (r.tipo = 'edicion' AND r.nivel >= 2)
+               OR (r.tipo = 'obra' AND r.nivel >= 3)
             UNION ALL
-            SELECT 'wikidata', r.*, 'wikidata', 0 FROM referencias r
+            SELECT 'wikidata', r.*, 'wikidata' FROM referencias r WHERE r.nivel >= 4
+            UNION ALL
+            SELECT 'ediciones', r.*, NULL FROM referencias r
+            WHERE r.tipo = 'grabacion' AND r.nivel >= 2
         )
         INSERT INTO catalogo.trabajo AS t
             (tipo, clave, firma, parametros, prioridad)
         SELECT t1.tipo_trabajo, t1.mbid, t1.mbid,
-               jsonb_build_object('tipo_entidad', t1.tipo), t1.prioridad + t1.extra
+               jsonb_build_object('tipo_entidad', t1.tipo, 'habilitado', true),
+               t1.prioridad
         FROM trabajos t1
-        WHERE NOT EXISTS (
+        WHERE (t1.en_alcance OR EXISTS (
+            SELECT 1 FROM catalogo.trabajo previo
+            WHERE previo.tipo = t1.tipo_trabajo AND previo.clave = t1.mbid
+        )) AND (t1.fuente IS NULL OR NOT EXISTS (
             SELECT 1 FROM catalogo.entidad e
             WHERE e.fuente = t1.fuente AND e.tipo = t1.tipo
               AND e.mbid = t1.mbid::UUID AND e.vigente
-        )
+        ))
         ON CONFLICT (tipo, clave) DO UPDATE SET
-            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad)
+            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad),
+            parametros = t.parametros || '{"habilitado": true}'::JSONB
     """, (id_artista, id_artista))
     cursor.execute("""
-        WITH prioridad AS (
-            SELECT id_cancion, COUNT(*)::BIGINT AS veces
-            FROM analisis.reproduccion GROUP BY id_cancion
-        )
-        INSERT INTO catalogo.trabajo AS t (tipo, clave, firma, prioridad)
-        SELECT 'ediciones', r.mbid::TEXT, r.mbid::TEXT, MAX(pr.veces)
-        FROM catalogo.vinculo v
-        JOIN prioridad pr USING (id_cancion)
-        JOIN catalogo.registro r ON r.mbid = COALESCE(
-            v.grabacion, CASE WHEN cardinality(v.candidatos) = 1
-                              THEN v.candidatos[1] END)
-        JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
-        WHERE v.vigente AND v.estado IN ('probable', 'manual', 'candidato')
-          AND p.activo AND p.fuente = 'musicbrainz'
-          AND (%s::BIGINT IS NULL OR EXISTS (
-              SELECT 1 FROM analisis.artista_cancion ac
-              WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
-          ))
-        GROUP BY r.mbid
-        ON CONFLICT (tipo, clave) DO UPDATE SET
-            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad)
-    """, (id_artista, id_artista))
-
+        UPDATE catalogo.trabajo t SET parametros = t.parametros ||
+            '{"habilitado": true}'::JSONB
+        FROM catalogo.trabajo w
+        WHERE t.tipo = 'entidad_wikidata' AND w.tipo = 'wikidata'
+          AND t.clave = w.clave
+          AND t.parametros->>'tipo_entidad' = w.parametros->>'tipo_entidad'
+          AND w.parametros->>'habilitado' = 'true'
+          AND t.estado IN ('pendiente', 'espera')
+    """)
 
 def _siguiente(cursor, id_artista: int | None = None,
                futuro: bool = False) -> tuple | None:
@@ -253,6 +259,8 @@ def _siguiente(cursor, id_artista: int | None = None,
                 THEN 'musicbrainz'
             ELSE 'wikidata' END
         WHERE t.estado IN ('pendiente', 'espera')
+          AND (t.tipo IN ('buscar', 'grabacion') OR
+               t.parametros->>'habilitado' = 'true')
           AND (%s OR GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
                       <= clock_timestamp())
           AND (%s::BIGINT IS NULL OR EXISTS (
@@ -395,7 +403,8 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
         if tipo == 'wikidata' and estado == 'ok' and 'qid' in resultado:
             _encolar(cursor, 'entidad_wikidata', clave,
                      {'qid': resultado['qid'],
-                      'tipo_entidad': trabajo[2]['tipo_entidad']}, prioridad + 1)
+                      'tipo_entidad': trabajo[2]['tipo_entidad'],
+                      'habilitado': True}, prioridad + 1)
         if tipo == 'buscar':
             parametros = {'candidatos': resultado.get('candidatos', [])}
     cursor.execute("""
@@ -459,8 +468,17 @@ def _diagnosticar() -> dict:
                   AND parametros->>'vinculos_pendientes' = 'true'
             """)
             lotes = cursor.fetchone()[0]
+            cursor.execute("""
+                SELECT COUNT(*)::BIGINT FROM catalogo.trabajo
+                WHERE estado IN ('pendiente', 'espera')
+                  AND tipo IN ('entidad_musicbrainz', 'wikidata',
+                               'entidad_wikidata', 'ediciones')
+                  AND parametros->>'habilitado' IS DISTINCT FROM 'true'
+            """)
+            aplazados = cursor.fetchone()[0]
     return {'trabajos': trabajos, 'pausas': pausas,
-            'vinculos_por_revisar': revisiones, 'cambios_por_aplicar': lotes}
+            'vinculos_por_revisar': revisiones, 'cambios_por_aplicar': lotes,
+            'trabajos_aplazados': aplazados}
 
 
 def diagnosticar() -> dict:

@@ -2,6 +2,15 @@
 .venv
 venv
 .env
+.env.*
+**/.env
+**/.env.*
+
+#----| Datos y planes privados
+.agents
+data
+logs
+**/*.log
 
 #----| Metadatos y archivos de prueba
 .git

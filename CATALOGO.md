@@ -113,6 +113,16 @@ python -m src.backend.cli catalogo ficha --id-cancion 7 --completa
 
 El comando utiliza primero los módulos instalados. Si faltan coincidencias, busca título y artista en MusicBrainz, consulta la grabación identificada y recorre las páginas de ediciones. Después amplía artistas, obras y ediciones mediante sus MBID. Wikidata se consulta por el identificador de MusicBrainz correspondiente a cada tipo. No se fusionan coincidencias ambiguas.
 
+La ampliación externa usa el nivel del artista según sus reproducciones locales.
+El nivel 0 busca la grabación básica. Desde 5 reproducciones se consultan los
+artistas en MusicBrainz, desde 25 las páginas y entidades de ediciones, desde
+100 las obras y desde 500 las entidades de Wikidata. Los días y el tiempo
+escuchado desempatan la prioridad local. `--id-artista` solicita el nivel 4.
+Los trabajos pendientes que aún no alcanzan su nivel quedan aplazados y se
+habilitan al aumentar la actividad. Sus datos y reintentos se conservan.
+`catalogo diagnostico` muestra cuántos trabajos están aplazados en
+`trabajos_aplazados`; también figuran en el resumen de pendientes o esperas.
+
 El servicio recibe el título y el artista para buscar una grabación. Las consultas posteriores usan identificadores públicos. No se envían reproducciones, fechas de escucha ni respuestas de Spotify. La biblioteca local de canciones debe existir previamente en `analisis`. Para consultar una grabación pública sin biblioteca, usa `catalogo ficha --mbid "$mbid" --completa` después de obtenerla o instalarla.
 
 Sin contacto, el comando resuelve lo disponible localmente y prepara la cola. `--solo-local` impide la red aunque exista contacto. `--limite` controla el tamaño del lote local. `--max-peticiones 25` limita el número de trabajos externos de una ejecución. `--id-artista 4` restringe el alcance al artista local. El comando continúa hasta agotar el trabajo disponible o encontrar una espera larga. Con `--supervisar` espera hasta quince minutos por una pausa. Si el proveedor pide más tiempo, repite el comando después. El progreso confirmado se conserva al interrumpir con Ctrl+C.

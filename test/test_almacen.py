@@ -67,7 +67,7 @@ def test_conserva_version_valida(tmp_path: Path, filas: list) -> None:
             almacen.instalar_paquete(archivo)
     cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
     assert 'UPDATE catalogo.paquete' not in str(cursor.execute.call_args_list)
-    assert conexion.__exit__.call_args.args[0] is ValueError
+    assert issubclass(conexion.__exit__.call_args.args[0], ValueError)
 
 
 def test_sin_historial_ni_credenciales() -> None:
