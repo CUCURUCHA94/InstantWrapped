@@ -92,7 +92,55 @@ def instalar_paquete(ruta: Path) -> dict:
         datos = verificar_paquete(archivo.read(MAX_BYTES + 1))
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
+            if datos['formato'] == 2:
+                return _instalar_entidades(cursor, datos)
             return _instalar(cursor, datos)
+
+
+def _instalar_entidades(cursor, datos: dict) -> dict:
+    """Activa una versión completa de un módulo de entidades."""
+    _bloquear(cursor)
+    fuente, modulo, version = datos['fuente'], datos['modulo'], datos['version']
+    resultado = {'fuente': fuente, 'modulo': modulo, 'version': version}
+    cursor.execute("""
+        SELECT version, sha256 FROM catalogo.paquete
+        WHERE fuente = %s AND modulo = %s AND activo
+    """, (fuente, modulo))
+    anterior = cursor.fetchone()
+    if anterior:
+        if anterior == (version, datos['sha256']):
+            return {**resultado, 'estado': 'vigente'}
+        if anterior[0] >= version:
+            raise ValueError('Versión antigua o reutilizada con otros datos')
+    cursor.execute("""
+        INSERT INTO catalogo.paquete
+            (fuente, modulo, version, licencia, fecha, sha256, cantidad)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING id_paquete
+    """, (fuente, modulo, version, datos['licencia'], datos['fecha'],
+          datos['sha256'], datos['cantidad']))
+    cursor.fetchone()
+    cursor.execute("""
+        UPDATE catalogo.entidad SET vigente = FALSE
+        WHERE fuente = %s AND modulo = %s AND vigente
+    """, (fuente, modulo))
+    filas = ((fuente, datos['tipo'], r['mbid'], modulo, version,
+              r['identificador'], Json(r['datos']), datos['licencia'], datos['fecha'])
+             for r in datos['registros'])
+    execute_values(cursor, """
+        INSERT INTO catalogo.entidad
+            (fuente, tipo, mbid, modulo, version, identificador, datos, licencia, fecha)
+        VALUES %s
+    """, filas, page_size=500)
+    cursor.execute("""
+        UPDATE catalogo.paquete SET activo = FALSE
+        WHERE fuente = %s AND modulo = %s AND activo
+    """, (fuente, modulo))
+    cursor.execute("""
+        UPDATE catalogo.paquete SET activo = TRUE
+        WHERE fuente = %s AND modulo = %s AND version = %s
+    """, (fuente, modulo, version))
+    return {**resultado, 'estado': 'instalado'}
 
 
 #----| Consulta sin historial ni acceso a proveedores
@@ -139,10 +187,43 @@ def _obtener_campos(cursor, mbids: list[str], fuente: str,
     return [dict(zip(claves, fila)) for fila in cursor.fetchall()]
 
 
-def _obtener_ficha(cursor, mbid: str, nivel: int) -> list[dict]:
+def _obtener_entidades(cursor, mbid: str, campos: list[dict]) -> list[dict]:
+    """Consulta la procedencia de la grabación y sus entidades relacionadas."""
+    ids = {mbid}
+    for campo in campos:
+        if campo['campo'] in ('creditos', 'obras', 'ediciones'):
+            ids.update(e['mbid'] for e in campo['valor'])
+    cursor.execute("""
+        SELECT e.datos, e.fecha FROM catalogo.edicion_grabacion e
+        WHERE e.grabacion = %s::UUID AND e.vigente ORDER BY e.edicion
+    """, (mbid, ))
+    ediciones = cursor.fetchall()
+    ids.update(d['mbid'] for d, _ in ediciones)
+    cursor.execute("""
+        SELECT e.mbid::TEXT, e.tipo, e.identificador, e.campo, e.valor,
+               e.fuente, e.modulo, e.version, e.licencia, e.fecha,
+               e.confianza::DOUBLE PRECISION, e.estado
+        FROM catalogo.v_metadato_entidad e
+        WHERE e.mbid = ANY(%s::UUID[])
+        ORDER BY e.tipo, e.mbid, e.fuente, e.campo
+    """, (sorted(ids), ))
+    claves = ('mbid', 'tipo', 'identificador', 'campo', 'valor', 'fuente',
+              'modulo', 'version', 'licencia', 'fecha', 'confianza', 'estado')
+    datos = [dict(zip(claves, fila)) for fila in cursor.fetchall()]
+    datos.extend({'mbid': mbid, 'tipo': 'grabacion', 'identificador': mbid,
+                  'campo': 'edicion', 'valor': edicion, 'fuente': 'musicbrainz',
+                  'modulo': 'consulta-paginada', 'version': None,
+                  'licencia': 'CC0-1.0', 'fecha': fecha, 'confianza': 1.0,
+                  'estado': 'observado'} for edicion, fecha in ediciones)
+    return datos
+
+
+def _obtener_ficha(cursor, mbid: str, nivel: int,
+                   completa: bool = False) -> list[dict]:
     """Amplía la identidad con duración, ediciones, obras y Wikidata."""
     campos = ['mbid', 'titulo', 'creditos']
-    grupos = (['duracion_ms', 'isrc'], ['ediciones'], ['obras'])
+    grupos = (['duracion_ms', 'isrc', 'desambiguacion'],
+              ['ediciones', 'primera_publicacion'], ['obras'])
     for grupo in grupos[:nivel]:
         campos.extend(grupo)
     datos = _obtener_campos(cursor, [mbid], 'musicbrainz', campos)
@@ -152,15 +233,19 @@ def _obtener_ficha(cursor, mbid: str, nivel: int) -> list[dict]:
         if artistas:
             datos.extend(_obtener_campos(
                 cursor, sorted(artistas), 'wikidata',
-                ['qid', 'etiqueta', 'idioma_etiqueta']))
+                ['qid', 'etiqueta', 'idioma_etiqueta', 'tipos', 'generos',
+                 'paises_origen', 'ciudadanias', 'nacimiento', 'fundacion',
+                 'fallecimiento']))
+    if completa:
+        datos.extend(_obtener_entidades(cursor, mbid, datos))
     return datos
 
 
-def consultar_grabacion(mbid: str) -> dict:
+def consultar_grabacion(mbid: str, completa: bool = False) -> dict:
     """Consulta directamente el catálogo aunque no haya escuchas importadas."""
     validar_id('musicbrainz', mbid)
     with gestionar_conexion() as conexion:
         conexion.set_session(isolation_level='REPEATABLE READ', readonly=True)
         with conexion.cursor() as cursor:
-            datos = _obtener_ficha(cursor, mbid, 4)
+            datos = _obtener_ficha(cursor, mbid, 4, completa)
     return {'metadatos': datos, 'catalogo_completo': False}

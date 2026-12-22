@@ -20,18 +20,78 @@ remoto_logger = logger_personalizado('CATALOGO', 'catalogo.log')
 _BLOQUEOS = {'musicbrainz': 187946213, 'wikidata': 187946214}
 
 
+#----| Identificación compartida por las consultas de lectura
+def validar_contacto(contacto: str) -> str:
+    """Valida la URL pública usada en el agente de usuario."""
+    if not isinstance(contacto, str) or not re.fullmatch(
+            r'https://[A-Za-z0-9.-]+(?:/[\w./-]*)?', contacto, re.ASCII):
+        raise ValueError('Indica una URL HTTPS pública de contacto')
+    return contacto
+
+
+def _agente(contacto: str) -> str:
+    return f'InstantWrapped/1.3.0 ({validar_contacto(contacto)})'
+
+
+def pedir_json(fuente: str, url: str, contacto: str) -> dict:
+    """Consulta un servicio con turnos persistentes y errores saneados."""
+    from urllib.parse import urlsplit
+    destino = urlsplit(url)
+    permitidos = {'musicbrainz': 'musicbrainz.org',
+                  'wikidata': ('query.wikidata.org', 'www.wikidata.org')}
+    hosts = permitidos.get(fuente, ())
+    if isinstance(hosts, str):
+        hosts = (hosts,)
+    if (destino.scheme != 'https' or destino.netloc not in hosts
+            or destino.fragment):
+        raise ValueError('Destino de proveedor no permitido')
+    agente = _agente(contacto)
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_lock(%s)',
+                           (_BLOQUEOS[fuente], ))
+            if not cursor.fetchone()[0]:
+                return {'estado': 'ocupado'}
+            cursor.execute("""
+                SELECT t.reanudar_desde FROM catalogo.pausa t
+                WHERE t.fuente = %s AND t.reanudar_desde > clock_timestamp()
+            """, (fuente, ))
+            pausa = cursor.fetchone()
+            if pausa:
+                return {'estado': 'pausa', 'reanudar_desde': pausa[0]}
+            _guardar_espera(cursor, fuente, 1.1)
+            conexion.commit()
+            try:
+                datos = json.loads(obtener_json(url, agente, 4 * 1024 * 1024))
+                if not isinstance(datos, dict):
+                    raise ValueError('Respuesta inválida')
+                return {'estado': 'ok', 'datos': datos}
+            except httpx.HTTPStatusError as error:
+                codigo = error.response.status_code
+                if codigo in (429, 503):
+                    plazo = obtener_espera(error.response.headers.get(
+                        'Retry-After'))
+                    hasta = _guardar_espera(cursor, fuente, plazo or 60)
+                    return {'estado': 'pausa', 'reanudar_desde': hasta}
+                if codigo == 404:
+                    return {'estado': 'no_existe'}
+                return {'estado': 'error', 'codigo': codigo,
+                        'reintentar': codigo >= 500}
+            except httpx.HTTPError:
+                return {'estado': 'error', 'reintentar': True}
+            except (ValueError, UnicodeError):
+                return {'estado': 'error', 'reintentar': False}
+
+
 #----| Una entidad por petición, nunca búsquedas derivadas del historial
 def _solicitar(fuente: str, identidad: str, contacto: str) -> dict:
     """Limita la consulta a los destinos públicos y comprueba la respuesta."""
-    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(?:/[\w./-]*)?', contacto,
-                        re.ASCII):
-        raise ValueError('Indica una URL HTTPS pública de contacto')
+    agente = _agente(contacto)
     if fuente == 'musicbrainz':
         url = (f'https://musicbrainz.org/ws/2/recording/{identidad}'
                '?fmt=json&inc=artist-credits+isrcs+releases+work-rels')
     else:
         url = f'https://www.wikidata.org/wiki/Special:EntityData/{identidad}.json'
-    agente = f'InstantWrapped/1.3.0 ({contacto})'
     respuesta = json.loads(obtener_json(url, agente, 4 * 1024 * 1024))
     if fuente == 'wikidata':
         respuesta = respuesta['entities'][identidad]
@@ -106,9 +166,12 @@ def _intentar(fuente: str, identidad: str, contacto: str) -> dict:
                     return {'estado': 'pausa', 'reanudar_desde': hasta}
                 if respuesta.status_code == 404:
                     return {'estado': 'no_existe'}
-                return {'estado': 'error', 'codigo': respuesta.status_code}
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                return {'estado': 'error'}
+                return {'estado': 'error', 'codigo': respuesta.status_code,
+                        'reintentar': respuesta.status_code >= 500}
+            except httpx.HTTPError:
+                return {'estado': 'error', 'reintentar': True}
+            except (ValueError, KeyError, TypeError):
+                return {'estado': 'error', 'reintentar': False}
             _instalar(cursor, paquete)
             return _obtener_local(cursor, fuente, identidad)
 

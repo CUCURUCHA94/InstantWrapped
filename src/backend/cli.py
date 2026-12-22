@@ -4,19 +4,22 @@
 import argparse
 from datetime import date
 import json
+import os
 from pathlib import Path
 import sys
 #--| Mis imports
 from src.backend.catalogo.almacen import (
     consultar_grabacion, instalar_paquete, obtener_estado,
 )
-from src.backend.catalogo.fuentes import FUENTES
-from src.backend.catalogo.identidades import (
-    consultar_cancion, enriquecer, vincular,
+from src.backend.catalogo.automatico import (
+    enriquecer_automatico, estado_trabajos, reintentar,
 )
+from src.backend.catalogo.fuentes import FUENTES
+from src.backend.catalogo.identidades import consultar_cancion, vincular
 from src.backend.catalogo.paquetes import (
     crear_paquete, descargar_paquete, guardar_paquete,
 )
+from src.backend.catalogo.paquetes_entidades import crear_paquete as crear_entidades
 from src.backend.catalogo.remoto import obtener_entidad
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_estadisticas_generales
@@ -183,7 +186,7 @@ def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
     for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql',
                        '4_spotify_cache.sql', '5_spotify_reanudacion.sql',
-                       '6_catalogo_abierto.sql'):
+                       '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -384,6 +387,29 @@ def _crear_modulo(args: argparse.Namespace) -> dict:
     return guardar_paquete(args.destino, contenido)
 
 
+def _crear_modulo_entidades(args: argparse.Namespace) -> dict:
+    """Proyecta entidades públicas relacionadas a un módulo verificable."""
+    with args.origen.open(encoding='utf-8') as archivo:
+        entidades = (json.loads(linea) for linea in archivo)
+        contenido = crear_entidades(args.fuente, args.tipo, args.modulo,
+                                    args.version, entidades)
+    return guardar_paquete(args.destino, contenido)
+
+
+def _progreso_catalogo(mensaje: str) -> None:
+    """Informa del avance sin mostrar datos de escucha."""
+    print(mensaje, file=sys.stderr, flush=True)
+
+
+def _consultar_ficha(args: argparse.Namespace) -> dict:
+    """Consulta una grabación pública o una canción local."""
+    if args.mbid:
+        return consultar_grabacion(args.mbid, args.completa)
+    if args.completa:
+        return consultar_cancion(args.id_cancion, completa=True)
+    return consultar_cancion(args.id_cancion)
+
+
 def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     """Registra las operaciones explícitas de catálogo de la CLI."""
     acciones = parser.add_subparsers(dest='accion', required=True)
@@ -395,6 +421,15 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     crear.add_argument('--version', type=_entero_positivo, required=True)
     crear.set_defaults(operacion=_crear_modulo)
 
+    entidades = acciones.add_parser('crear-entidades', help='Crea un módulo de entidades.')
+    entidades.add_argument('fuente', choices=FUENTES)
+    entidades.add_argument('tipo', choices=('artista', 'grabacion', 'obra', 'edicion'))
+    entidades.add_argument('origen', type=Path)
+    entidades.add_argument('destino', type=Path)
+    entidades.add_argument('--modulo', required=True)
+    entidades.add_argument('--version', type=_entero_positivo, required=True)
+    entidades.set_defaults(operacion=_crear_modulo_entidades)
+
     descargar = acciones.add_parser('descargar', help='Descarga por HTTPS.')
     descargar.add_argument('url')
     descargar.add_argument('destino', type=Path)
@@ -405,19 +440,38 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     instalar.add_argument('archivo', type=Path)
     instalar.set_defaults(operacion=lambda a: instalar_paquete(a.archivo))
     estado = acciones.add_parser('estado', help='Muestra el progreso local.')
-    estado.set_defaults(operacion=lambda _: obtener_estado())
+    estado.set_defaults(operacion=lambda _: {
+        **obtener_estado(), 'trabajos': estado_trabajos()})
 
-    lote = acciones.add_parser('enriquecer', help='Procesa un lote local.')
+    lote = acciones.add_parser('enriquecer', help='Enriquece desde catálogo y red.')
     lote.add_argument('--limite', type=_entero_positivo, default=100)
+    lote.add_argument('--max-peticiones', type=_entero_positivo, default=None,
+                      help='Limita los trabajos externos de esta ejecución.')
+    lote.add_argument('--contacto', default=None,
+                      help='URL pública HTTPS o variable CATALOGO_CONTACTO.')
+    lote.add_argument('--solo-local', action='store_true',
+                      help='Desactiva las consultas externas.')
+    lote.add_argument('--supervisar', action='store_true',
+                      help='Espera hasta 15 minutos para reanudar.')
     lote.add_argument('--id-artista', type=_entero_positivo,
-                      help='Amplía este artista al máximo detalle local.')
-    lote.set_defaults(operacion=lambda a: enriquecer(a.limite, a.id_artista))
+                      help='Limita el trabajo a un artista local.')
+    lote.set_defaults(operacion=lambda a: enriquecer_automatico(
+        a.limite, a.max_peticiones, a.contacto or os.getenv('CATALOGO_CONTACTO'),
+        a.solo_local, a.id_artista, a.supervisar, _progreso_catalogo))
+    reintento = acciones.add_parser('reintentar', help='Reabre trabajos terminados.')
+    reintento.add_argument('--estado', choices=('error', 'sin_datos', 'ambiguo', 'ok'),
+                          default='error')
+    reintento.add_argument('--tipo', choices=('buscar', 'grabacion', 'ediciones',
+        'entidad_musicbrainz', 'wikidata', 'entidad_wikidata'))
+    reintento.add_argument('--clave')
+    reintento.set_defaults(operacion=lambda a: reintentar(a.estado, a.tipo, a.clave))
     ficha = acciones.add_parser('ficha', help='Consulta metadatos locales.')
     selector = ficha.add_mutually_exclusive_group(required=True)
     selector.add_argument('--mbid')
     selector.add_argument('--id-cancion', type=_entero_positivo)
-    ficha.set_defaults(operacion=lambda a: consultar_grabacion(a.mbid)
-                       if a.mbid else consultar_cancion(a.id_cancion))
+    ficha.add_argument('--completa', action='store_true',
+                       help='Incluye todos los campos disponibles y candidatos.')
+    ficha.set_defaults(operacion=_consultar_ficha)
     manual = acciones.add_parser('vincular', help='Confirma un MBID local.')
     manual.add_argument('--id-cancion', type=_entero_positivo, required=True)
     manual.add_argument('--mbid', required=True)
@@ -562,11 +616,17 @@ def main(argv: list[str] | None = None) -> int:
         funcion = despacho[args.comando]
         funcion(args)
         return 0
+    except KeyboardInterrupt:
+        if args.comando == 'catalogo' and args.accion == 'enriquecer':
+            print('Enriquecimiento interrumpido. El progreso confirmado se conserva.',
+                  file=sys.stderr)
+            return 130
+        raise
     except Exception as e:  # pylint: disable=broad-exception-caught
         if args.comando == 'catalogo':
             cli_logger.error('[CATALOGO_ERROR] --> tipo=%s', type(e).__name__)
-            print('Error de catálogo. Revisa los datos, el acceso y la '
-                  'migración 6.', file=sys.stderr)
+            print('Error de catálogo. Revisa los datos, el acceso y las '
+                  'migraciones 6 y 7.', file=sys.stderr)
             return 1
         if args.comando.startswith('spotify-'):
             cli_logger.error('[CLI_SPOTIFY_ERROR] --> tipo=%s', type(e).__name__)

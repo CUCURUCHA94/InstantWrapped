@@ -1,0 +1,542 @@
+"""Enriquece desde el catálogo local y las fuentes abiertas por lotes"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
+from datetime import datetime, timedelta, timezone
+from collections import Counter
+import re
+import time
+from urllib.parse import urlencode
+#--| Terceros
+from psycopg2.extras import Json
+#--| Mis imports
+from src.backend.catalogo import entidades
+from src.backend.catalogo.fuentes import validar_id
+from src.backend.catalogo.identidades import enriquecer
+from src.backend.catalogo.remoto import (
+    obtener_entidad, pedir_json, validar_contacto,
+)
+from src.backend.conexdb import gestionar_conexion
+
+_LOCK_TRABAJOS = 187946215
+_MAX_INTENTOS = 5
+_LIMITE_BUSQUEDA = 25
+_MAX_CANDIDATOS = 5
+
+
+#----| Búsqueda literal y comparación de identidades
+def _literal(texto: str) -> str:
+    """Escapa los caracteres reservados de Lucene."""
+    if not isinstance(texto, str) or not texto.strip() or len(texto) > 1024:
+        raise ValueError('Texto de búsqueda inválido')
+    return '"' + re.sub(r'([+\-!(){}\[\]^"~*?:\\/|&])', r'\\\1',
+                         texto.strip()) + '"'
+
+
+def _normalizar(texto: str | None) -> str:
+    """Compara sin perder los sufijos de versión."""
+    return (texto or '').strip().casefold()
+
+
+def _url_busqueda(titulo: str, artista: str) -> str:
+    """Construye una búsqueda pública sin identificadores personales."""
+    consulta = f'recording:{_literal(titulo)} AND artist:{_literal(artista)}'
+    parametros = urlencode({'query': consulta, 'fmt': 'json',
+                            'limit': _LIMITE_BUSQUEDA})
+    return f'https://musicbrainz.org/ws/2/recording/?{parametros}'
+
+
+def _elegir(datos: dict, titulo: str, artista: str, album: str) -> dict:
+    """Selecciona solo una coincidencia exacta y conserva la ambigüedad."""
+    filas = datos.get('recordings')
+    total = datos.get('count')
+    if (not isinstance(filas, list) or type(total) is not int
+            or total < len(filas)):
+        raise ValueError('Búsqueda de MusicBrainz incompleta')
+    candidatos = {}
+    for fila in filas:
+        if _normalizar(fila.get('title')) != _normalizar(titulo):
+            continue
+        creditos = fila.get('artist-credit') or []
+        nombres = {_normalizar(nombre) for c in creditos if isinstance(c, dict)
+                   for nombre in (c.get('name'),
+                                  (c.get('artist') or {}).get('name'))
+                   if nombre}
+        if _normalizar(artista) not in nombres:
+            continue
+        mbid = validar_id('musicbrainz', fila.get('id'))
+        ediciones = {_normalizar(e.get('title')) for e in fila.get('releases', [])
+                     if isinstance(e, dict)}
+        candidatos[mbid] = bool(album and _normalizar(album) in ediciones)
+    ids = sorted(candidatos)
+    if total > _LIMITE_BUSQUEDA or len(filas) < total:
+        return {'estado': 'ambiguo', 'candidatos': ids[:_MAX_CANDIDATOS]}
+    if len(ids) > 1:
+        compatibles = [i for i in ids if candidatos[i]]
+        if len(compatibles) == 1:
+            ids = compatibles
+    estado = 'ok' if len(ids) == 1 else 'ambiguo' if ids else 'sin_datos'
+    return {'estado': estado, 'candidatos': ids[:_MAX_CANDIDATOS]}
+
+
+def _elegir_qid(datos: dict) -> dict:
+    """Acepta un QID único y conserva las discrepancias."""
+    try:
+        filas = datos['results']['bindings']
+        ids = set()
+        for fila in filas:
+            uri = fila['item']['value']
+            prefijo = 'http://www.wikidata.org/entity/'
+            if not uri.startswith(prefijo):
+                raise ValueError('Entidad de Wikidata inválida')
+            ids.add(validar_id('wikidata', uri[len(prefijo):]))
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError('Respuesta de Wikidata incompleta') from error
+    if len(ids) == 1:
+        return {'estado': 'ok', 'qid': ids.pop()}
+    return {'estado': 'ambiguo' if ids else 'sin_datos'}
+
+
+#----| Trabajo persistente sin respuestas privadas del proveedor
+def _encolar(cursor, tipo: str, clave: str, parametros: dict,
+             prioridad: int = 0) -> None:
+    """Reutiliza el resultado de una petición con la misma identidad."""
+    cursor.execute("""
+        INSERT INTO catalogo.trabajo AS t
+            (tipo, clave, firma, parametros, prioridad)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (tipo, clave) DO UPDATE SET
+            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad)
+    """, (tipo, clave, clave, Json(parametros), prioridad))
+
+
+def _sincronizar(cursor, id_artista: int | None = None) -> None:
+    """Encola búsquedas y entidades relacionadas según su actividad local."""
+    cursor.execute("""
+        WITH prioridad AS (
+            SELECT r.id_cancion, COUNT(*)::BIGINT AS veces
+            FROM analisis.reproduccion r GROUP BY r.id_cancion
+        ), nuevos AS (
+            SELECT c.id_cancion::TEXT AS clave,
+                   md5(concat_ws('|', c.nombre, c.artista_principal,
+                                 COALESCE(c.nombre_album, ''))) AS firma,
+                   p.veces
+            FROM catalogo.vinculo v
+            JOIN analisis.dim_cancion c USING (id_cancion)
+            JOIN prioridad p USING (id_cancion)
+            WHERE v.vigente AND v.estado IN ('sin_datos', 'candidato')
+              AND NULLIF(TRIM(c.artista_principal), '') IS NOT NULL
+              AND NULLIF(TRIM(c.nombre), '') IS NOT NULL
+              AND (%s::BIGINT IS NULL OR EXISTS (
+                  SELECT 1 FROM analisis.artista_cancion ac
+                  WHERE ac.id_cancion = c.id_cancion AND ac.id_artista = %s
+              ))
+        )
+        INSERT INTO catalogo.trabajo AS t (tipo, clave, firma, prioridad)
+        SELECT 'buscar', n.clave, n.firma, n.veces FROM nuevos n
+        ON CONFLICT (tipo, clave) DO UPDATE SET
+            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad),
+            estado = CASE WHEN t.firma <> EXCLUDED.firma THEN 'pendiente'
+                          ELSE t.estado END,
+            intentos = CASE WHEN t.firma <> EXCLUDED.firma THEN 0
+                            ELSE t.intentos END,
+            proximo = CASE WHEN t.firma <> EXCLUDED.firma THEN CURRENT_TIMESTAMP
+                           ELSE t.proximo END,
+            parametros = CASE WHEN t.firma <> EXCLUDED.firma THEN '{}'::JSONB
+                              ELSE t.parametros END,
+            firma = EXCLUDED.firma
+    """, (id_artista, id_artista))
+    cursor.execute("""
+        WITH prioridad AS (
+            SELECT id_cancion, COUNT(*)::BIGINT AS veces
+            FROM analisis.reproduccion GROUP BY id_cancion
+        ), referencias AS (
+        SELECT e.tipo, e.mbid, MAX(pr.veces) AS prioridad
+        FROM catalogo.vinculo v
+        JOIN prioridad pr USING (id_cancion)
+        JOIN catalogo.registro r ON r.mbid = COALESCE(
+            v.grabacion, CASE WHEN cardinality(v.candidatos) = 1
+                              THEN v.candidatos[1] END)
+        JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
+        CROSS JOIN LATERAL (
+            SELECT 'grabacion' AS tipo, r.mbid::TEXT AS mbid
+            UNION ALL
+            SELECT 'artista', a->>'mbid' FROM jsonb_array_elements(
+                COALESCE(r.datos->'creditos', '[]'::JSONB)) a
+            UNION ALL
+            SELECT 'obra', a->>'mbid' FROM jsonb_array_elements(
+                COALESCE(r.datos->'obras', '[]'::JSONB)) a
+            UNION ALL
+            SELECT 'edicion', a->>'mbid' FROM jsonb_array_elements(
+                COALESCE(r.datos->'ediciones', '[]'::JSONB)) a
+            UNION ALL
+            SELECT 'edicion', e.edicion::TEXT FROM catalogo.edicion_grabacion e
+            WHERE e.grabacion = r.mbid AND e.vigente
+        ) e
+        WHERE v.vigente AND v.estado IN ('probable', 'manual', 'candidato')
+          AND p.activo AND p.fuente = 'musicbrainz'
+          AND (%s::BIGINT IS NULL OR EXISTS (
+              SELECT 1 FROM analisis.artista_cancion ac
+              WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
+          ))
+        GROUP BY e.tipo, e.mbid
+        ), trabajos AS (
+            SELECT 'entidad_musicbrainz' AS tipo_trabajo, r.*,
+                   'musicbrainz' AS fuente, 1 AS extra
+            FROM referencias r WHERE r.tipo <> 'grabacion'
+            UNION ALL
+            SELECT 'wikidata', r.*, 'wikidata', 0 FROM referencias r
+        )
+        INSERT INTO catalogo.trabajo AS t
+            (tipo, clave, firma, parametros, prioridad)
+        SELECT t1.tipo_trabajo, t1.mbid, t1.mbid,
+               jsonb_build_object('tipo_entidad', t1.tipo), t1.prioridad + t1.extra
+        FROM trabajos t1
+        WHERE NOT EXISTS (
+            SELECT 1 FROM catalogo.entidad e
+            WHERE e.fuente = t1.fuente AND e.tipo = t1.tipo
+              AND e.mbid = t1.mbid::UUID AND e.vigente
+        )
+        ON CONFLICT (tipo, clave) DO UPDATE SET
+            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad)
+    """, (id_artista, id_artista))
+    cursor.execute("""
+        WITH prioridad AS (
+            SELECT id_cancion, COUNT(*)::BIGINT AS veces
+            FROM analisis.reproduccion GROUP BY id_cancion
+        )
+        INSERT INTO catalogo.trabajo AS t (tipo, clave, firma, prioridad)
+        SELECT 'ediciones', r.mbid::TEXT, r.mbid::TEXT, MAX(pr.veces)
+        FROM catalogo.vinculo v
+        JOIN prioridad pr USING (id_cancion)
+        JOIN catalogo.registro r ON r.mbid = COALESCE(
+            v.grabacion, CASE WHEN cardinality(v.candidatos) = 1
+                              THEN v.candidatos[1] END)
+        JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
+        WHERE v.vigente AND v.estado IN ('probable', 'manual', 'candidato')
+          AND p.activo AND p.fuente = 'musicbrainz'
+          AND (%s::BIGINT IS NULL OR EXISTS (
+              SELECT 1 FROM analisis.artista_cancion ac
+              WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
+          ))
+        GROUP BY r.mbid
+        ON CONFLICT (tipo, clave) DO UPDATE SET
+            prioridad = GREATEST(t.prioridad, EXCLUDED.prioridad)
+    """, (id_artista, id_artista))
+
+
+def _siguiente(cursor, id_artista: int | None = None,
+               futuro: bool = False) -> tuple | None:
+    """Obtiene el siguiente trabajo vencido sin alterar su estado."""
+    cursor.execute("""
+        SELECT t.tipo, t.clave, t.parametros, t.intentos, t.prioridad,
+               GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
+        FROM catalogo.trabajo t
+        LEFT JOIN catalogo.pausa p ON p.fuente = CASE
+            WHEN t.tipo IN ('buscar', 'grabacion', 'ediciones',
+                            'entidad_musicbrainz')
+                THEN 'musicbrainz'
+            ELSE 'wikidata' END
+        WHERE t.estado IN ('pendiente', 'espera')
+          AND (%s OR GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
+                      <= clock_timestamp())
+          AND (%s::BIGINT IS NULL OR EXISTS (
+              SELECT 1 FROM analisis.artista_cancion ac
+              JOIN catalogo.vinculo v USING (id_cancion)
+              LEFT JOIN catalogo.trabajo b ON b.tipo = 'buscar'
+                  AND b.clave = ac.id_cancion::TEXT
+              WHERE ac.id_artista = %s AND (
+                  (t.tipo = 'buscar' AND t.clave = ac.id_cancion::TEXT)
+                  OR (t.tipo = 'grabacion' AND (
+                      t.clave = ANY(v.candidatos::TEXT[])
+                      OR b.parametros->'candidatos' ? t.clave))
+                  OR (t.tipo = 'ediciones' AND
+                      t.clave = COALESCE(v.grabacion, v.candidatos[1])::TEXT)
+                  OR (t.tipo IN ('entidad_musicbrainz', 'wikidata',
+                                 'entidad_wikidata') AND EXISTS (
+                      SELECT 1 FROM catalogo.registro r
+                      JOIN catalogo.paquete p USING (id_paquete)
+                      WHERE p.activo AND p.fuente = 'musicbrainz'
+                        AND r.mbid = COALESCE(v.grabacion, v.candidatos[1])
+                        AND (r.mbid::TEXT = t.clave OR EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(
+                                COALESCE(r.datos->'creditos', '[]'::JSONB) ||
+                                COALESCE(r.datos->'obras', '[]'::JSONB) ||
+                                COALESCE(r.datos->'ediciones', '[]'::JSONB)
+                            ) a WHERE a->>'mbid' = t.clave
+                        ) OR EXISTS (
+                            SELECT 1 FROM catalogo.edicion_grabacion e
+                            WHERE e.grabacion = r.mbid AND e.vigente
+                              AND e.edicion::TEXT = t.clave
+                        ))
+                  ))
+              )
+          ))
+        ORDER BY CASE WHEN %s THEN
+                     GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
+                 END ASC NULLS LAST,
+                 t.prioridad DESC, t.proximo, t.tipo, t.clave
+        LIMIT 1
+    """, (futuro, id_artista, id_artista, futuro))
+    return cursor.fetchone()
+
+
+def _datos_busqueda(cursor, clave: str) -> tuple | None:
+    """Lee únicamente título, artista y álbum para la búsqueda local."""
+    cursor.execute("""
+        SELECT c.nombre, c.artista_principal, c.nombre_album
+        FROM analisis.dim_cancion c
+        JOIN catalogo.vinculo v USING (id_cancion)
+        WHERE c.id_cancion = %s::BIGINT AND v.vigente
+          AND v.estado IN ('sin_datos', 'candidato')
+    """, (clave, ))
+    return cursor.fetchone()
+
+
+def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
+    """Ejecuta como máximo una petición HTTP por trabajo."""
+    tipo, clave, parametros = trabajo[:3]
+    if tipo == 'buscar':
+        datos = _datos_busqueda(cursor, clave)
+        if not datos:
+            return {'estado': 'sin_datos'}
+        titulo, artista, album = datos
+        respuesta = pedir_json('musicbrainz', _url_busqueda(titulo, artista),
+                               contacto)
+        if respuesta['estado'] != 'ok':
+            return respuesta
+        return _elegir(respuesta['datos'], titulo, artista, album)
+    if tipo == 'grabacion':
+        return obtener_entidad('musicbrainz', clave, contacto)
+    if tipo == 'ediciones':
+        return entidades.obtener_ediciones(cursor, clave,
+                                           parametros.get('offset', 0), contacto)
+    if tipo == 'entidad_musicbrainz':
+        return entidades.obtener(cursor, 'musicbrainz',
+                                parametros['tipo_entidad'], clave, contacto)
+    if tipo == 'wikidata':
+        tipo_entidad = parametros['tipo_entidad']
+        if entidades.disponible(cursor, 'wikidata', tipo_entidad, clave):
+            return {'estado': 'local'}
+        if tipo_entidad == 'artista':
+            qids = entidades.qids_artista_local(cursor, clave)
+            if len(qids) == 1:
+                return {'estado': 'ok', 'qid': qids[0]}
+            if len(qids) > 1:
+                return {'estado': 'ambiguo'}
+        respuesta = pedir_json('wikidata',
+                               entidades.url_wikidata(tipo_entidad, clave),
+                               contacto)
+        if respuesta['estado'] != 'ok':
+            return respuesta
+        return _elegir_qid(respuesta['datos'])
+    if tipo == 'entidad_wikidata':
+        return entidades.obtener(cursor, 'wikidata', parametros['tipo_entidad'],
+                                 clave, contacto, parametros['qid'])
+    raise ValueError('Tipo de trabajo desconocido')
+
+
+def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
+    """Guarda el resultado y programa dependencias o un reintento."""
+    tipo, clave, _, intentos, prioridad = trabajo[:5]
+    estado = resultado['estado']
+    if tipo == 'ediciones' and estado in ('continuar', 'ok'):
+        parametros = {'offset': resultado.get('offset', 0)}
+        cursor.execute("""
+            UPDATE catalogo.trabajo SET estado = %s, parametros = %s,
+                proximo = CURRENT_TIMESTAMP, detalle = NULL,
+                actualizado = CURRENT_TIMESTAMP
+            WHERE tipo = %s AND clave = %s
+        """, ('pendiente' if estado == 'continuar' else 'ok',
+              Json(parametros), tipo, clave))
+        return estado
+    proximo = datetime.now(timezone.utc)
+    detalle = None
+    parametros = {}
+    if estado in ('pausa', 'ocupado'):
+        estado = 'espera'
+        proximo = resultado.get('reanudar_desde') or (
+            proximo + timedelta(seconds=2))
+    elif estado == 'error' and resultado.get('reintentar', False):
+        intentos += 1
+        if intentos < _MAX_INTENTOS:
+            estado = 'espera'
+            proximo += timedelta(seconds=min(3600, 30 * 2 ** (intentos - 1)))
+        detalle = 'error_temporal'
+    else:
+        intentos += 1
+        if estado == 'local':
+            estado = 'ok'
+        if estado == 'no_existe':
+            estado = 'sin_datos'
+        if estado == 'error':
+            detalle = 'error_proveedor'
+        if tipo == 'buscar' and estado == 'ok':
+            mbid = resultado['candidatos'][0]
+            _encolar(cursor, 'grabacion', mbid, {}, prioridad + 1)
+        if tipo == 'wikidata' and estado == 'ok' and 'qid' in resultado:
+            _encolar(cursor, 'entidad_wikidata', clave,
+                     {'qid': resultado['qid'],
+                      'tipo_entidad': trabajo[2]['tipo_entidad']}, prioridad + 1)
+        if tipo == 'buscar':
+            parametros = {'candidatos': resultado.get('candidatos', [])}
+    cursor.execute("""
+        UPDATE catalogo.trabajo SET estado = %s, intentos = %s,
+            proximo = %s, detalle = %s, parametros = CASE
+                WHEN tipo = 'buscar' THEN %s::JSONB ELSE parametros END,
+            actualizado = CURRENT_TIMESTAMP
+        WHERE tipo = %s AND clave = %s
+    """, (estado, intentos, proximo, detalle, Json(parametros), tipo, clave))
+    return estado
+
+
+def _resumen(cursor) -> list:
+    """Resume el trabajo pendiente y resuelto por etapa."""
+    cursor.execute("""
+        SELECT t.tipo, t.estado, COUNT(*)::BIGINT FROM catalogo.trabajo t
+        GROUP BY t.tipo, t.estado ORDER BY t.tipo, t.estado
+    """)
+    return [{'tipo': tipo, 'estado': estado, 'cantidad': cantidad}
+            for tipo, estado, cantidad in cursor.fetchall()]
+
+
+def estado_trabajos() -> list:
+    """Consulta la cola sin acceder a proveedores."""
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            return _resumen(cursor)
+
+
+def reintentar(estado: str = 'error', tipo: str | None = None,
+               clave: str | None = None) -> dict:
+    """Reabre trabajos terminados sin modificar evidencias ni pausas."""
+    if estado not in ('error', 'sin_datos', 'ambiguo', 'ok'):
+        raise ValueError('Estado inválido')
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                UPDATE catalogo.trabajo SET estado = 'pendiente', intentos = 0,
+                    proximo = CURRENT_TIMESTAMP, detalle = NULL,
+                    actualizado = CURRENT_TIMESTAMP
+                WHERE estado = %s AND (%s::TEXT IS NULL OR tipo = %s)
+                  AND (%s::TEXT IS NULL OR clave = %s)
+            """, (estado, tipo, tipo, clave, clave))
+            return {'reabiertos': cursor.rowcount}
+
+
+def _resolver_lotes(limite: int, id_artista: int | None) -> dict:
+    """Confirma cada lote antes de continuar con el siguiente."""
+    estados = Counter()
+    cantidad = revision = 0
+    while True:
+        lote = enriquecer(limite, id_artista)
+        cantidad += lote['procesadas']
+        estados.update(lote['estados'])
+        revision = lote['revision']
+        if lote['procesadas'] < limite:
+            break
+    return {'procesadas': cantidad, 'estados': dict(estados),
+            'revision': revision}
+
+
+def _sumar_local(acumulado: dict, lote: dict) -> None:
+    """Acumula las resoluciones realizadas después de descargar datos."""
+    acumulado['procesadas'] += lote['procesadas']
+    estados = Counter(acumulado['estados'])
+    estados.update(lote['estados'])
+    acumulado.update(estados=dict(estados), revision=lote['revision'])
+
+
+def _actualizar_vinculos(conexion, local: dict, limite: int,
+                         id_artista: int | None) -> None:
+    """Reevalúa una sola vez los vínculos invalidados por varias descargas."""
+    _sumar_local(local, _resolver_lotes(limite, id_artista))
+    with conexion.cursor() as cursor:
+        _sincronizar(cursor, id_artista)
+    conexion.commit()
+
+
+#----| Lotes locales y consultas externas interrumpibles
+def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
+                          contacto: str | None = None,
+                          solo_local: bool = False,
+                          id_artista: int | None = None,
+                          supervisar: bool = False, progreso=None) -> dict:
+    """Resuelve localmente y procesa la cola hasta el límite indicado.
+
+    Args:
+        limite: Tamaño de los lotes de resolución local.
+        max_peticiones: Máximo de trabajos externos por ejecución.
+        contacto: URL pública de contacto para habilitar las consultas.
+        solo_local: Impide cualquier consulta externa.
+        id_artista: Restringe el trabajo a las canciones del artista local.
+        supervisar: Espera hasta quince minutos por una reanudación.
+    """
+    if (limite < 1 or (max_peticiones is not None and max_peticiones < 1)
+            or (id_artista is not None and id_artista < 1)):
+        raise ValueError('Los límites deben ser positivos')
+    if contacto and not solo_local:
+        validar_contacto(contacto)
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_lock(%s)',
+                           (_LOCK_TRABAJOS, ))
+            if not cursor.fetchone()[0]:
+                return {'estado': 'ocupado'}
+        conexion.commit()
+        if progreso:
+            progreso('Resolviendo las coincidencias locales.')
+            if not contacto and not solo_local:
+                progreso('Para consultar la red, configura CATALOGO_CONTACTO '
+                         'con una URL HTTPS pública.')
+        local = _resolver_lotes(limite, id_artista)
+        with conexion.cursor() as cursor:
+            _sincronizar(cursor, id_artista)
+        conexion.commit()
+        hechas = 0
+        cambios = False
+        ultimo_aviso = time.monotonic()
+        if contacto and not solo_local:
+            while max_peticiones is None or hechas < max_peticiones:
+                with conexion.cursor() as cursor:
+                    trabajo = _siguiente(cursor, id_artista)
+                conexion.commit()
+                if not trabajo:
+                    if cambios:
+                        _actualizar_vinculos(conexion, local, limite, id_artista)
+                        cambios = False
+                        continue
+                    with conexion.cursor() as cursor:
+                        futuro = _siguiente(cursor, id_artista, True)
+                    conexion.commit()
+                    if not futuro:
+                        break
+                    segundos = max(0, (futuro[5] -
+                                       datetime.now(timezone.utc)).total_seconds())
+                    if segundos > (900 if supervisar else 2):
+                        break
+                    if progreso and segundos > 2:
+                        progreso(f'Esperando {segundos:.0f} segundos al proveedor.')
+                    time.sleep(max(0.1, segundos))
+                    continue
+                with conexion.cursor() as cursor:
+                    try:
+                        resultado = _ejecutar(cursor, trabajo, contacto)
+                    except (ValueError, KeyError, TypeError, IndexError):
+                        resultado = {'estado': 'error'}
+                    estado = _terminar(cursor, trabajo, resultado)
+                conexion.commit()
+                hechas += 1
+                ahora = time.monotonic()
+                if progreso and ahora - ultimo_aviso >= 10:
+                    progreso(f'Trabajos procesados {hechas}. Última etapa {trabajo[0]}.')
+                    ultimo_aviso = ahora
+                if trabajo[0] in ('grabacion', 'ediciones') and estado == 'ok':
+                    cambios = True
+            if cambios:
+                _actualizar_vinculos(conexion, local, limite, id_artista)
+        with conexion.cursor() as cursor:
+            resumen = _resumen(cursor)
+    return {'estado': 'local' if solo_local or not contacto else 'procesado',
+            'local': local, 'trabajos_procesados': hechas,
+            'requiere_contacto': not contacto and not solo_local,
+            'cola': resumen}

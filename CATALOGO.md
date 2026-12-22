@@ -1,98 +1,99 @@
 # Catálogo abierto de InstantWrapped · v1.3.0
 
-El catálogo es opcional. Se gestiona desde la CLI. La API y las estadísticas de v1 conservan sus contratos. Los comandos anteriores siguen disponibles sin instalar el catálogo.
+El catálogo es opcional y se gestiona desde la CLI. La API sigue siendo de lectura. El enriquecimiento usa MusicBrainz y Wikidata sin token ni Spotify Premium.
 
 ## Preparación
 
-En una instalación v1.2.0 solo hace falta [6_catalogo_abierto.sql](sql/6_catalogo_abierto.sql). Ejecuta primero las pruebas sin servicios. Para validar la migración, usa una copia desechable de PostgreSQL con el esquema de v1.2.0 y datos ficticios. El script requiere permisos de creación y acceso a `analisis.dim_cancion`.
+Desde v1.2.0 se necesitan [la migración 6](sql/6_catalogo_abierto.sql) y [la migración 7](sql/7_catalogo_trabajos.sql), en ese orden. Si ya tienes la 6, aplica solo la 7. La 7 añade la cola, las evidencias de entidades y las relaciones de ediciones. Conserva las tablas y el progreso de Spotify.
 
-```powershell
+Valida primero en una copia desechable de PostgreSQL con datos ficticios. El nombre de la base del ejemplo es ficticio.
+
+~~~powershell
 python -m pytest -q -p no:cacheprovider -m "not ejecucion_real"
 psql -X -v ON_ERROR_STOP=1 -d instantwrapped_pruebas -f sql/6_catalogo_abierto.sql
-```
+psql -X -v ON_ERROR_STOP=1 -d instantwrapped_pruebas -f sql/7_catalogo_trabajos.sql
+~~~
 
-El nombre de la base del ejemplo es ficticio. Comprueba que la CLI apunta a la misma base de pruebas. Para instalaciones nuevas, `python -m src.backend.cli init-db` ya incluye el script 6. El script crea el esquema `catalogo`, sus tablas, índices y la vista de procedencia en una transacción. No hay que repetir la importación ni restaurar la caché de Spotify.
+Las instalaciones nuevas incluyen ambos scripts en `python -m src.backend.cli init-db`. Evita ejecutar init-db sobre una instalación existente. Comprueba que la CLI apunta a la base prevista antes de utilizarla.
 
-## Prueba sin red
+## Enriquecimiento automático
 
-Los archivos de [ejemplos/catalogo](ejemplos/catalogo) contienen una grabación y un artista inventados. Usa una instalación de prueba para evitar mezclar esos datos con módulos reales. Los ejemplos no necesitan historial, Premium ni claves de proveedor.
+Configura una URL HTTPS pública de contacto de la aplicación. MusicBrainz exige identificar al cliente. Sustituye el ejemplo por la URL pública de tu proyecto. No se necesita una clave.
 
-```powershell
-python -m src.backend.cli catalogo crear musicbrainz ejemplos/catalogo/grabaciones.jsonl demo-mb.json --modulo demo-mb --version 1
-python -m src.backend.cli catalogo crear wikidata ejemplos/catalogo/artistas.jsonl demo-wd.json --modulo demo-wd --version 1
-python -m src.backend.cli catalogo instalar demo-mb.json
-python -m src.backend.cli catalogo instalar demo-wd.json
+~~~powershell
+$env:CATALOGO_CONTACTO = "https://github.com/TU_USUARIO/InstantWrapped"
+python -m src.backend.cli catalogo enriquecer --supervisar
 python -m src.backend.cli catalogo estado
-python -m src.backend.cli catalogo ficha --mbid 10000000-0000-4000-8000-000000000001
-```
+python -m src.backend.cli catalogo ficha --id-cancion 7 --completa
+~~~
 
-La ficha debe mostrar la grabación *Luz*, un crédito de *Eco*, la obra, la edición *Sol* y la etiqueta de Wikidata. Los identificadores son sintéticos. No los uses con el comando de red.
+El comando utiliza primero los módulos instalados. Si faltan coincidencias, busca título y artista en MusicBrainz, consulta la grabación identificada y recorre las páginas de ediciones. Después amplía artistas, obras y ediciones mediante sus MBID. Wikidata se consulta por el identificador de MusicBrainz correspondiente a cada tipo. No se fusionan coincidencias ambiguas.
 
-## Módulos y actualizaciones
+El servicio recibe el título y el artista para buscar una grabación. Las consultas posteriores usan identificadores públicos. No se envían reproducciones, fechas de escucha ni respuestas de Spotify. La biblioteca local de canciones debe existir previamente en `analisis`. Para consultar una grabación pública sin biblioteca, usa `catalogo ficha --mbid "$mbid" --completa` después de obtenerla o instalarla.
 
-`crear` recibe un archivo UTF-8 con una entidad pública original por línea. Para MusicBrainz usa una selección de grabaciones con `artist-credit` de los [volcados JSON](https://musicbrainz.org/doc/Development/JSON_Data_Dumps). Para Wikidata usa entidades de artista con una declaración P434 inequívoca y etiqueta en español o inglés de los [volcados de entidades](https://www.wikidata.org/wiki/Wikidata:Database_download). Extrae antes los registros de interés. La CLI no descomprime el volcado completo. Elige nombres de módulo públicos sin información del propietario.
+Sin contacto, el comando resuelve lo disponible localmente y prepara la cola. `--solo-local` impide la red aunque exista contacto. `--limite` controla el tamaño del lote local. `--max-peticiones 25` limita el número de trabajos externos de una ejecución. `--id-artista 4` restringe el alcance al artista local. El comando continúa hasta agotar el trabajo disponible o encontrar una espera larga. Con `--supervisar` espera hasta quince minutos por una pausa. Si el proveedor pide más tiempo, repite el comando después. El progreso confirmado se conserva al interrumpir con Ctrl+C.
 
-Cada módulo JSON admite hasta 16 MiB. El manifiesto de formato 1 incluye fuente, licencia, fecha UTC de preparación, nombre de módulo, versión entera, cantidad y SHA-256 del contenido canónico sin la propia suma. El comando devuelve además `sha256_archivo` sobre el archivo completo. La fecha indica cuándo se preparó la evidencia. La fecha musical de una edición puede tener precisión de año, mes o día.
+El comando se ejecuta cuando lo invocas. Después de importar y transformar nuevas canciones, vuelve a ejecutarlo. No se inicia un servicio en segundo plano.
 
-Para descargar un módulo de confianza, usa una URL HTTPS directa, sin redirecciones ni credenciales, y la suma del archivo recibida por un canal independiente. Sustituye las variables del ejemplo por los valores del distribuidor. Esta entrega no publica ni aloja archivos.
+## Identidades y revisión
 
-```powershell
-python -m src.backend.cli catalogo descargar "$url" modulo-v2.json --sha256 "$huella"
-python -m src.backend.cli catalogo instalar modulo-v2.json
-```
+Una coincidencia de título y artista puede quedar como candidata. Un álbum compatible e inequívoco permite el estado probable. Los homónimos y versiones se mantienen separados. Las puntuaciones representan reglas de coincidencia sin calibración estadística.
 
-La integridad no acredita la autoría ni la licencia. Verifica el origen antes de instalar o compartir un archivo. Los destinos deben ser nuevos. Para actualizar, conserva fuente y nombre de módulo, incrementa la versión y entrega el módulo completo. Reinstalar exactamente la misma versión es inocuo. Una versión anterior, una suma distinta para la misma versión o un paquete incompleto se rechazan. Ante un fallo de instalación PostgreSQL revierte la transacción y conserva la versión activa. Las anteriores quedan almacenadas. Para recuperar datos después de una actualización válida pero incorrecta, reconstruye el contenido de confianza con una versión superior. Para volver al código anterior basta con dejar de usar los comandos nuevos y conservar el esquema.
-
-## Vincular las canciones locales
-
-```powershell
-python -m src.backend.cli catalogo enriquecer --limite 100
-python -m src.backend.cli catalogo ficha --id-cancion 7
-python -m src.backend.cli catalogo enriquecer --id-artista 4 --limite 100
-python -m src.backend.cli catalogo vincular --id-cancion 7 --mbid "$mbid"
-```
-
-Sustituye los IDs por los de la instalación. Repite el lote hasta que `procesadas` sea cero. Los lotes confirmados se conservan. Se revisan títulos y MBID afectados por una nueva versión de MusicBrainz. Wikidata se consulta por el MBID de artista al abrir la ficha. La selección manual queda guardada aunque la grabación deje de estar disponible. Se puede corregir repitiendo `vincular` con otro MBID instalado.
-
-El título y el artista principal de los archivos importados sirven para buscar candidatos locales. Las distintas versiones y los homónimos se mantienen separados. Confiar solo en el nombre único de la dimensión histórica, en una duración máxima de escucha o en un ISRC de la API privada podría producir asociaciones incorrectas. Las ediciones se distinguen por MBID y solo se propone una si su título coincide de forma inequívoca.
-
-| Estado del vínculo | Confianza | Evidencia |
+| Estado | Confianza | Evidencia |
 | --- | ---: | --- |
 | sin_datos / ambiguo | 0 | Sin coincidencia o varias identidades posibles |
 | candidato | 0,5 | Título y crédito compatibles, sin edición coincidente |
 | probable | 0,8 | Grabación y artista únicos con álbum compatible |
-| manual | 1 | MBID elegido expresamente por el propietario |
+| manual | 1 | MBID elegido expresamente |
 
-Son criterios de selección, sin calibración estadística. En cada metadato, `observado` con confianza 1 significa copia directa del campo de la fuente. Una colección vacía figura como `sin_datos` con confianza 0. Cada elemento de una colección comparte la procedencia del campo. Se muestran evidencias de varios módulos sin sobreescribir discrepancias. La cobertura se marca parcial incluso con todos los registros del módulo instalados.
+La ficha completa muestra los metadatos disponibles y su fuente, módulo, versión, licencia, fecha y confianza de transcripción. La sección de búsqueda conserva los MBID candidatos cuando no hay una decisión automática. La cobertura depende de los proveedores y de sus datos disponibles. Las relaciones de edición paginadas se muestran como observaciones separadas.
 
-La prioridad agrupa provisionalmente por nombre de artista principal para ordenar el trabajo. Ordena por nivel, reproducciones, días activos, tiempo no negativo e ID. Los umbrales regulan el detalle y no modifican las estadísticas.
+Para confirmar una grabación, instala el módulo que la contiene o solicítala por su MBID público y luego vincúlala.
 
-| Reproducciones | Detalle acumulado |
-| ---: | --- |
-| 1–4 | Identidad, título y créditos |
-| 5–24 | Duración e ISRC de MusicBrainz |
-| 25–99 | Ediciones y fechas |
-| 100–499 | Obras interpretadas |
-| 500 o más | Identificadores y etiquetas de Wikidata |
+~~~powershell
+python -m src.backend.cli catalogo obtener musicbrainz "$mbid" --contacto "$env:CATALOGO_CONTACTO"
+python -m src.backend.cli catalogo vincular --id-cancion 7 --mbid "$mbid"
+python -m src.backend.cli catalogo enriquecer --id-artista 4 --supervisar
+~~~
 
-`--id-artista` amplía al máximo nivel las pistas del artista en el puente local, por lotes. La ficha directa por MBID siempre permite inspeccionar todo el detalle disponible.
+Para reabrir errores o búsquedas sin resultado, usa `catalogo reintentar` con `--estado error`, `sin_datos` o `ambiguo`. Puedes limitarlo con `--tipo` y `--clave`. Las pausas del proveedor permanecen vigentes. `--estado ok --tipo ediciones` vuelve a recorrer las páginas de ediciones.
 
-## Consultas externas opcionales
+## Módulos portátiles
 
-Solo `descargar` y `obtener` realizan peticiones HTTP. Para `obtener`, proporciona un MBID de grabación o un QID de artista y una URL HTTPS pública de contacto del responsable de la aplicación. La CLI comprueba primero los módulos instalados. Si falta la entidad, el proveedor recibe el identificador público, la versión y la URL de contacto. No recibe historial, nombres locales, recuentos ni respuestas de Spotify.
+Los módulos contienen únicamente proyecciones permitidas de datos públicos. La CLI verifica el manifiesto y SHA-256 antes de instalar. Los módulos de grabaciones de formato 1 y artistas Wikidata anteriores siguen funcionando.
 
-```powershell
-python -m src.backend.cli catalogo obtener musicbrainz "$mbid" --contacto "$contacto" --supervisar
-python -m src.backend.cli catalogo obtener wikidata "$qid" --contacto "$contacto"
-```
+~~~powershell
+python -m src.backend.cli catalogo crear musicbrainz ejemplos/catalogo/grabaciones.jsonl demo-mb.json --modulo demo-mb --version 1
+python -m src.backend.cli catalogo crear wikidata ejemplos/catalogo/artistas.jsonl demo-wd.json --modulo demo-wd --version 1
+python -m src.backend.cli catalogo instalar demo-mb.json
+python -m src.backend.cli catalogo instalar demo-wd.json
+python -m src.backend.cli catalogo ficha --mbid 10000000-0000-4000-8000-000000000001
+~~~
 
-El resultado validado queda disponible localmente como módulo de consulta. La pausa se guarda por proveedor. Ante 429 o 503 la CLI respeta `Retry-After` y usa 60 segundos si falta. `--supervisar` permite una reanudación si quedan como máximo 15 minutos. Si sigue en pausa, revisa `catalogo estado` y repite el comando al vencer. Los códigos de salida de `obtener` son 0 para éxito, 1 para error o ausencia, 3 para pausa o bloqueo y 130 para espera interrumpida.
+Los ejemplos son sintéticos y deben usarse en una base de pruebas. Para módulos de entidades relacionadas, el formato 2 admite artistas, obras y ediciones de MusicBrainz, y los cuatro tipos de Wikidata. Para una grabación MusicBrainz usa el formato 1. Cada línea de MusicBrainz es una entidad JSON pública original. Cada línea de Wikidata tiene las claves `mbid` y `entidad`, con el MBID explícito y la entidad JSON original.
 
-## Fuentes y privacidad
+~~~powershell
+python -m src.backend.cli catalogo crear-entidades musicbrainz obra ejemplos/catalogo/obras_musicbrainz.jsonl demo-obras-mb.json --modulo demo --version 1
+python -m src.backend.cli catalogo crear-entidades wikidata obra ejemplos/catalogo/obras_wikidata.jsonl demo-obras-wd.json --modulo demo --version 1
+python -m src.backend.cli catalogo instalar demo-obras-mb.json
+python -m src.backend.cli catalogo instalar demo-obras-wd.json
+~~~
 
-- [MusicBrainz](https://musicbrainz.org/doc/About/Data_License) permite reutilizar su [núcleo CC0](https://musicbrainz.org/doc/MusicBrainz_Database). Se excluyen etiquetas, asociaciones de género, puntuaciones y anotaciones suplementarias con licencia CC BY-NC-SA 3.0. La [API](https://musicbrainz.org/doc/MusicBrainz_API) es gratuita para uso no comercial. Exige [identificación y como máximo una petición por segundo](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting). Las instalaciones que compartan IP deben coordinar ese límite.
-- [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access) ofrece datos estructurados CC0 sin coste. Se usa el [identificador P434](https://www.wikidata.org/wiki/Property:P434), sin inferir idiomas de las canciones. Los [límites de Wikimedia](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) dependen de la identificación del cliente. La CLI espacia las solicitudes de cada fuente al menos 1,1 segundos por instalación.
-- [AcoustID](https://acoustid.org/webservice) se evaluó y queda fuera. Requiere registro y huellas o identificadores adicionales. El servicio gratuito es no comercial y limita a tres solicitudes por segundo y usuario. Su [licencia](https://acoustid.org/license) distingue la correspondencia CC0 de la base CC BY-SA 3.0. También quedan fuera portadas y análisis acústico.
-- Las [condiciones](https://developer.spotify.com/terms) y la [política de Spotify](https://developer.spotify.com/policy) restringen almacenamiento, visualización, transferencia y análisis. El catálogo no usa su API, sus respuestas ni sus exportaciones privadas. Sus [cuotas](https://developer.spotify.com/personal/documentation/web-api/concepts/rate-limits-personal) se gestionan por separado.
+Para actualizar, conserva fuente y módulo e incrementa la versión. Una versión anterior o reutilizada con otro contenido se rechaza. Los datos de versiones anteriores se conservan. Los destinos de archivos deben ser nuevos. Un módulo admite hasta 16 MiB.
 
-Solo comparte módulos hechos a partir de fuentes públicas verificadas. El generador selecciona campos permitidos, pero no puede acreditar el contenido de texto libre ni detectar si una selección de títulos revela gustos personales. Conserva en privado la base de datos, los archivos de escucha, las respuestas, los registros operativos y la salida de las fichas locales.
+Para descargar un módulo de confianza, usa una URL HTTPS directa y la suma del archivo recibida por un canal independiente.
+
+~~~powershell
+python -m src.backend.cli catalogo descargar "$url" modulo-v2.json --sha256 "$huella"
+python -m src.backend.cli catalogo instalar modulo-v2.json
+~~~
+
+La suma verifica integridad, pero no acredita autoría ni licencia. Esta entrega no aloja ni publica módulos. No compartas la base, los historiales, las respuestas privadas ni las fichas locales.
+
+## Fuentes y límites
+
+- [Licencia de MusicBrainz](https://musicbrainz.org/doc/About/Data_License) y [núcleo de la base](https://musicbrainz.org/doc/MusicBrainz_Database). Se excluyen etiquetas comunitarias, puntuaciones, anotaciones, portadas y otros datos fuera de la selección CC0. La [API](https://musicbrainz.org/doc/MusicBrainz_API) requiere identificación y [limita las solicitudes](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting) a una por segundo para uso público gratuito no comercial. Las instalaciones que compartan IP deben coordinarse.
+- [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access) ofrece datos estructurados CC0. La correspondencia usa [P434](https://www.wikidata.org/wiki/Property:P434), [P4404](https://www.wikidata.org/wiki/Property:P4404), [P435](https://www.wikidata.org/wiki/Property:P435) y [P5813](https://www.wikidata.org/wiki/Property:P5813). Se respetan las [pausas de Wikimedia](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) y Retry-After.
+- Las peticiones se espacian al menos 1,1 segundos por fuente e instalación. Una colección grande puede tardar mucho, especialmente con numerosas ediciones. Los reintentos y las pausas quedan guardados.
+- [AcoustID](https://acoustid.org/webservice) queda fuera. Requiere registro y huellas o identificadores adicionales. Su [licencia](https://acoustid.org/license) distingue la correspondencia y la base de datos.
+- Las [condiciones de Spotify](https://developer.spotify.com/terms) y su [política](https://developer.spotify.com/policy) restringen almacenamiento y divulgación. Este catálogo no usa su API ni redistribuye sus respuestas privadas.

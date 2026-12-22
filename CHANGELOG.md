@@ -2,6 +2,10 @@
 
 ## v1.3.0 · Sin publicar
 
+- El enriquecimiento combina módulos locales con búsquedas automáticas de MusicBrainz y Wikidata. No requiere Spotify Premium ni tokens de estas fuentes.
+- La cola persistente reanuda búsquedas, consultas de entidades y páginas de ediciones. Los vínculos ambiguos quedan para revisión y los errores pueden reabrirse desde la CLI.
+- Se amplían los metadatos de artistas, grabaciones, obras y ediciones. Los módulos de entidades de formato 2 conservan fuente, licencia, fecha y versión.
+- La [migración 7](sql/7_catalogo_trabajos.sql) añade la cola y las evidencias relacionadas sin modificar las tablas de Spotify. La CLI muestra el progreso y permite limitar las consultas.
 - Catálogo local opcional de grabaciones, ediciones, obras y créditos de MusicBrainz. Wikidata aporta identificadores y etiquetas de artistas. Funciona sin Spotify Premium y sin conexión con los módulos instalados.
 - La CLI permite crear, descargar, verificar e instalar módulos CC0 por versiones. Una actualización fallida conserva la versión activa.
 - Las fichas muestran procedencia, licencia, fecha, confianza y estado. Los vínculos privados distinguen candidatos, homónimos y selecciones manuales.

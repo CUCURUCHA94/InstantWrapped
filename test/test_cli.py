@@ -130,15 +130,17 @@ def test_cli_crear_instalar(fuente: str, modulo: str, tmp_path: Path,
 
 
 def test_cli_catalogo_local() -> None:
-    with patch.object(cli, 'enriquecer', return_value={}) as lote:
+    with patch.object(cli, 'enriquecer_automatico', return_value={}) as lote, \
+            patch.object(cli.os, 'getenv', return_value=None):
         assert cli.main(['catalogo', 'enriquecer', '--id-artista', '5']) == 0
-        lote.assert_called_once_with(100, 5)
+        lote.assert_called_once_with(100, None, None, False, 5, False,
+                                     cli._progreso_catalogo)
     with patch.object(cli, 'consultar_cancion', return_value={}) as ficha:
         assert cli.main(['catalogo', 'ficha', '--id-cancion', '7']) == 0
         ficha.assert_called_once_with(7)
     with patch.object(cli, 'ejecutar_archivo_sql') as ejecutar:
         assert cli.main(['init-db']) == 0
-        assert ejecutar.call_args.args[0].name == '6_catalogo_abierto.sql'
+        assert ejecutar.call_args.args[0].name == '7_catalogo_trabajos.sql'
 
 
 def test_cli_catalogo_pausa_y_error(capsys: pytest.CaptureFixture) -> None:
@@ -176,7 +178,9 @@ def test_catalogo_de_archivo_a_ficha(tmp_path: Path,
     lote = [(7, 'Eco', 'Sol', 2, None, registro)]
     proceso = crear_conexion_mock([(True,), (1,)], [lote])
     with patch.object(identidades, 'gestionar_conexion', return_value=proceso), \
-            patch.object(identidades, 'execute_values') as guardar:
+            patch.object(identidades, 'execute_values') as guardar, \
+            patch.object(cli, 'enriquecer_automatico',
+                         side_effect=lambda *args: identidades.enriquecer()):
         assert cli.main(['catalogo', 'enriquecer']) == 0
         fila = guardar.call_args.args[2][0]
     clave, revision, nivel, estado, confianza, candidatos, mbid, edicion = fila

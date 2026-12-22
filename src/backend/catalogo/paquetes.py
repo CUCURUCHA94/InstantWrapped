@@ -93,7 +93,11 @@ def verificar_paquete(contenido: bytes) -> dict:
     huella = datos.pop('sha256', None)
     if huella != sha256(_codificar(datos)).hexdigest():
         raise ValueError('Integridad del paquete incorrecta')
-    _validar(datos)
+    if datos.get('formato') == 2:
+        from src.backend.catalogo.paquetes_entidades import validar_paquete
+        validar_paquete(datos)
+    else:
+        _validar(datos)
     return {**datos, 'sha256': huella}
 
 

@@ -71,8 +71,7 @@ def _obtener_pendientes(cursor, limite: int,
             SELECT c.id_cancion, c.artista_principal, r.ts, r.ms_played
             FROM analisis.reproduccion r
             JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-            WHERE c.uri_original ~ '^spotify:track:[A-Za-z0-9]+$'
-              AND NULLIF(TRIM(c.artista_principal), '') IS NOT NULL
+            WHERE NULLIF(TRIM(c.artista_principal), '') IS NOT NULL
               AND (%s::BIGINT IS NULL OR EXISTS (
                   SELECT 1 FROM analisis.artista_cancion ac
                   WHERE ac.id_cancion = c.id_cancion AND ac.id_artista = %s
@@ -101,7 +100,13 @@ def _obtener_pendientes(cursor, limite: int,
             LIMIT %s
         )
         SELECT l.id_cancion, l.artista_principal, l.nombre_album, l.nivel,
-               l.manual::TEXT, r.datos
+               l.manual::TEXT, r.datos || jsonb_build_object(
+                   'ediciones', COALESCE(r.datos->'ediciones', '[]'::JSONB) ||
+                   COALESCE((
+                       SELECT jsonb_agg(e.datos) FROM catalogo.edicion_grabacion e
+                       WHERE e.grabacion = r.mbid AND e.vigente
+                         AND LOWER(e.datos->>'titulo') = LOWER(TRIM(l.nombre_album))
+                   ), '[]'::JSONB))
         FROM lote l
         LEFT JOIN (
             SELECT g.mbid, g.datos FROM catalogo.registro g
@@ -200,7 +205,7 @@ def vincular(id_cancion: int, mbid: str) -> dict:
     return datos
 
 
-def consultar_cancion(id_cancion: int) -> dict:
+def consultar_cancion(id_cancion: int, completa: bool = False) -> dict:
     """Muestra el vínculo y las evidencias del nivel de detalle alcanzado."""
     with gestionar_conexion() as conexion:
         conexion.set_session(isolation_level='REPEATABLE READ', readonly=True)
@@ -217,6 +222,22 @@ def consultar_cancion(id_cancion: int) -> dict:
             claves = ('estado', 'confianza', 'nivel', 'candidatos',
                       'grabacion', 'edicion', 'actualizado', 'revision')
             datos = dict(zip(claves, fila))
-            campos = _obtener_ficha(cursor, fila[4], fila[2]) if fila[4] else []
+            nivel = 4 if completa else fila[2]
+            campos = _obtener_ficha(cursor, fila[4], nivel, completa) if fila[4] else []
+            candidatos = {}
+            if completa and not fila[4]:
+                for mbid in (fila[3] or [])[:5]:
+                    candidatos[mbid] = _obtener_ficha(cursor, mbid, 4, True)
+            busqueda = None
+            if completa:
+                cursor.execute("""
+                    SELECT estado, parametros->'candidatos', detalle, proximo
+                    FROM catalogo.trabajo WHERE tipo = 'buscar' AND clave = %s
+                """, (str(id_cancion), ))
+                trabajo = cursor.fetchone()
+                if trabajo:
+                    busqueda = dict(zip(
+                        ('estado', 'candidatos', 'detalle', 'proximo'), trabajo))
     return {**datos, 'metadatos': campos, 'catalogo_completo': False,
-            'disponible': bool(campos)}
+            'disponible': bool(campos), 'metadatos_candidatos': candidatos,
+            **({'busqueda': busqueda} if completa else {})}
