@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import json
+import re
 import tempfile
 import uuid
 
@@ -36,6 +37,8 @@ CAMPOS_CACHE: Tuple[str, ...] = (
     'ultimo_error',
     'prioridad',
 )
+_CAMPOS_VERSION_2 = ('aplicada', 'creado', 'actualizado')
+_TIPOS_CACHE = ('track', 'artist', 'artist_albums', 'album_tracks')
 
 
 def _directorio_exportacion() -> Path:
@@ -83,7 +86,8 @@ def exportar_cache(destino: Optional[Path] = None) -> Path:
                     cursor.execute(
                         """
                         SELECT clave, tipo, spotify_id, estado, respuesta,
-                               intentos, ultimo_error, prioridad
+                               intentos, ultimo_error, prioridad, aplicada,
+                               creado, actualizado
                         FROM cache_spotify.peticion
                         """
                     )
@@ -93,9 +97,13 @@ def exportar_cache(destino: Optional[Path] = None) -> Path:
                             break
                         for fila in filas:
                             registro: Dict[str, Any] = dict(
-                                zip(CAMPOS_CACHE, fila))
+                                zip(CAMPOS_CACHE + _CAMPOS_VERSION_2, fila))
+                            registro['version_formato'] = 2
+                            registro['ultimo_error'] = _error_exportable(
+                                registro.get('ultimo_error'))
                             archivo_temporal.write(
-                                json.dumps(registro, ensure_ascii=False) + '\n')
+                                json.dumps(registro, ensure_ascii=False,
+                                           default=str) + '\n')
 
         if ruta_final.exists():
             raise FileExistsError('Ya existe una exportación con ese nombre')
@@ -106,6 +114,16 @@ def exportar_cache(destino: Optional[Path] = None) -> Path:
 
     export_logger.info('[CACHE_EXPORTADA] --> %s', ruta_final)
     return ruta_final
+
+
+def _error_exportable(error: Any) -> Optional[str]:
+    """Conserva únicamente códigos de error conocidos."""
+    if isinstance(error, str) and (
+            error in ('ValueError', 'TypeError', 'URLError', 'TimeoutError',
+                      'ConnectionError', 'DATOS_INCOMPLETOS')
+            or re.fullmatch(r'HTTP [1-5][0-9]{2}', error)):
+        return error
+    return None
 
 
 def _insertar_lote_cache(lote: List[Tuple[Any, ...]]) -> int:
@@ -122,9 +140,10 @@ def _insertar_lote_cache(lote: List[Tuple[Any, ...]]) -> int:
     consulta = """
         INSERT INTO cache_spotify.peticion AS existente (
             clave, tipo, spotify_id, estado, respuesta, intentos,
-            ultimo_error, prioridad, aplicada
+            ultimo_error, prioridad, aplicada, creado, actualizado
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, FALSE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, FALSE,
+                COALESCE(%s::timestamp, NOW()), COALESCE(%s::timestamp, NOW()))
         ON CONFLICT (clave) DO UPDATE SET
             estado = EXCLUDED.estado,
             respuesta = EXCLUDED.respuesta,
@@ -132,11 +151,14 @@ def _insertar_lote_cache(lote: List[Tuple[Any, ...]]) -> int:
             ultimo_error = NULL,
             prioridad = GREATEST(existente.prioridad, EXCLUDED.prioridad),
             aplicada = FALSE,
-            actualizado = NOW()
+            actualizado = EXCLUDED.actualizado
         WHERE existente.estado IN ('pendiente', 'error')
+            AND NOT existente.aplicada
             AND EXCLUDED.estado = 'ok'
             AND jsonb_typeof(EXCLUDED.respuesta) = 'object'
             AND EXCLUDED.respuesta <> '{}'::jsonb
+            AND EXCLUDED.actualizado > existente.actualizado
+            AND %s
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -145,18 +167,55 @@ def _insertar_lote_cache(lote: List[Tuple[Any, ...]]) -> int:
     return insertadas
 
 
+def _preparar_registro(registro: dict, permitir_legacy: bool) -> tuple | None:
+    """Valida el formato y prepara una importación conservadora."""
+    if not set(CAMPOS_CACHE).issubset(registro):
+        raise ValueError('faltan campos requeridos')
+    version = registro.get('version_formato', 1)
+    if version not in (1, 2):
+        raise ValueError('versión desconocida')
+    if version == 1 and not permitir_legacy:
+        return None
+    tipo, identificador = registro['tipo'], registro['spotify_id']
+    if (tipo not in _TIPOS_CACHE or not isinstance(identificador, str)
+            or not identificador.isalnum()
+            or registro['clave'] != f'{tipo}:{identificador}'
+            or registro['estado'] not in ('pendiente', 'ok', 'no_existe', 'error')):
+        raise ValueError('identidad o estado inválido')
+    respuesta = registro['respuesta']
+    if registro['estado'] == 'ok' and (
+            not isinstance(respuesta, dict) or not respuesta):
+        raise ValueError('respuesta resuelta inválida')
+    if version == 2:
+        if (not set(_CAMPOS_VERSION_2).issubset(registro)
+                or not isinstance(registro['aplicada'], bool)):
+            raise ValueError('faltan datos de reanudación')
+        for campo in ('creado', 'actualizado'):
+            try:
+                datetime.fromisoformat(registro[campo])
+            except (TypeError, ValueError):
+                raise ValueError('fecha inválida') from None
+    valores = [registro[campo] for campo in CAMPOS_CACHE]
+    valores[4] = Json(respuesta if registro['estado'] == 'ok' else None)
+    valores[6] = _error_exportable(registro['ultimo_error'])
+    valores.extend((registro.get('creado') if version == 2 else None,
+                    registro.get('actualizado') if version == 2 else None,
+                    version == 2))
+    return tuple(valores)
+
+
 #----| Importar JSONL por lotes
-def importar_cache(ruta: Path) -> int:
-    """Importa un JSONL de caché y deja los registros pendientes de aplicación.
+def importar_cache(ruta: Path, permitir_legacy: bool = False) -> int:
+    """Importa un JSONL sin sustituir avances más recientes.
 
     Args:
         ruta (Path): Ruta al archivo JSONL que se va a importar.
+        permitir_legacy (bool): Permite insertar registros antiguos ausentes.
     Returns:
         int: Número de registros insertados o actualizados.
     """
     total_importadas: int = 0
     lote: List[Tuple[Any, ...]] = []
-    campos_requeridos = set(CAMPOS_CACHE)
 
     with Path(ruta).open('r', encoding='utf-8') as archivo:
         for numero_linea, linea in enumerate(archivo, start=1):
@@ -164,19 +223,16 @@ def importar_cache(ruta: Path) -> int:
                 registro = json.loads(linea)
                 if not isinstance(registro, dict):
                     raise ValueError('el registro no es un objeto JSON')
-                if not campos_requeridos.issubset(registro):
-                    raise ValueError('faltan campos requeridos')
+                valores = _preparar_registro(registro, permitir_legacy)
+                if valores is None:
+                    continue
             except (json.JSONDecodeError, ValueError) as error:
                 export_logger.warning(
                     '[LINEA_JSONL_INVALIDA] --> %s:%s (%s)',
                     ruta, numero_linea, error)
                 continue
 
-            valores: List[Any] = [
-                registro[campo] for campo in CAMPOS_CACHE
-            ]
-            valores[4] = Json(valores[4])
-            lote.append(tuple(valores))
+            lote.append(valores)
             if len(lote) == BATCH_DEF:
                 total_importadas += _insertar_lote_cache(lote)
                 lote.clear()

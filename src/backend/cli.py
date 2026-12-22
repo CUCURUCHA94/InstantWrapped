@@ -10,6 +10,7 @@ from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
+from src.backend.spotify.estado import obtener_diagnostico, reanudar_pausa
 from config.settings import settings
 
 cli_logger = logger_personalizado('CLI', 'cli.log')
@@ -149,8 +150,39 @@ def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
 #----| Comandos CLI
 def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
-    for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql', '4_spotify_cache.sql'):
+    for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql',
+                       '4_spotify_cache.sql', '5_spotify_reanudacion.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
+
+
+def comando_spotify_estado(_args: argparse.Namespace) -> None:
+    """Muestra el diagnóstico local sin consultar la API de Spotify."""
+    datos = obtener_diagnostico()
+    print('\n=== PETICIONES SPOTIFY ===')
+    for fila in datos['peticiones']:
+        print(f"{fila['tipo']} | {fila['estado']} | "
+              f"aplicada={fila['aplicada']} | {fila['cantidad']}")
+    print('\n=== COBERTURA DE PISTAS DEL HISTORIAL ===')
+    total = datos['cobertura']['total']
+    for campo, cantidad in datos['cobertura'].items():
+        if campo != 'total':
+            porcentaje = 100 * cantidad / total if total else 0
+            print(f'{campo} | {cantidad}/{total} ({porcentaje:.1f}%)')
+    print('\n=== ERRORES ===')
+    for error, cantidad in sorted(datos['errores'].items()):
+        print(f'{error} | {cantidad}')
+    pausa = datos['pausa']
+    if pausa:
+        hasta = pausa['reanudar_desde'] or 'revisión manual'
+        print(f"\nPausa activa | {pausa['motivo']} | {hasta}")
+    else:
+        print('\nSin pausa activa')
+
+
+def comando_spotify_reanudar_pausa(_args: argparse.Namespace) -> None:
+    """Retira una pausa manual sin modificar las peticiones."""
+    reanudar_pausa()
+    print('Pausa manual retirada.')
 
 
 def comando_importar(args: argparse.Namespace) -> None:
@@ -237,7 +269,12 @@ def construir_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest='comando', required=True)
 
     subparsers.add_parser(
-        'init-db', help='Ejecuta 0_logs.sql, 2_analisis.sql, 1_raw.sql y 4_spotify_cache.sql.')
+        'init-db', help='Inicializa los esquemas base y de Spotify.')
+    subparsers.add_parser(
+        'spotify-estado', help='Muestra el diagnóstico local de Spotify.')
+    subparsers.add_parser(
+        'spotify-reanudar-pausa',
+        help='Retira una pausa manual tras revisar el acceso o la cuota.')
 
     p_imp = subparsers.add_parser(
         'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
@@ -298,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
 
     despacho = {
         'init-db': comando_init_db,
+        'spotify-estado': comando_spotify_estado,
+        'spotify-reanudar-pausa': comando_spotify_reanudar_pausa,
         'importar': comando_importar,
         'transformar': comando_transformar,
         'pipeline': comando_pipeline,
@@ -311,6 +350,11 @@ def main(argv: list[str] | None = None) -> int:
         funcion(args)
         return 0
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if args.comando.startswith('spotify-'):
+            cli_logger.error('[CLI_SPOTIFY_ERROR] --> tipo=%s', type(e).__name__)
+            print('Error en CLI de Spotify. Revisa la configuración local.',
+                  file=sys.stderr)
+            return 1
         cli_logger.error('[CLI_ERROR] --> %s', e, exc_info=True)
         print(f'Error en CLI: {e}', file=sys.stderr)
         return 1

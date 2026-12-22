@@ -3,6 +3,7 @@
 #--| Librerias Python
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -25,7 +26,8 @@ class _ColaPrueba:
         self.filas = {
             f'track:{identificador}': {
                 'id': identificador, 'estado': estado, 'aplicada': aplicada,
-                'respuesta': ({'id': identificador} if estado == 'ok' else None),
+                'respuesta': ({'id': identificador, 'name': identificador}
+                              if estado == 'ok' else None),
             }
             for identificador, (estado, aplicada) in estados.items()
         }
@@ -94,8 +96,9 @@ def test_reanudar_cache_sin_repetir_resueltos() -> None:
     })
     cliente = MagicMock()
     cliente.obtener_json.side_effect = [
-        {'id': 'primera', 'duration_ms': None}, InterruptedError(),
-        {'id': 'segunda', 'duration_ms': 180000},
+        {'id': 'primera', 'name': 'Primera', 'duration_ms': None},
+        InterruptedError(),
+        {'id': 'segunda', 'name': 'Segunda', 'duration_ms': 180000},
     ]
     with patch.object(spotify, 'gestionar_conexion', cola.conexion), patch.object(
             spotify_guardado, 'gestionar_conexion', cola.conexion):
@@ -181,10 +184,9 @@ def test_cuota_detiene_y_conserva_espera() -> None:
 
 def test_espera_persistida() -> None:
     """Respeta una espera pendiente al iniciar otra ejecución."""
-    conexion = MagicMock()
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__.return_value
-    cursor.fetchone.return_value = (int(time.time()) + 60,)
-    with patch.object(spotify, 'gestionar_conexion', return_value=conexion):
+    pausa = {'motivo': 'espera',
+             'reanudar_desde': datetime.now(timezone.utc) + timedelta(seconds=60)}
+    with patch.object(spotify, 'obtener_pausa', return_value=pausa):
         with pytest.raises(spotify.EsperaExcesiva):
             spotify._comprobar_espera_cache()
 

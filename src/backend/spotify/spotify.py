@@ -4,7 +4,7 @@
 #--| Librerias Python
 from collections import deque
 from datetime import datetime
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional
 import math
 import posixpath
 import threading
@@ -19,6 +19,7 @@ from email.utils import parsedate_to_datetime
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
 from config.settings import settings
+from src.backend.spotify.estado import obtener_pausa
 #----| Variables importantes
 api_logger = logger_personalizado('SPOTIFY_API', 'spotify.log')
 
@@ -125,7 +126,9 @@ class ClienteSpotify:
 
     #----| Constructor de la clase
     def __init__(self, client_id: str, client_secret: str,
-                 evento_parada: Optional[threading.Event] = None) -> None:
+                 evento_parada: Optional[threading.Event] = None,
+                 registrar_espera: Optional[Callable[[float], None]] = None
+                 ) -> None:
         """Inicializa el cliente con las credenciales de Spotify.
 
         Args:
@@ -143,6 +146,7 @@ class ClienteSpotify:
         self._ultima_peticion: float = 0.0
         self._timestamps_peticiones: Deque[float] = deque()
         self._evento_parada = evento_parada
+        self._registrar_espera = registrar_espera
         self._abridor = urllib.request.build_opener(_RedireccionSpotify())
         self._abridor_token = urllib.request.build_opener(_SinRedireccion())
 
@@ -188,6 +192,8 @@ class ClienteSpotify:
         Respeta SPOTIFY_MAX_POR_HORA y loguea la hora estimada de reanudación.
         """
         ahora = time.time()
+        if settings.SPOTIFY_MAX_POR_HORA <= 0:
+            raise ValueError('SPOTIFY_MAX_POR_HORA debe ser positivo')
         hace_una_hora = ahora - 3600
         while (self._timestamps_peticiones
                 and self._timestamps_peticiones[0] < hace_una_hora):
@@ -204,7 +210,7 @@ class ClienteSpotify:
                     '[LIMITE_HORA] --> Alcanzado %s peticiones/hora. '
                     'Durmiendo %.1fs hasta %s',
                     settings.SPOTIFY_MAX_POR_HORA, espera, hora_reanudacion)
-                self._esperar(espera)
+                raise EsperaExcesiva(espera)
 
     #----| Obtiene el JSON recibido por la API
     def obtener_json(self, ruta: str, params: Optional[Dict[str, Any]] = None
@@ -293,6 +299,8 @@ class ClienteSpotify:
                         raise EsperaExcesiva(espera)
                     api_logger.warning(
                         '[RATE_LIMIT_429] --> Esperando %ss', espera)
+                    if self._registrar_espera is not None:
+                        self._registrar_espera(espera)
                     self._esperar(espera)
                     espera_limite = min(espera_limite * 2, 60)
                     continue
@@ -380,7 +388,8 @@ def extraer_id_spotify(uri: Optional[str], prefijo: str) -> Optional[str]:
     """
     if not uri or not uri.startswith(prefijo):
         return None
-    return uri.rsplit(':', 1)[-1]
+    identificador = uri[len(prefijo):]
+    return identificador if identificador.isalnum() else None
 
 
 #----| Operaciones de caché en PostgreSQL
@@ -434,6 +443,21 @@ def siguientes_pendientes(tipo: str, limite: int) -> List[str]:
             cursor.execute(consulta, (tipo, limite))
             filas = cursor.fetchall()
     return [fila[0] for fila in filas]
+
+
+def _respuesta_completa(tipo: str, respuesta: Any, spotify_id: str) -> bool:
+    """Comprueba los datos esenciales antes de resolver una petición."""
+    if not isinstance(respuesta, dict):
+        return False
+    if tipo in ('track', 'artist'):
+        return (respuesta.get('id') == spotify_id
+                and isinstance(respuesta.get('name'), str)
+                and bool(respuesta['name'].strip()))
+    items = respuesta.get('items')
+    return (isinstance(items, list) and all(
+        isinstance(item, dict) and (item.get('id') or item.get('uri'))
+        and isinstance(item.get('name'), str) and item['name'].strip()
+        for item in items))
 
 
 def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
@@ -497,9 +521,14 @@ def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
         respuesta_json = None
         ultimo_error = type(error).__name__
     else:
-        estado = 'ok' if respuesta is not None else 'no_existe'
-        respuesta_json = json.dumps(respuesta) if respuesta is not None else None
-        ultimo_error = None
+        if respuesta is None:
+            estado, respuesta_json, ultimo_error = 'no_existe', None, None
+        elif not _respuesta_completa(tipo, respuesta, spotify_id):
+            estado, respuesta_json, ultimo_error = (
+                'error', None, 'DATOS_INCOMPLETOS')
+        else:
+            estado, respuesta_json, ultimo_error = (
+                'ok', json.dumps(respuesta), None)
 
     consulta = """
         UPDATE cache_spotify.peticion
@@ -526,19 +555,18 @@ def consultar_y_cachear(cliente: ClienteSpotify, tipo: str,
 #----| Recupera la espera persistida sin modificar la cola
 def _comprobar_espera_cache() -> None:
     """Respeta la espera de Spotify al reanudar el enriquecimiento."""
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            cursor.execute("""
-                SELECT MAX(SPLIT_PART(ultimo_error, ':', 2)::BIGINT)
-                FROM cache_spotify.peticion
-                WHERE estado = 'pendiente'
-                  AND ultimo_error ~ '^ESPERA_SPOTIFY:[0-9]+$'
-            """)
-            fila = cursor.fetchone()
-    if fila and fila[0] is not None:
-        segundos = float(fila[0]) - time.time()
+    pausa = obtener_pausa()
+    if not pausa:
+        return
+    if pausa['reanudar_desde'] is not None:
+        segundos = (pausa['reanudar_desde'] -
+                    datetime.now().astimezone()).total_seconds()
         if segundos > 0:
             raise EsperaExcesiva(segundos)
+    elif pausa['motivo'] == 'acceso_denegado':
+        raise PermisoSpotify('Acceso a Spotify pendiente de revisión')
+    else:
+        raise CuotaExcedida('Cuota sin espera indicada')
 
 
 def reintentar_errores(max_intentos: int = 3) -> int:
@@ -554,13 +582,8 @@ def reintentar_errores(max_intentos: int = 3) -> int:
         SET estado = 'pendiente', actualizado = NOW()
         WHERE estado = 'error'
             AND intentos < %s
-            AND (
-                ultimo_error IS NULL
-                OR (
-                    ultimo_error NOT ILIKE '%%QUOTA_EXCEEDED%%'
-                    AND ultimo_error NOT ILIKE '%%cuota%%'
-              )
-          )
+            AND (ultimo_error IN ('URLError', 'TimeoutError', 'ConnectionError')
+                 OR ultimo_error ~ '^HTTP 5[0-9]{2}$')
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:

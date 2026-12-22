@@ -171,6 +171,8 @@ def _asegurar_artista(cursor: Any, datos_artista: Dict[str, Any]) -> Optional[in
 def _aplicar_track(cursor: Any, spotify_id: Optional[str],
                    datos: Dict[str, Any]) -> None:
     """Aplica una respuesta de tipo track."""
+    if not isinstance(datos.get('name'), str) or not datos['name'].strip():
+        raise ValueError('Respuesta de canción sin nombre')
     uri_cancion: Optional[str] = _uri(
         spotify_id or datos.get('uri') or datos.get('id'), 'track')
     uri_respuesta = _uri(datos.get('uri') or datos.get('id'), 'track')
@@ -319,6 +321,9 @@ def _aplicar_artist(cursor: Any, spotify_id: Optional[str],
                     datos: Dict[str, Any]) -> None:
     """Aplica una respuesta de tipo artist."""
     datos_artista: Dict[str, Any] = dict(datos)
+    if spotify_id and _extraer_id(
+            datos_artista.get('uri') or datos_artista.get('id')) != spotify_id:
+        raise ValueError('Respuesta de artista sin destino válido')
     if not datos_artista.get('id') and spotify_id:
         datos_artista['id'] = _extraer_id(spotify_id, 'artist')
     if _asegurar_artista(cursor, datos_artista) is None:
