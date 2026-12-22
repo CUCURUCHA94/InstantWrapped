@@ -14,8 +14,8 @@ import urllib.error
 import base64
 import json
 import time
-from email.utils import parsedate_to_datetime
 #--| Mis imports
+from src.backend.supervision import obtener_espera as _obtener_espera
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
 from config.settings import settings
@@ -83,20 +83,6 @@ def _validar_url_api(url: str) -> str:
             or posixpath.normpath(ruta) != ruta.rstrip('/')):
         raise ValueError('Destino de Spotify no permitido')
     return url
-
-
-def _obtener_espera(cabecera: Optional[str]) -> Optional[float]:
-    """Interpreta Retry-After en segundos o como fecha HTTP."""
-    if not cabecera:
-        return None
-    try:
-        segundos = float(cabecera)
-    except ValueError:
-        try:
-            segundos = parsedate_to_datetime(cabecera).timestamp() - time.time()
-        except (TypeError, ValueError, OverflowError):
-            return None
-    return max(0.0, segundos) if math.isfinite(segundos) else None
 
 
 class _RedireccionSpotify(urllib.request.HTTPRedirectHandler):

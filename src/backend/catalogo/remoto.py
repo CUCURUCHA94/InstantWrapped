@@ -1,0 +1,127 @@
+"""Consulta opcional por identificador público con reanudación independiente"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
+from datetime import datetime, timedelta, timezone
+import json
+import re
+#--| Terceros
+import httpx
+#--| Mis imports
+from src.backend.catalogo.almacen import _instalar
+from src.backend.catalogo.fuentes import validar_id
+from src.backend.catalogo.paquetes import (
+    crear_paquete, obtener_json, verificar_paquete,
+)
+from src.backend.conexdb import gestionar_conexion
+from src.backend.logs import logger_personalizado
+from src.backend.supervision import esperar_reanudacion, obtener_espera
+
+remoto_logger = logger_personalizado('CATALOGO', 'catalogo.log')
+_BLOQUEOS = {'musicbrainz': 187946213, 'wikidata': 187946214}
+
+
+#----| Una entidad por petición, nunca búsquedas derivadas del historial
+def _solicitar(fuente: str, identidad: str, contacto: str) -> dict:
+    """Limita la consulta a los destinos públicos y comprueba la respuesta."""
+    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(?:/[\w./-]*)?', contacto,
+                        re.ASCII):
+        raise ValueError('Indica una URL HTTPS pública de contacto')
+    if fuente == 'musicbrainz':
+        url = (f'https://musicbrainz.org/ws/2/recording/{identidad}'
+               '?fmt=json&inc=artist-credits+isrcs+releases+work-rels')
+    else:
+        url = f'https://www.wikidata.org/wiki/Special:EntityData/{identidad}.json'
+    agente = f'InstantWrapped/1.3.0 ({contacto})'
+    respuesta = json.loads(obtener_json(url, agente, 4 * 1024 * 1024))
+    if fuente == 'wikidata':
+        respuesta = respuesta['entities'][identidad]
+    if respuesta['id'] != identidad:
+        raise ValueError('El proveedor devolvió otra identidad')
+    modulo = 'consulta-' + identidad.lower()
+    return verificar_paquete(crear_paquete(fuente, modulo, 1, [respuesta]))
+
+
+def _obtener_local(cursor, fuente: str, identidad: str) -> dict:
+    """Da preferencia al catálogo instalado incluso durante una pausa."""
+    cursor.execute("""
+        SELECT r.datos, p.modulo, p.version, p.fecha, p.licencia
+        FROM catalogo.registro r JOIN catalogo.paquete p USING (id_paquete)
+        WHERE p.activo AND p.fuente = %s AND r.identificador = %s
+        ORDER BY p.fecha DESC, p.id_paquete DESC LIMIT 1
+    """, (fuente, identidad))
+    fila = cursor.fetchone()
+    if not fila:
+        return {}
+    return {'estado': 'local', 'fuente': fuente, 'datos': fila[0],
+            'modulo': fila[1], 'version': fila[2], 'fecha': fila[3],
+            'licencia': fila[4]}
+
+
+def _guardar_espera(cursor, fuente: str, segundos: float) -> datetime:
+    """Conserva el plazo incluso cuando el proceso termina tras la petición."""
+    ahora = datetime.now(timezone.utc)
+    maximo = datetime.max.replace(tzinfo=timezone.utc)
+    try:
+        hasta = ahora + timedelta(seconds=max(1.1, segundos))
+    except OverflowError:
+        hasta = maximo
+    cursor.execute("""
+        INSERT INTO catalogo.pausa AS t (fuente, reanudar_desde)
+        VALUES (%s, %s)
+        ON CONFLICT (fuente) DO UPDATE SET
+            reanudar_desde = GREATEST(t.reanudar_desde, EXCLUDED.reanudar_desde)
+    """, (fuente, hasta))
+    return hasta
+
+
+#----| Exclusión por proveedor y pausas persistentes
+def _intentar(fuente: str, identidad: str, contacto: str) -> dict:
+    """Libera el bloqueo de sesión al cerrar la conexión, incluso ante error."""
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            local = _obtener_local(cursor, fuente, identidad)
+            if local:
+                return local
+            cursor.execute('SELECT pg_try_advisory_lock(%s)',
+                           (_BLOQUEOS[fuente], ))
+            if not cursor.fetchone()[0]:
+                return {'estado': 'ocupado'}
+            cursor.execute("""
+                SELECT t.reanudar_desde FROM catalogo.pausa t
+                WHERE t.fuente = %s AND t.reanudar_desde > clock_timestamp()
+            """, (fuente, ))
+            pausa = cursor.fetchone()
+            if pausa:
+                return {'estado': 'pausa', 'reanudar_desde': pausa[0]}
+            #Reservar el turno también ante una interrupción de la petición.
+            _guardar_espera(cursor, fuente, 1.1)
+            conexion.commit()
+            try:
+                paquete = _solicitar(fuente, identidad, contacto)
+            except httpx.HTTPStatusError as error:
+                respuesta = error.response
+                if respuesta.status_code in (429, 503):
+                    plazo = obtener_espera(respuesta.headers.get('Retry-After'))
+                    hasta = _guardar_espera(cursor, fuente, plazo or 60)
+                    return {'estado': 'pausa', 'reanudar_desde': hasta}
+                if respuesta.status_code == 404:
+                    return {'estado': 'no_existe'}
+                return {'estado': 'error', 'codigo': respuesta.status_code}
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                return {'estado': 'error'}
+            _instalar(cursor, paquete)
+            return _obtener_local(cursor, fuente, identidad)
+
+
+def obtener_entidad(fuente: str, identidad: str, contacto: str,
+                    supervisar: bool = False) -> dict:
+    """Consulta primero los módulos locales y permite una reanudación."""
+    validar_id(fuente, identidad)
+    datos = _intentar(fuente, identidad, contacto)
+    if supervisar and datos.get('estado') == 'pausa':
+        hasta = datos['reanudar_desde']
+        if (hasta - datetime.now(timezone.utc)).total_seconds() <= 900:
+            if esperar_reanudacion(hasta, remoto_logger):
+                return _intentar(fuente, identidad, contacto)
+            return {'estado': 'interrumpido'}
+    return datos

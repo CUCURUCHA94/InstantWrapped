@@ -1,0 +1,36 @@
+# Historial de cambios de InstantWrapped
+
+## v1.3.0 · Sin publicar
+
+- Catálogo local opcional de grabaciones, ediciones, obras y créditos de MusicBrainz. Wikidata aporta identificadores y etiquetas de artistas. Funciona sin Spotify Premium y sin conexión con los módulos instalados.
+- La CLI permite crear, descargar, verificar e instalar módulos CC0 por versiones. Una actualización fallida conserva la versión activa.
+- Las fichas muestran procedencia, licencia, fecha, confianza y estado. Los vínculos privados distinguen candidatos, homónimos y selecciones manuales.
+- El enriquecimiento local avanza por lotes y prioriza artistas según su actividad. Las consultas externas por identificador público son opcionales y respetan pausas independientes.
+- Se añade [la migración 6](sql/6_catalogo_abierto.sql). Se conservan las siete rutas de lectura, las métricas históricas y la caché de Spotify. Consulta la [guía del catálogo](CATALOGO.md).
+
+## v1.2.0 · Análisis y CLI
+
+- Nuevos comandos `temporal`, `buscar` y `calidad`. La CLI valida identificadores, fechas, lotes y límites.
+- Se muestran días activos, tiempo medio diario, mes con más tiempo y detalles de los rankings por artista. Los empates tienen un orden estable y los álbumes homónimos se separan por identificador.
+- Se comparten cálculos y secuencias entre análisis. Se mantienen las fórmulas históricas de repetición y finalización.
+- El diagnóstico distingue duraciones nulas, negativas y cero. Compara el máximo exacto con una duración independiente cuando existe, sin excluir eventos automáticamente.
+
+## v1.1.0 · Progreso y reanudación de Spotify
+
+- Los comandos `spotify-estado` y `spotify-reanudar-pausa` permiten revisar la cola, la cobertura y las pausas locales.
+- Se priorizan las pistas escuchadas y se deja la discografía completa como opción. El supervisor en segundo plano reanuda esperas con fecha y señala cuándo hace falta intervención.
+- La [migración 5](sql/5_spotify_reanudacion.sql) separa las pausas de las respuestas. El formato privado JSONL v2 conserva fechas y estado de aplicación. La lectura del formato anterior requiere activación explícita.
+
+## v1.0.1 · Estabilidad y privacidad
+
+- El enriquecimiento reutiliza respuestas disponibles, conserva el progreso al interrumpirse y limita reintentos ante errores de cuota o permisos.
+- Se valida la paginación y se evita marcar como aplicadas respuestas incompletas o sin destino.
+- La importación conserva archivos incompletos y evita sobrescribir originales homónimos. Los lotes confirmados se pueden reintentar sin duplicar registros.
+- Se aíslan los servicios y la configuración privada en las pruebas, se comprueban los contratos HTTP y se sanea la información de error.
+
+## v1.0.0 · Versión inicial
+
+- Importación de historiales JSON, deduplicación y transformación a dimensiones y reproducciones en PostgreSQL.
+- CLI para preparar la base, importar y consultar estadísticas generales, de artistas y de canciones.
+- Análisis temporal, búsquedas paginadas y API de solo lectura con comprobación de disponibilidad.
+- Enriquecimiento y caché local de Spotify, ejecución con Docker y pruebas de los módulos principales.

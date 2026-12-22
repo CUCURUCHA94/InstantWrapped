@@ -3,10 +3,15 @@
 #--| Librerias Python
 from unittest.mock import patch
 from datetime import date
+import json
+from pathlib import Path
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend import cli
+from src.backend.catalogo import almacen, identidades
+from src.backend.catalogo.paquetes import verificar_paquete
+from test.helpers import crear_conexion_mock
 
 
 def test_cli_calidad_y_tiempos(capsys):
@@ -104,3 +109,88 @@ def test_cli_error(capsys: pytest.CaptureFixture) -> None:
                side_effect=ValueError('fallo simulado')):
         assert cli.main(['general']) == 1
     assert 'Error en CLI' in capsys.readouterr().err
+
+
+#----| Catálogo sin credenciales ni llamadas reales
+@pytest.mark.parametrize('fuente, modulo', [
+    ('musicbrainz', 'grabaciones'), ('wikidata', 'artistas'),
+])
+def test_cli_crear_instalar(fuente: str, modulo: str, tmp_path: Path,
+                           capsys: pytest.CaptureFixture) -> None:
+    origen = cli.settings.BASE_DIR / 'ejemplos/catalogo' / f'{modulo}.jsonl'
+    destino = tmp_path / 'prueba.json'
+    assert cli.main(['catalogo', 'crear', fuente, str(origen), str(destino),
+                     '--modulo', modulo, '--version', '2']) == 0
+    assert 'sha256_archivo' in json.loads(capsys.readouterr().out)
+    datos = verificar_paquete(destino.read_bytes())
+    assert datos['cantidad'] == 1 and datos['fuente'] == fuente
+    with patch.object(cli, 'instalar_paquete', return_value={}) as instalar:
+        assert cli.main(['catalogo', 'instalar', str(destino)]) == 0
+        instalar.assert_called_once_with(destino)
+
+
+def test_cli_catalogo_local() -> None:
+    with patch.object(cli, 'enriquecer', return_value={}) as lote:
+        assert cli.main(['catalogo', 'enriquecer', '--id-artista', '5']) == 0
+        lote.assert_called_once_with(100, 5)
+    with patch.object(cli, 'consultar_cancion', return_value={}) as ficha:
+        assert cli.main(['catalogo', 'ficha', '--id-cancion', '7']) == 0
+        ficha.assert_called_once_with(7)
+    with patch.object(cli, 'ejecutar_archivo_sql') as ejecutar:
+        assert cli.main(['init-db']) == 0
+        assert ejecutar.call_args.args[0].name == '6_catalogo_abierto.sql'
+
+
+def test_cli_catalogo_pausa_y_error(capsys: pytest.CaptureFixture) -> None:
+    args = ['catalogo', 'obtener', 'wikidata', 'Q1', '--contacto',
+            'https://example.org/contacto', '--supervisar']
+    with patch.object(cli, 'obtener_entidad', return_value={'estado': 'pausa'}):
+        assert cli.main(args) == 3
+    with patch.object(cli, 'obtener_entidad', side_effect=ValueError('privado')):
+        assert cli.main(args) == 1
+    assert 'privado' not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('args', [
+    ['ficha'], ['ficha', '--id-cancion', '0'], ['enriquecer', '--limite', '-1'],
+    ['obtener', 'musicbrainz', 'mbid'], ['descargar', 'https://example.org'],
+])
+def test_cli_catalogo_argumentos(args: list) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.main(['catalogo', *args])
+    assert error.value.code == 2
+
+
+def test_catalogo_de_archivo_a_ficha(tmp_path: Path,
+                                     capsys: pytest.CaptureFixture) -> None:
+    """Conecta las tres fases con filas sintéticas y sin sustituir la CLI."""
+    origen = cli.settings.BASE_DIR / 'ejemplos/catalogo/grabaciones.jsonl'
+    destino = tmp_path / 'musica.json'
+    assert cli.main(['catalogo', 'crear', 'musicbrainz', str(origen),
+                     str(destino), '--modulo', 'demo', '--version', '1']) == 0
+    instalacion = crear_conexion_mock([(True,), None, (1,), (1,)], [])
+    with patch.object(almacen, 'gestionar_conexion', return_value=instalacion), \
+            patch.object(almacen, 'execute_values') as insertar:
+        assert cli.main(['catalogo', 'instalar', str(destino)]) == 0
+        registro = next(insertar.call_args.args[2])[3].adapted
+    lote = [(7, 'Eco', 'Sol', 2, None, registro)]
+    proceso = crear_conexion_mock([(True,), (1,)], [lote])
+    with patch.object(identidades, 'gestionar_conexion', return_value=proceso), \
+            patch.object(identidades, 'execute_values') as guardar:
+        assert cli.main(['catalogo', 'enriquecer']) == 0
+        fila = guardar.call_args.args[2][0]
+    clave, revision, nivel, estado, confianza, candidatos, mbid, edicion = fila
+    assert mbid == registro['mbid'] and clave == 7
+    vinculo = (estado, confianza, nivel, candidatos, mbid, edicion,
+               '2026-01-01', revision, True)
+    campos = [(mbid, mbid, 'titulo', registro['titulo'], 'musicbrainz',
+               'demo', 1, 'CC0-1.0', '2026-01-01', 1.0, 'observado')]
+    consulta = crear_conexion_mock([vinculo], [campos])
+    capsys.readouterr()
+    with patch.object(identidades, 'gestionar_conexion', return_value=consulta):
+        assert cli.main(['catalogo', 'ficha', '--id-cancion', '7']) == 0
+    ficha = json.loads(capsys.readouterr().out)
+    assert ficha['estado'] == 'probable'
+    assert ficha['edicion'] == registro['ediciones'][0]['mbid']
+    assert ficha['metadatos'][0]['valor'] == 'Luz'
+    assert ficha['metadatos'][0]['licencia'] == 'CC0-1.0'

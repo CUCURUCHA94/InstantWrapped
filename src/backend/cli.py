@@ -3,8 +3,21 @@
 #--| Librerias Python
 import argparse
 from datetime import date
+import json
+from pathlib import Path
 import sys
 #--| Mis imports
+from src.backend.catalogo.almacen import (
+    consultar_grabacion, instalar_paquete, obtener_estado,
+)
+from src.backend.catalogo.fuentes import FUENTES
+from src.backend.catalogo.identidades import (
+    consultar_cancion, enriquecer, vincular,
+)
+from src.backend.catalogo.paquetes import (
+    crear_paquete, descargar_paquete, guardar_paquete,
+)
+from src.backend.catalogo.remoto import obtener_entidad
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
@@ -169,7 +182,8 @@ def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
 def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
     for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql',
-                       '4_spotify_cache.sql', '5_spotify_reanudacion.sql'):
+                       '4_spotify_cache.sql', '5_spotify_reanudacion.sql',
+                       '6_catalogo_abierto.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -360,6 +374,76 @@ def comando_calidad(_args: argparse.Namespace) -> None:
         print('Sin duraciones positivas.')
 
 
+#----| Catálogo opcional y separado de los comandos históricos
+def _crear_modulo(args: argparse.Namespace) -> dict:
+    """Convierte una selección pública JSONL en un módulo redistribuible."""
+    with args.origen.open(encoding='utf-8') as archivo:
+        entidades = (json.loads(linea) for linea in archivo)
+        contenido = crear_paquete(args.fuente, args.modulo, args.version,
+                                    entidades)
+    return guardar_paquete(args.destino, contenido)
+
+
+def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
+    """Registra las operaciones explícitas de catálogo de la CLI."""
+    acciones = parser.add_subparsers(dest='accion', required=True)
+    crear = acciones.add_parser('crear', help='Convierte entidades JSONL CC0.')
+    crear.add_argument('fuente', choices=FUENTES)
+    crear.add_argument('origen', type=Path)
+    crear.add_argument('destino', type=Path)
+    crear.add_argument('--modulo', required=True)
+    crear.add_argument('--version', type=_entero_positivo, required=True)
+    crear.set_defaults(operacion=_crear_modulo)
+
+    descargar = acciones.add_parser('descargar', help='Descarga por HTTPS.')
+    descargar.add_argument('url')
+    descargar.add_argument('destino', type=Path)
+    descargar.add_argument('--sha256', required=True)
+    descargar.set_defaults(operacion=lambda a: descargar_paquete(
+        a.url, a.sha256, a.destino))
+    instalar = acciones.add_parser('instalar', help='Instala o actualiza.')
+    instalar.add_argument('archivo', type=Path)
+    instalar.set_defaults(operacion=lambda a: instalar_paquete(a.archivo))
+    estado = acciones.add_parser('estado', help='Muestra el progreso local.')
+    estado.set_defaults(operacion=lambda _: obtener_estado())
+
+    lote = acciones.add_parser('enriquecer', help='Procesa un lote local.')
+    lote.add_argument('--limite', type=_entero_positivo, default=100)
+    lote.add_argument('--id-artista', type=_entero_positivo,
+                      help='Amplía este artista al máximo detalle local.')
+    lote.set_defaults(operacion=lambda a: enriquecer(a.limite, a.id_artista))
+    ficha = acciones.add_parser('ficha', help='Consulta metadatos locales.')
+    selector = ficha.add_mutually_exclusive_group(required=True)
+    selector.add_argument('--mbid')
+    selector.add_argument('--id-cancion', type=_entero_positivo)
+    ficha.set_defaults(operacion=lambda a: consultar_grabacion(a.mbid)
+                       if a.mbid else consultar_cancion(a.id_cancion))
+    manual = acciones.add_parser('vincular', help='Confirma un MBID local.')
+    manual.add_argument('--id-cancion', type=_entero_positivo, required=True)
+    manual.add_argument('--mbid', required=True)
+    manual.set_defaults(operacion=lambda a: vincular(a.id_cancion, a.mbid))
+
+    remoto = acciones.add_parser(
+        'obtener', help='Consulta por ID público en red solo si falta en local.')
+    remoto.add_argument('fuente', choices=FUENTES)
+    remoto.add_argument('identificador', help='MBID de grabación o QID de artista.')
+    remoto.add_argument('--contacto', required=True, help='URL pública HTTPS.')
+    remoto.add_argument('--supervisar', action='store_true',
+                        help='Reanuda una vez si la espera no supera 15 min.')
+    remoto.set_defaults(operacion=lambda a: obtener_entidad(
+        a.fuente, a.identificador, a.contacto, a.supervisar))
+
+
+def comando_catalogo(args: argparse.Namespace) -> int:
+    """Presenta los metadatos, la procedencia y el estado de reanudación."""
+    datos = args.operacion(args)
+    print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+    if args.accion == 'obtener':
+        return {'local': 0, 'pausa': 3, 'ocupado': 3,
+                'interrumpido': 130}.get(datos.get('estado'), 1)
+    return 0
+
+
 #----| Parser principal de argumentos
 def construir_parser() -> argparse.ArgumentParser:
     """Crea y configura el parser principal del CLI."""
@@ -367,7 +451,9 @@ def construir_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest='comando', required=True)
 
     subparsers.add_parser(
-        'init-db', help='Inicializa los esquemas base y de Spotify.')
+        'init-db', help='Inicializa los esquemas base, Spotify y catálogo.')
+    _configurar_catalogo(subparsers.add_parser(
+        'catalogo', help='Gestiona el catálogo abierto sin Spotify Premium.'))
     subparsers.add_parser(
         'spotify-estado', help='Muestra el diagnóstico local de Spotify.')
     subparsers.add_parser(
@@ -471,10 +557,17 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     try:
+        if args.comando == 'catalogo':
+            return comando_catalogo(args)
         funcion = despacho[args.comando]
         funcion(args)
         return 0
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if args.comando == 'catalogo':
+            cli_logger.error('[CATALOGO_ERROR] --> tipo=%s', type(e).__name__)
+            print('Error de catálogo. Revisa los datos, el acceso y la '
+                  'migración 6.', file=sys.stderr)
+            return 1
         if args.comando.startswith('spotify-'):
             cli_logger.error('[CLI_SPOTIFY_ERROR] --> tipo=%s', type(e).__name__)
             print('Error en CLI de Spotify. Revisa la configuración local.',

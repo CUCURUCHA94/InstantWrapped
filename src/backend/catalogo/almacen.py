@@ -1,0 +1,166 @@
+"""Instala y consulta versiones completas del catálogo abierto"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
+from pathlib import Path
+#--| Terceros
+from psycopg2.extras import Json, execute_values
+#--| Mis imports
+from src.backend.catalogo.fuentes import validar_id
+from src.backend.catalogo.paquetes import MAX_BYTES, verificar_paquete
+from src.backend.conexdb import gestionar_conexion
+
+LOCK_CATALOGO = 187946212
+
+
+#----| Escritura serializada e independiente de Spotify
+def _bloquear(cursor) -> None:
+    """Evita calcular vínculos con dos revisiones distintas en un lote."""
+    cursor.execute('SELECT pg_try_advisory_xact_lock(%s)', (LOCK_CATALOGO, ))
+    if not cursor.fetchone()[0]:
+        raise ValueError('Hay una actualización del catálogo activa')
+
+
+def _invalidar_vinculos(cursor, modulo: str, nuevo: int) -> None:
+    """Revisa títulos añadidos o retirados y selecciones manuales afectadas."""
+    cursor.execute("""
+        WITH cambios AS (
+            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo
+            FROM catalogo.registro r JOIN catalogo.paquete p USING (id_paquete)
+            WHERE p.fuente = 'musicbrainz' AND p.modulo = %s
+              AND (p.activo OR p.id_paquete = %s)
+        )
+        UPDATE catalogo.vinculo v SET vigente = FALSE
+        FROM analisis.dim_cancion c
+        WHERE v.id_cancion = c.id_cancion AND v.vigente
+          AND (LOWER(TRIM(c.nombre)) IN (SELECT titulo FROM cambios)
+               OR v.grabacion IN (SELECT mbid FROM cambios))
+    """, (modulo, nuevo))
+
+
+def _instalar(cursor, datos: dict) -> dict:
+    """Activa solo un conjunto completo, conservando la revisión anterior."""
+    _bloquear(cursor)
+    fuente, modulo = datos['fuente'], datos['modulo']
+    version = datos['version']
+    cursor.execute("""
+        SELECT p.version, p.sha256 FROM catalogo.paquete p
+        WHERE p.fuente = %s AND p.modulo = %s AND p.activo
+    """, (fuente, modulo))
+    anterior = cursor.fetchone()
+    resultado = {'fuente': fuente, 'modulo': modulo, 'version': version}
+    if anterior:
+        if anterior == (version, datos['sha256']):
+            return {**resultado, 'estado': 'vigente'}
+        if anterior[0] >= version:
+            raise ValueError('Versión antigua o reutilizada con otros datos')
+
+    cursor.execute("""
+        INSERT INTO catalogo.paquete
+            (fuente, modulo, version, licencia, fecha, sha256, cantidad)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING id_paquete
+    """, (fuente, modulo, version, datos['licencia'], datos['fecha'],
+          datos['sha256'], datos['cantidad']))
+    nuevo = cursor.fetchone()[0]
+    filas = ((nuevo, ficha.get('qid', ficha['mbid']), ficha['mbid'], Json(ficha))
+             for ficha in datos['registros'])
+    execute_values(cursor, """
+        INSERT INTO catalogo.registro (id_paquete, identificador, mbid, datos)
+        VALUES %s
+    """, filas, page_size=500)
+    cursor.execute("""
+        SELECT COUNT(*)::BIGINT FROM catalogo.registro r
+        WHERE r.id_paquete = %s
+    """, (nuevo, ))
+    if cursor.fetchone()[0] != datos['cantidad']:
+        raise ValueError('Instalación incompleta')
+    if fuente == 'musicbrainz':
+        _invalidar_vinculos(cursor, modulo, nuevo)
+    cursor.execute("""
+        UPDATE catalogo.paquete SET activo = FALSE
+        WHERE fuente = %s AND modulo = %s AND activo
+    """, (fuente, modulo))
+    cursor.execute("""
+        UPDATE catalogo.paquete SET activo = TRUE WHERE id_paquete = %s
+    """, (nuevo, ))
+    return {**resultado, 'estado': 'instalado'}
+
+
+def instalar_paquete(ruta: Path) -> dict:
+    """Verifica el archivo antes de abrir la transacción de actualización."""
+    with ruta.open('rb') as archivo:
+        datos = verificar_paquete(archivo.read(MAX_BYTES + 1))
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            return _instalar(cursor, datos)
+
+
+#----| Consulta sin historial ni acceso a proveedores
+def obtener_estado() -> dict:
+    """Informa de la cobertura parcial, las pausas y el progreso vigente."""
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                SELECT p.fuente, p.modulo, p.version, p.fecha, p.cantidad
+                FROM catalogo.paquete p WHERE p.activo
+                ORDER BY p.fuente, p.modulo
+            """)
+            modulos = cursor.fetchall()
+            cursor.execute("""
+                SELECT CASE WHEN v.vigente THEN v.estado ELSE 'pendiente' END,
+                       COUNT(*)::BIGINT FROM catalogo.vinculo v
+                GROUP BY 1
+            """)
+            resumen = dict(cursor.fetchall())
+            cursor.execute("""
+                SELECT t.fuente, t.reanudar_desde FROM catalogo.pausa t
+                WHERE t.reanudar_desde > CURRENT_TIMESTAMP
+            """)
+            pausas = dict(cursor.fetchall())
+    claves = ('fuente', 'modulo', 'version', 'fecha', 'cantidad')
+    return {'modulos': [dict(zip(claves, fila)) for fila in modulos],
+            'vinculos': resumen, 'pausas': pausas, 'catalogo_completo': False}
+
+
+def _obtener_campos(cursor, mbids: list[str], fuente: str,
+                    campos: list[str]) -> list[dict]:
+    """Conserva las evidencias de cada módulo sin mezclar valores en conflicto."""
+    cursor.execute("""
+        SELECT m.mbid::TEXT, m.identificador, m.campo, m.valor, m.fuente,
+               m.modulo, m.version, m.licencia, m.fecha,
+               m.confianza::DOUBLE PRECISION, m.estado
+        FROM catalogo.v_metadato m
+        WHERE m.mbid = ANY(%s::uuid[]) AND m.fuente = %s
+          AND m.campo = ANY(%s)
+        ORDER BY m.mbid, m.fecha DESC, m.modulo, m.identificador, m.campo
+    """, (mbids, fuente, campos))
+    claves = ('mbid', 'identificador', 'campo', 'valor', 'fuente', 'modulo',
+              'version', 'licencia', 'fecha', 'confianza', 'estado')
+    return [dict(zip(claves, fila)) for fila in cursor.fetchall()]
+
+
+def _obtener_ficha(cursor, mbid: str, nivel: int) -> list[dict]:
+    """Amplía la identidad con duración, ediciones, obras y Wikidata."""
+    campos = ['mbid', 'titulo', 'creditos']
+    grupos = (['duracion_ms', 'isrc'], ['ediciones'], ['obras'])
+    for grupo in grupos[:nivel]:
+        campos.extend(grupo)
+    datos = _obtener_campos(cursor, [mbid], 'musicbrainz', campos)
+    if nivel >= 4:
+        artistas = {a['mbid'] for d in datos if d['campo'] == 'creditos'
+                    for a in d['valor']}
+        if artistas:
+            datos.extend(_obtener_campos(
+                cursor, sorted(artistas), 'wikidata',
+                ['qid', 'etiqueta', 'idioma_etiqueta']))
+    return datos
+
+
+def consultar_grabacion(mbid: str) -> dict:
+    """Consulta directamente el catálogo aunque no haya escuchas importadas."""
+    validar_id('musicbrainz', mbid)
+    with gestionar_conexion() as conexion:
+        conexion.set_session(isolation_level='REPEATABLE READ', readonly=True)
+        with conexion.cursor() as cursor:
+            datos = _obtener_ficha(cursor, mbid, 4)
+    return {'metadatos': datos, 'catalogo_completo': False}
