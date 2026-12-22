@@ -13,6 +13,8 @@ from src.backend.spotify.spotify import (
     ClienteSpotify,
     CuotaExcedida,
     EsperaExcesiva,
+    PermisoSpotify,
+    _comprobar_espera_cache,
     consultar_y_cachear,
     encolar,
     extraer_id_spotify,
@@ -299,9 +301,9 @@ def _limpiar_salida() -> None:
         try:
             operacion()
         except Exception as error:
-            enriquecimiento_logger.exception(
+            enriquecimiento_logger.error(
                 '[LIMPIEZA_FALLIDA] --> operacion=%s error=%s',
-                nombre, error)
+                nombre, type(error).__name__)
 
 
 def ejecutar_enriquecimiento(
@@ -356,6 +358,8 @@ def ejecutar_enriquecimiento(
 
                 try:
                     _comprobar_parada(evento_parada)
+                    aplicar_cache()
+                    _comprobar_espera_cache()
                     reintentar_errores()
                     _comprobar_parada(evento_parada)
                     if not settings.SPOTIFY_CLIENT_ID or not settings.SPOTIFY_CLIENT_SECRET:
@@ -363,7 +367,7 @@ def ejecutar_enriquecimiento(
                             'Faltan credenciales de Spotify configuradas')
                     cliente = ClienteSpotify(
                         settings.SPOTIFY_CLIENT_ID,
-                        settings.SPOTIFY_CLIENT_SECRET)
+                        settings.SPOTIFY_CLIENT_SECRET, evento_parada)
 
                     _encolar_canciones(limite_canciones, evento_parada)
                     _procesar_tipo(
@@ -406,7 +410,11 @@ def ejecutar_enriquecimiento(
                     enriquecimiento_logger.error(
                         '[LIMITE_ERRORES] --> alcanzados %s errores consecutivos',
                         errores_seguidos['total'])
-                except (_ParadaSolicitada, KeyboardInterrupt):
+                except PermisoSpotify:
+                    codigo_salida = 3
+                    enriquecimiento_logger.error(
+                        '[PERMISO_SPOTIFY] --> Permisos insuficientes')
+                except (_ParadaSolicitada, InterruptedError, KeyboardInterrupt):
                     codigo_salida = 130
                     enriquecimiento_logger.info(
                         '[PARADA_SOLICITADA] --> se terminará limpiamente')
@@ -425,11 +433,12 @@ def ejecutar_enriquecimiento(
                                     '[LOCK_NO_LIBERADO] --> id=%s',
                                     _LOCK_ADVISORY_ID)
                         except Exception as error:
-                            enriquecimiento_logger.exception(
-                                '[ERROR_LIBERANDO_LOCK] --> %s', error)
+                            enriquecimiento_logger.error(
+                                '[ERROR_LIBERANDO_LOCK] --> %s',
+                                type(error).__name__)
             except Exception as error:
-                enriquecimiento_logger.exception(
-                    '[ERROR_INESPERADO] --> %s', error)
+                enriquecimiento_logger.error('[ERROR_INESPERADO] --> %s',
+                                            type(error).__name__)
                 raise
     finally:
         for senal, manejador in manejadores_anteriores.items():

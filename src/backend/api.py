@@ -39,12 +39,19 @@ def _consultar_bd(consulta: Callable[[], Any]) -> Any:
     """Ejecuta una consulta y no filtra detalles internos de PostgreSQL."""
     try:
         return consulta()
-    except psycopg2.Error as error:
+    except psycopg2.Error:
         api_logger.error('[API_BD_ERROR] --> Fallo al consultar PostgreSQL')
         raise HTTPException(
             status_code=503,
             detail='La base de datos no esta disponible.',
-        ) from error
+        ) from None
+    except Exception as error:
+        api_logger.error('[API_ERROR] --> Tipo de error: %s',
+                         type(error).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail='No se pudo completar la consulta.',
+        ) from None
 
 
 #----| Comprobacion de disponibilidad de la API y su base de datos

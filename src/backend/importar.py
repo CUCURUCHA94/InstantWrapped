@@ -7,8 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 #--| Terceros
-import psycopg2
-from psycopg2.extras import execute_batch
+from psycopg2.extras import execute_values
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
@@ -24,14 +23,6 @@ BATCH_DEF: int = 5000
 ## -- ## -- ## -- ## --| FUNCIONES PRIVADAS |-- ## -- ## -- ## -- ##
 
 
-#----| Obtiene el total actual de filas en raw.reproducciones
-def _contar_filas_raw(cursor) -> int:
-    """Devuelve el número de filas en raw.reproducciones."""
-    cursor.execute('SELECT COUNT(*) FROM raw.reproducciones')
-    fila = cursor.fetchone()
-    return fila[0] if fila else 0
-
-
 #----| Inserta un lote de eventos en raw.reproducciones con ON CONFLICT
 def _insertar_lote_raw(cursor, lote: list[tuple]) -> int:
     """Inserta un lote y devuelve filas realmente insertadas.
@@ -43,6 +34,8 @@ def _insertar_lote_raw(cursor, lote: list[tuple]) -> int:
     Returns:
         int: Filas insertadas (ignora duplicados por hash_evento).
     """
+    if not lote:
+        return 0
     sql = """
         INSERT INTO raw.reproducciones (
             ts, platform, ms_played, conn_country,
@@ -51,13 +44,12 @@ def _insertar_lote_raw(cursor, lote: list[tuple]) -> int:
             reason_start, reason_end, shuffle, skipped,
             offline, offline_timestamp, incognito_mode
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES %s
         ON CONFLICT (hash_evento) DO NOTHING
+        RETURNING 1
     """
-    antes = _contar_filas_raw(cursor)
-    execute_batch(cursor, sql, lote)
-    despues = _contar_filas_raw(cursor)
-    return despues - antes
+    filas = execute_values(cursor, sql, lote, page_size=len(lote), fetch=True)
+    return len(filas)
 
 
 #----| Extrae los 15 campos tipados de un evento JSON de Spotify
@@ -101,20 +93,14 @@ def _procesar_lote_transaccion(lote: list[tuple]) -> tuple[int, int]:
 ## -- ## -- ## -- ## --| FUNCIONES PUBLICAS |-- ## -- ## -- ## -- ##
 
 
-#----| Importa archivos JSON de historial de Spotify a raw.reproducciones
-def importar_historial_json(
+#----| Importa lotes compartidos y conserva el resultado de cada archivo
+def _importar_directorio(
     ruta_directorio: str | Path,
-    tamano_lote: int = BATCH_DEF,
-) -> dict[str, int]:
-    """Importa todos los JSON de un directorio a raw.reproducciones.
-
-    Args:
-        ruta_directorio: Ruta al directorio con archivos JSON de Spotify.
-        tamano_lote: Cantidad de eventos procesados por transacción.
-
-    Returns:
-        Dict con 'archivos', 'eventos_leidos', 'eventos_insertados', 'duplicados'.
-    """
+    tamano_lote: int,
+) -> tuple[dict[str, int], dict[Path, tuple[int, int]]]:
+    """Devuelve el resumen y las huellas de los archivos completos."""
+    if tamano_lote <= 0:
+        raise ValueError('El tamaño de lote debe ser positivo')
     ruta = Path(ruta_directorio)
     if not ruta.exists() or not ruta.is_dir():
         importar_logger.error('[IMPORTAR] --> Directorio no existe: %s', ruta)
@@ -123,48 +109,136 @@ def importar_historial_json(
     archivos_json = sorted(ruta.glob('*.json'))
     if not archivos_json:
         importar_logger.warning('[IMPORTAR] --> Sin archivos JSON en: %s', ruta)
-        return {'archivos': 0, 'eventos_leidos': 0, 'eventos_insertados': 0, 'duplicados': 0}
+        return ({'archivos': 0, 'eventos_leidos': 0, 'eventos_insertados': 0,
+                'duplicados': 0}, {})
 
     total_leidos = 0
     total_insertados = 0
     lote: list[tuple] = []
+    origenes_lote: list[Path] = []
+    leidos_por_archivo: dict[Path, int] = {}
+    confirmados: dict[Path, int] = {}
+    candidatos: dict[Path, tuple[int, int]] = {}
 
     for archivo in archivos_json:
+        if archivo.is_symlink() or not archivo.is_file():
+            importar_logger.warning('[IMPORTAR] --> Archivo no admitido: %s',
+                                    archivo.name)
+            continue
         try:
+            estado = archivo.stat()
+            huella = (estado.st_size, estado.st_mtime_ns)
             with open(archivo, 'r', encoding='utf-8') as f:
                 datos = json.load(f)
-        except json.JSONDecodeError as e:
-            importar_logger.warning('[IMPORTAR] --> JSON inválido %s: %s', archivo.name, e)
+            estado = archivo.stat()
+            if huella != (estado.st_size, estado.st_mtime_ns):
+                importar_logger.warning('[IMPORTAR] --> Archivo modificado: %s',
+                                        archivo.name)
+                continue
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            importar_logger.warning('[IMPORTAR] --> Archivo inválido %s: %s',
+                                    archivo.name, type(error).__name__)
             continue
 
         if not isinstance(datos, list):
             importar_logger.warning('[IMPORTAR] --> %s no es lista, se omite', archivo.name)
             continue
 
+        omitidos = 0
+        leidos_por_archivo[archivo] = 0
         for evento in datos:
-            if not isinstance(evento, dict):
-                continue
-            if not evento.get('ts'):
+            if not isinstance(evento, dict) or not evento.get('ts'):
+                omitidos += 1
                 continue
             lote.append(_extraer_campos_raw(evento))
+            origenes_lote.append(archivo)
+            leidos_por_archivo[archivo] += 1
             if len(lote) >= tamano_lote:
                 leidos, insertados = _procesar_lote_transaccion(lote)
                 total_leidos += leidos
                 total_insertados += insertados
+                for origen in origenes_lote:
+                    confirmados[origen] = confirmados.get(origen, 0) + 1
                 lote = []
+                origenes_lote = []
+
+        if omitidos or not datos:
+            importar_logger.warning(
+                '[IMPORTAR] --> %s conserva el original. Omitidos: %s',
+                archivo.name, omitidos)
+        else:
+            candidatos[archivo] = huella
 
     if lote:
         leidos, insertados = _procesar_lote_transaccion(lote)
         total_leidos += leidos
         total_insertados += insertados
+        for origen in origenes_lote:
+            confirmados[origen] = confirmados.get(origen, 0) + 1
 
     duplicados = total_leidos - total_insertados
     importar_logger.info('[IMPORTAR] --> Archivos: %d, Leidos: %d, Insertados: %d, Duplicados: %d',
                          len(archivos_json), total_leidos, total_insertados, duplicados)
-    return {'archivos': len(archivos_json),
-            'eventos_leidos': total_leidos,
-            'eventos_insertados': total_insertados,
-            'duplicados': duplicados}
+    completos = {
+        archivo: huella for archivo, huella in candidatos.items()
+        if leidos_por_archivo[archivo] > 0
+        and confirmados.get(archivo, 0) == leidos_por_archivo[archivo]
+    }
+    return ({'archivos': len(archivos_json), 'eventos_leidos': total_leidos,
+             'eventos_insertados': total_insertados, 'duplicados': duplicados},
+            completos)
+
+
+#----| Mueve un archivo completo sin reemplazar destinos existentes
+def _mover_sin_sobrescribir(archivo: Path, carpeta: Path,
+                            huella: tuple[int, int]) -> None:
+    """Copia a un nombre libre y retira el origen solo si sigue intacto."""
+    estado = archivo.stat()
+    if (estado.st_size, estado.st_mtime_ns) != huella or archivo.is_symlink():
+        raise OSError('El archivo de origen cambió')
+    numero = 0
+    while True:
+        nombre = (archivo.name if numero == 0 else
+                  f'{archivo.stem} ({numero}){archivo.suffix}')
+        destino = carpeta / nombre
+        try:
+            salida = destino.open('xb')
+            break
+        except FileExistsError:
+            numero += 1
+
+    try:
+        with salida, archivo.open('rb') as entrada:
+            shutil.copyfileobj(entrada, salida)
+        estado = archivo.stat()
+        if (estado.st_size, estado.st_mtime_ns) != huella:
+            raise OSError('El archivo de origen cambió durante la copia')
+    except Exception:
+        destino.unlink(missing_ok=True)
+        raise
+
+    archivo.unlink()
+    importar_logger.info('[ARCHIVO_MOVIDO] --> %s -> %s', archivo.name, destino)
+
+
+## -- ## -- ## -- ## --| FUNCIONES PUBLICAS |-- ## -- ## -- ## -- ##
+
+
+#----| Importa archivos JSON de historial de Spotify a raw.reproducciones
+def importar_historial_json(
+    ruta_directorio: str | Path,
+    tamano_lote: int = BATCH_DEF,
+) -> dict[str, int]:
+    """Importa los JSON y devuelve los conteos de eventos y duplicados.
+
+    Args:
+        ruta_directorio: Ruta al directorio con archivos JSON de Spotify.
+        tamano_lote: Cantidad de eventos procesados por transacción.
+    Returns:
+        Dict con archivos, eventos leídos, insertados y duplicados.
+    """
+    resultado, _ = _importar_directorio(ruta_directorio, tamano_lote)
+    return resultado
 
 
 #----| Entrada principal CLI: importar desde ENTR_DIR y mover a PROC_DIR
@@ -177,17 +251,18 @@ def importar_json_entrante(
     """Importa todos los .json de ENTR_DIR y opcionalmente los mueve a PROC_DIR."""
     origen = Path(carpeta_entrada or settings.ENTR_DIR)
     destino_base = Path(carpeta_procesado or settings.PROC_DIR)
-    archivos_json = sorted(origen.glob('*.json'))
+    resultado, completos = _importar_directorio(origen, tamano_lote)
 
-    resultado = importar_historial_json(origen, tamano_lote=tamano_lote)
-
-    if mover_procesados and archivos_json:
+    if mover_procesados and completos:
+        if origen.resolve() == destino_base.resolve():
+            importar_logger.warning('[IMPORTAR] --> Origen y destino coinciden')
+            return resultado['eventos_insertados']
         destino_base.mkdir(parents=True, exist_ok=True)
-        for archivo in archivos_json:
-            destino = destino_base / archivo.name
-            if destino.exists():
-                destino.unlink()
-            shutil.move(str(archivo), str(destino))
-            importar_logger.info('[ARCHIVO_MOVIDO] --> %s -> %s', archivo.name, destino)
+        for archivo, huella in completos.items():
+            try:
+                _mover_sin_sobrescribir(archivo, destino_base, huella)
+            except OSError as error:
+                importar_logger.error('[ARCHIVO_NO_MOVIDO] --> %s: %s',
+                                      archivo.name, type(error).__name__)
 
     return resultado['eventos_insertados']

@@ -63,6 +63,8 @@ def _id_desde_clave(clave: str, tipo: str) -> Optional[str]:
                 return partes_ruta[indice + 1] or None
 
     partes: List[str] = texto.split(':')
+    if len(partes) == 2 and partes[0] in (tipo, 'artist_albums', 'album_tracks'):
+        return partes[1] or None
     if tipo in partes:
         indice: int = partes.index(tipo)
         if indice + 1 < len(partes):
@@ -171,19 +173,22 @@ def _aplicar_track(cursor: Any, spotify_id: Optional[str],
     """Aplica una respuesta de tipo track."""
     uri_cancion: Optional[str] = _uri(
         spotify_id or datos.get('uri') or datos.get('id'), 'track')
-    if not uri_cancion:
-        return
+    uri_respuesta = _uri(datos.get('uri') or datos.get('id'), 'track')
+    if not uri_cancion or not uri_respuesta or uri_respuesta != uri_cancion:
+        raise ValueError('Respuesta de canción sin destino válido')
 
     external_ids: Dict[str, Any] = datos.get('external_ids') or {}
     cursor.execute("""
         UPDATE analisis.dim_cancion
-        SET duracion_ms = %s,
-            explicita = %s,
-            numero_pista = %s,
-            isrc = %s,
+        SET duracion_ms = COALESCE(
+                CASE WHEN %s::INT > 0 THEN %s::INT END, duracion_ms),
+            explicita = COALESCE(%s, explicita),
+            numero_pista = COALESCE(%s, numero_pista),
+            isrc = COALESCE(%s, isrc),
             enriquecida_api = TRUE
         WHERE uri_original = %s
     """, (
+        datos.get('duration_ms'),
         datos.get('duration_ms'),
         datos.get('explicit'),
         datos.get('track_number'),
@@ -199,7 +204,7 @@ def _aplicar_track(cursor: Any, spotify_id: Optional[str],
     """, (uri_cancion,))
     fila_cancion = cursor.fetchone()
     if not fila_cancion:
-        return
+        raise ValueError('No existe la canción de destino')
     id_cancion: int = int(fila_cancion[0])
 
     ids_artistas: List[int] = []
@@ -316,21 +321,29 @@ def _aplicar_artist(cursor: Any, spotify_id: Optional[str],
     datos_artista: Dict[str, Any] = dict(datos)
     if not datos_artista.get('id') and spotify_id:
         datos_artista['id'] = _extraer_id(spotify_id, 'artist')
-    _asegurar_artista(cursor, datos_artista)
+    if _asegurar_artista(cursor, datos_artista) is None:
+        raise ValueError('No se pudo identificar el artista de destino')
 
 
 def _aplicar_artist_albums(cursor: Any, clave: str,
                            datos: Dict[str, Any]) -> None:
     """Inserta o actualiza el catálogo de álbumes de un artista."""
     uri_artista: Optional[str] = _uri(_id_desde_clave(clave, 'artist'), 'artist')
-    items: List[Dict[str, Any]] = datos.get('items') or []
+    items = datos.get('items')
+    if not uri_artista or not isinstance(items, list):
+        raise ValueError('Catálogo de artista incompleto')
+    cursor.execute("""
+        SELECT 1 FROM analisis.dim_artista WHERE spotify_uri = %s LIMIT 1
+    """, (uri_artista,))
+    if not cursor.fetchone():
+        raise ValueError('No existe el artista de destino')
     filas: List[Tuple[Any, ...]] = []
     for item in items:
         if not isinstance(item, dict):
-            continue
+            raise ValueError('Álbum de catálogo inválido')
         uri_album: Optional[str] = _uri(item.get('uri') or item.get('id'), 'album')
-        if not uri_artista or not uri_album:
-            continue
+        if not uri_album or not _nombre(item.get('name')):
+            raise ValueError('Álbum de catálogo sin identificador o nombre')
         filas.append((
             uri_artista,
             uri_album,
@@ -362,14 +375,21 @@ def _aplicar_album_tracks(cursor: Any, clave: str,
                           datos: Dict[str, Any]) -> None:
     """Inserta o actualiza el catálogo de canciones de un álbum."""
     uri_album: Optional[str] = _uri(_id_desde_clave(clave, 'album'), 'album')
-    items: List[Dict[str, Any]] = datos.get('items') or []
+    items = datos.get('items')
+    if not uri_album or not isinstance(items, list):
+        raise ValueError('Catálogo de álbum incompleto')
+    cursor.execute("""
+        SELECT 1 FROM analisis.catalogo_album WHERE spotify_uri = %s LIMIT 1
+    """, (uri_album,))
+    if not cursor.fetchone():
+        raise ValueError('No existe el álbum de destino')
     filas: List[Tuple[Any, ...]] = []
     for item in items:
         if not isinstance(item, dict):
-            continue
+            raise ValueError('Canción de catálogo inválida')
         uri_cancion: Optional[str] = _uri(item.get('uri') or item.get('id'), 'track')
-        if not uri_album or not uri_cancion:
-            continue
+        if not uri_cancion or not _nombre(item.get('name')):
+            raise ValueError('Canción de catálogo sin identificador o nombre')
         uris_artistas: List[str] = []
         for datos_artista in item.get('artists') or []:
             if not isinstance(datos_artista, dict):
@@ -401,7 +421,9 @@ def _aplicar_album_tracks(cursor: Any, clave: str,
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (spotify_uri) DO UPDATE SET
                 nombre = EXCLUDED.nombre,
-                duracion_ms = EXCLUDED.duracion_ms,
+                duracion_ms = COALESCE(
+                    CASE WHEN EXCLUDED.duracion_ms > 0 THEN EXCLUDED.duracion_ms END,
+                    analisis.catalogo_cancion.duracion_ms),
                 explicita = EXCLUDED.explicita,
                 numero_pista = EXCLUDED.numero_pista,
                 uri_album = EXCLUDED.uri_album,
@@ -415,6 +437,8 @@ def _aplicar_fila(cursor: Any, fila: Tuple[Any, ...]) -> None:
     tipo: str = str(fila[1])
     spotify_id: Optional[str] = fila[2] if fila[2] is not None else None
     datos: Dict[str, Any] = _decodificar_respuesta(fila[3])
+    if not datos:
+        raise ValueError('Respuesta de caché vacía o inválida')
 
     if tipo == 'track':
         _aplicar_track(cursor, spotify_id, datos)
@@ -501,7 +525,7 @@ def aplicar_cache(tipo: Optional[str] = None,
             aplicadas += 1
         except Exception as error:
             spotify_logger.error(
-                '[FILA_CACHE_FALLIDA] --> clave=%s tipo=%s spotify_id=%s error=%s',
-                fila[0], fila[1], fila[2], error)
+                '[FILA_CACHE_FALLIDA] --> clave=%s tipo=%s error=%s',
+                fila[0], fila[1], type(error).__name__)
 
     return aplicadas

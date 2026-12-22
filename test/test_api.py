@@ -329,3 +329,15 @@ def test_api_cancion_vacia_no_encontrada(
     respuesta = cliente.get('/api/v1/canciones/99/estadisticas')
 
     assert respuesta.status_code == 404
+
+
+#----| Sanitización de errores inesperados
+@patch('src.backend.api.obtener_estadisticas_generales')
+def test_api_error_inesperado_sin_detalles(consulta: MagicMock,
+                                          caplog: pytest.LogCaptureFixture) -> None:
+    """Oculta detalles internos en la respuesta y en el registro."""
+    consulta.side_effect = ValueError('detalle privado simulado')
+    respuesta = cliente.get('/api/v1/analisis/general')
+    assert respuesta.status_code == 500
+    assert respuesta.json() == {'detail': 'No se pudo completar la consulta.'}
+    assert 'detalle privado simulado' not in caplog.text

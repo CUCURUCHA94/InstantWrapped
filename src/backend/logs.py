@@ -7,10 +7,11 @@ from pathlib import Path
 import logging
 import atexit
 import queue
+import sys
 #--| Terceros
 from psycopg2.extensions import connection as PgConnection
 #--| Mis imports
-from config.settings import settings
+from config.settings import MODO_PRUEBA, settings
 log_queue: queue.Queue = queue.Queue(-1)
 
 
@@ -41,7 +42,8 @@ class PostgresHandler(logging.Handler):
         from src.backend.conexdb import crear_conexion
         if self.conn is None or self.conn.closed != 0:
             #Reutilizamos la función centralizada con un timeout de 3s para logs
-            nueva_conexion = crear_conexion(connect_timeout=3)
+            nueva_conexion = crear_conexion(connect_timeout=3,
+                                             registrar_error=False)
             nueva_conexion.autocommit = True
             self.conn = nueva_conexion
         assert self.conn is not None
@@ -60,20 +62,20 @@ class PostgresHandler(logging.Handler):
         try:
             conn: PgConnection = self._obtener_conexion()  #Obtiene la conexion
             datos: List[Tuple[str, str,
-                              str]] = [(record.levelname, record.name,
+                                str]] = [(record.levelname, record.name,
                                         record.getMessage())]  #Formatea datos
             with conn.cursor() as cursor:
                 query: str = ('INSERT INTO logs.logs (nivel, modulo, mensaje) '
-                              'VALUES (%s, %s, %s);')
+                                'VALUES (%s, %s, %s);')
                 cursor.executemany(query, datos)  #Ejecuta la insercion
-        except Exception as e:  #Forzamos cierre y limpieza si la conexión quedó en mal estado
+        except Exception:  #Forzamos cierre si la conexión quedó en mal estado
             if self.conn is not None and self.conn.closed == 0:
                 try:
                     self.conn.close()
                 except Exception:
                     pass
             self.conn = None
-            print(f'[FALLO_LOG] --> Error escribiendo en PostgreSQL: {e}')
+            sys.stderr.write('[FALLO_LOG] --> Error escribiendo en PostgreSQL\n')
 
     #----| Cerrar conexión
     def close(self) -> None:
@@ -90,13 +92,15 @@ class PostgresHandler(logging.Handler):
 #----| Instancia única del handler y del listener en segundo plano
 _pg_handler: PostgresHandler = PostgresHandler()
 _listener: QueueListener = QueueListener(log_queue, _pg_handler)
-_listener.start()
+if not MODO_PRUEBA:
+    _listener.start()
 
 
 #----| Cierre ordenado al finalizar el proceso
 def _cerrar_sistema_logs() -> None:
     """Detiene el listener de la cola y cierra el handler al salir del proceso."""
-    _listener.stop()
+    if not MODO_PRUEBA:
+        _listener.stop()
     _pg_handler.close()
 
 
@@ -106,7 +110,7 @@ atexit.register(_cerrar_sistema_logs)
 ## -- ## -- ## -- ## --| LOGGER |-- ## -- ## -- ## -- ##
 #----| Loggers híbridos
 def logger_personalizado(nombre_logger: str,
-                         archivo_log: str) -> logging.Logger:
+                            archivo_log: str) -> logging.Logger:
     """Crea o recupera un logger con salida a archivo local y cola a PostgreSQL.
     Evita duplicar handlers si el logger ya fue configurado previamente.
 

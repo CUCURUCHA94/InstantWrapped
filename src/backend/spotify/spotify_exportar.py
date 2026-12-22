@@ -62,7 +62,7 @@ def exportar_cache(destino: Optional[Path] = None) -> Path:
     carpeta = Path(destino) if destino is not None else _directorio_exportacion()
     carpeta.mkdir(parents=True, exist_ok=True)
     marca_tiempo = datetime.now().strftime('%Y%m%d_%H%M%S')
-    ruta_final = carpeta / f'cache_{marca_tiempo}.jsonl'
+    ruta_final = carpeta / f'cache_{marca_tiempo}_{uuid.uuid4().hex}.jsonl'
 
     archivo_temporal = tempfile.NamedTemporaryFile(
         mode='w',
@@ -97,18 +97,12 @@ def exportar_cache(destino: Optional[Path] = None) -> Path:
                             archivo_temporal.write(
                                 json.dumps(registro, ensure_ascii=False) + '\n')
 
-        ruta_temporal.replace(ruta_final)
+        if ruta_final.exists():
+            raise FileExistsError('Ya existe una exportación con ese nombre')
+        ruta_temporal.rename(ruta_final)
     except Exception:
         ruta_temporal.unlink(missing_ok=True)
         raise
-
-    exports = sorted(
-        carpeta.glob('cache_*.jsonl'),
-        key=lambda ruta: (ruta.stat().st_mtime_ns, ruta.name),
-        reverse=True,
-    )
-    for antiguo in exports[3:]:
-        antiguo.unlink()
 
     export_logger.info('[CACHE_EXPORTADA] --> %s', ruta_final)
     return ruta_final
@@ -126,26 +120,29 @@ def _insertar_lote_cache(lote: List[Tuple[Any, ...]]) -> int:
         return 0
 
     consulta = """
-        INSERT INTO cache_spotify.peticion (
+        INSERT INTO cache_spotify.peticion AS existente (
             clave, tipo, spotify_id, estado, respuesta, intentos,
             ultimo_error, prioridad, aplicada
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, FALSE)
         ON CONFLICT (clave) DO UPDATE SET
-            tipo = EXCLUDED.tipo,
-            spotify_id = EXCLUDED.spotify_id,
             estado = EXCLUDED.estado,
             respuesta = EXCLUDED.respuesta,
-            intentos = EXCLUDED.intentos,
-            ultimo_error = EXCLUDED.ultimo_error,
-            prioridad = EXCLUDED.prioridad,
+            intentos = GREATEST(existente.intentos, EXCLUDED.intentos),
+            ultimo_error = NULL,
+            prioridad = GREATEST(existente.prioridad, EXCLUDED.prioridad),
             aplicada = FALSE,
             actualizado = NOW()
+        WHERE existente.estado IN ('pendiente', 'error')
+            AND EXCLUDED.estado = 'ok'
+            AND jsonb_typeof(EXCLUDED.respuesta) = 'object'
+            AND EXCLUDED.respuesta <> '{}'::jsonb
     """
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             cursor.executemany(consulta, lote)
-    return len(lote)
+            insertadas = cursor.rowcount
+    return insertadas
 
 
 #----| Importar JSONL por lotes
@@ -205,8 +202,8 @@ def exportar_csv(carpeta: Optional[Path] = None) -> Path:
     carpeta_base = (Path(carpeta) if carpeta is not None else
                     _directorio_exportacion())
     marca_tiempo = datetime.now().strftime('%Y%m%d_%H%M%S')
-    carpeta_destino = carpeta_base / f'csv_{marca_tiempo}'
-    carpeta_destino.mkdir(parents=True, exist_ok=True)
+    carpeta_destino = carpeta_base / f'csv_{marca_tiempo}_{uuid.uuid4().hex}'
+    carpeta_destino.mkdir(parents=True, exist_ok=False)
 
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -216,7 +213,7 @@ def exportar_csv(carpeta: Optional[Path] = None) -> Path:
                     f'COPY analisis.{tabla} TO STDOUT '
                     'WITH (FORMAT CSV, HEADER TRUE)'
                 )
-                with ruta_csv.open('w', encoding='utf-8', newline='') as archivo:
+                with ruta_csv.open('x', encoding='utf-8', newline='') as archivo:
                     cursor.copy_expert(consulta, archivo)
 
     export_logger.info('[CSV_EXPORTADOS] --> %s', carpeta_destino)

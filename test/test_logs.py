@@ -5,7 +5,7 @@ from pathlib import Path
 import logging
 #--| Terceros
 from logging.handlers import QueueHandler
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import pytest
 #--| Mis imports
 from src.backend.logs import PostgresHandler, logger_personalizado
@@ -119,6 +119,23 @@ def test_postgres_errores(capsys: pytest.CaptureFixture[str]) -> None:
                                                     exc_info=None)
     handler.emit(registro)
 
-    salida: str = capsys.readouterr().out
+    salida: str = capsys.readouterr().err
     assert '[FALLO_LOG]' in salida
     assert handler.conn is None
+
+
+#----| Fallo al conectar sin volver a la cola
+def test_postgres_conexion_fallida_no_encola(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    """Evita recursión y detalles privados al fallar la conexión del handler."""
+    handler = PostgresHandler()
+    registro = logging.LogRecord('PRUEBA', logging.ERROR, __file__, 1,
+                                 'Mensaje local', (), None)
+    with patch('src.backend.conexdb.psycopg2.connect',
+               side_effect=RuntimeError('detalle privado')):
+        with patch('src.backend.logs.log_queue.put') as encolar:
+            handler.emit(registro)
+    encolar.assert_not_called()
+    salida = capsys.readouterr().err
+    assert '[FALLO_LOG]' in salida
+    assert 'detalle privado' not in salida

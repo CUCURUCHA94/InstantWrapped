@@ -1,245 +1,179 @@
-"""Test del importador de historial JSON a raw.reproducciones."""
-## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+"""Verifica la importación y la conservación de archivos originales"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ## -- ## -- ##
 #--| Librerias Python
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 import json
-from typing import Any
-from unittest.mock import MagicMock, patch, call
 #--| Terceros
-from psycopg2.extras import execute_batch
+import pytest
 #--| Mis imports
-from src.backend.importar import importar_historial_json
+from src.backend import importar
 
 
-#----| Test de importación exitosa sin duplicados
-@patch('src.backend.importar.gestionar_conexion')
-@patch('src.backend.importar.execute_batch')
-def test_importar_historial_json_sin_duplicados(mock_execute_batch: MagicMock,
-                                                 mock_conexion: MagicMock,
-                                                 tmp_path: Path) -> None:
-    """Importa JSON válidos y devuelve conteos correctos sin duplicados."""
-    mock_cursor = MagicMock()
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-    mock_conexion.return_value.__enter__.return_value = mock_conn
+#----| Almacén simulado con transacciones y deduplicación
+class _AlmacenPrueba:
+    """Simula las filas insertadas mediante la clave de raw.reproducciones."""
 
-    # Simula conteo de filas antes/después para _insertar_lote_raw
-    mock_cursor.fetchone.side_effect = [(0,), (3,)]  # antes=0, despues=3
+    def __init__(self) -> None:
+        self.filas = set()
+        self.llamadas = []
+        self.fallar_en = None
 
-    datos = [
-        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
-         'platform': 'android', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album1',
-         'spotify_track_uri': 'spotify:track:111',
-         'reason_start': 'clickrow', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
-         'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
-         'platform': 'ios', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album2',
-         'spotify_track_uri': 'spotify:track:222',
-         'reason_start': 'playbtn', 'reason_end': 'trackdone',
-         'shuffle': True, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
-         'master_metadata_album_artist_name': 'F', 'ms_played': 3000,
-         'platform': 'web', 'conn_country': 'US',
-         'master_metadata_album_album_name': 'Album3',
-         'spotify_track_uri': 'spotify:track:333',
-         'reason_start': 'remote', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': True, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-    ]
-    (tmp_path / 'hist1.json').write_text(json.dumps(datos), encoding='utf-8')
+    @contextmanager
+    def conexion(self):
+        """Revierte un lote fallido sin alterar los anteriores."""
+        anteriores = self.filas.copy()
+        try:
+            yield self
+        except Exception:
+            self.filas = anteriores
+            raise
 
-    resultado = importar_historial_json(tmp_path)
+    @contextmanager
+    def cursor(self):
+        """Entrega un cursor simulado."""
+        yield self
 
-    assert resultado['archivos'] == 1
-    assert resultado['eventos_leidos'] == 3
-    assert resultado['eventos_insertados'] == 3
-    assert resultado['duplicados'] == 0
-    mock_execute_batch.assert_called_once()
-    # Verifica que se llama con tuplas de 15 elementos (campos tipados)
-    args, _ = mock_execute_batch.call_args
-    lote_pasado = args[2]
-    assert all(len(t) == 15 for t in lote_pasado)
-    # Verifica orden de campos: ts, platform, ms_played, conn_country,
-    # master_metadata_track_name, master_metadata_album_artist_name,
-    # master_metadata_album_album_name, spotify_track_uri,
-    # reason_start, reason_end, shuffle, skipped, offline, offline_timestamp, incognito_mode
-    primera = lote_pasado[0]
-    assert primera[0] == '2025-01-01T12:00:00Z'  # ts
-    assert primera[1] == 'android'  # platform
-    assert primera[2] == 1000  # ms_played
-    assert primera[3] == 'ES'  # conn_country
-    assert primera[4] == 'A'  # master_metadata_track_name
-    assert primera[5] == 'B'  # master_metadata_album_artist_name
-    assert primera[6] == 'Album1'  # master_metadata_album_album_name
-    assert primera[7] == 'spotify:track:111'  # spotify_track_uri
-    assert primera[8] == 'clickrow'  # reason_start
-    assert primera[9] == 'trackdone'  # reason_end
-    assert primera[10] is False  # shuffle
-    assert primera[11] is False  # skipped
-    assert primera[12] is False  # offline
-    assert primera[13] is None  # offline_timestamp
-    assert primera[14] is False  # incognito_mode
-    assert mock_cursor.execute.call_count >= 1  # SELECT COUNT
+    def insertar(self, cursor, consulta, lote, page_size, fetch):
+        """Simula RETURNING para filas nuevas y posibles fallos de lote."""
+        assert cursor is self
+        assert 'ON CONFLICT (hash_evento) DO NOTHING' in consulta
+        assert 'RETURNING 1' in consulta
+        assert fetch and page_size == len(lote)
+        self.llamadas.append(list(lote))
+        nuevas = []
+        for fila in lote:
+            clave = (fila[0], fila[7], fila[2], fila[1])
+            if clave not in self.filas:
+                self.filas.add(clave)
+                nuevas.append((1,))
+            if len(self.llamadas) == self.fallar_en:
+                raise RuntimeError('Fallo simulado a mitad de lote')
+        return nuevas
 
 
-#----| Test de importación con duplicados (ON CONFLICT DO NOTHING)
-@patch('src.backend.importar.gestionar_conexion')
-@patch('src.backend.importar.execute_batch')
-def test_importar_historial_json_con_duplicados(mock_execute_batch: MagicMock,
-                                                 mock_conexion: MagicMock,
-                                                 tmp_path: Path) -> None:
-    """Importa JSON donde algunos hash_evento ya existen en BD."""
-    mock_cursor = MagicMock()
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-    mock_conexion.return_value.__enter__.return_value = mock_conn
-
-    # Simula: antes=5, despues=7 (solo 2 insertados de 4 leídos)
-    mock_cursor.fetchone.side_effect = [(5,), (7,)]
-
-    datos = [
-        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
-         'platform': 'android', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album1',
-         'spotify_track_uri': 'spotify:track:111',
-         'reason_start': 'clickrow', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
-         'platform': 'ios', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album2',
-         'spotify_track_uri': 'spotify:track:222',
-         'reason_start': 'playbtn', 'reason_end': 'trackdone',
-         'shuffle': True, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:10:00Z', 'master_metadata_track_name': 'E',
-         'master_metadata_album_artist_name': 'F', 'ms_played': 3000,
-         'platform': 'web', 'conn_country': 'US',
-         'master_metadata_album_album_name': 'Album3',
-         'spotify_track_uri': 'spotify:track:333',
-         'reason_start': 'remote', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': True, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:15:00Z', 'master_metadata_track_name': 'G',
-         'master_metadata_album_artist_name': 'H', 'ms_played': 4000,
-         'platform': 'android', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album4',
-         'spotify_track_uri': 'spotify:track:444',
-         'reason_start': 'clickrow', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-    ]
-    (tmp_path / 'hist2.json').write_text(json.dumps(datos), encoding='utf-8')
-
-    resultado = importar_historial_json(tmp_path)
-
-    assert resultado['archivos'] == 1
-    assert resultado['eventos_leidos'] == 4
-    assert resultado['eventos_insertados'] == 2  # solo 2 nuevos
-    assert resultado['duplicados'] == 2
-    mock_execute_batch.assert_called_once()
-    args, _ = mock_execute_batch.call_args
-    lote_pasado = args[2]
-    assert all(len(t) == 15 for t in lote_pasado)
+def _escribir_historial(ruta: Path, eventos: list) -> None:
+    """Escribe datos ficticios en un archivo temporal."""
+    ruta.write_text(json.dumps(eventos), encoding='utf-8')
 
 
-#----| Test de importación con directorio vacío
-@patch('src.backend.importar.gestionar_conexion')
-def test_importar_historial_json_sin_archivos(mock_conexion: MagicMock,
-                                               tmp_path: Path) -> None:
-    """Directorio sin JSON devuelve ceros y no abre conexión."""
-    resultado = importar_historial_json(tmp_path)
-
-    assert resultado == {'archivos': 0, 'eventos_leidos': 0,
-                         'eventos_insertados': 0, 'duplicados': 0}
-    mock_conexion.assert_not_called()
+def _evento(numero: int) -> dict:
+    """Crea un evento ficticio con una clave estable."""
+    return {
+        'ts': f'2025-01-01T00:00:{numero:02d}Z',
+        'platform': 'web', 'ms_played': 1000,
+        'spotify_track_uri': f'spotify:track:{numero}',
+    }
 
 
-#----| Test de importación con JSON inválido (se omite)
-@patch('src.backend.importar.gestionar_conexion')
-@patch('src.backend.importar.execute_batch')
-def test_importar_historial_json_invalido(mock_execute_batch: MagicMock,
-                                           mock_conexion: MagicMock,
-                                           tmp_path: Path) -> None:
-    """Archivo JSON malformado se salta y no rompe la importación."""
-    mock_cursor = MagicMock()
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-    mock_conexion.return_value.__enter__.return_value = mock_conn
-    mock_cursor.fetchone.side_effect = [(0,), (2,)]
-
-    (tmp_path / 'malo.json').write_text('no es json', encoding='utf-8')
-    datos_ok = [
-        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'A',
-         'master_metadata_album_artist_name': 'B', 'ms_played': 1000,
-         'platform': 'android', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album1',
-         'spotify_track_uri': 'spotify:track:111',
-         'reason_start': 'clickrow', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-        {'ts': '2025-01-01T12:05:00Z', 'master_metadata_track_name': 'C',
-         'master_metadata_album_artist_name': 'D', 'ms_played': 2000,
-         'platform': 'ios', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album2',
-         'spotify_track_uri': 'spotify:track:222',
-         'reason_start': 'playbtn', 'reason_end': 'trackdone',
-         'shuffle': True, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-    ]
-    (tmp_path / 'bueno.json').write_text(json.dumps(datos_ok), encoding='utf-8')
-
-    resultado = importar_historial_json(tmp_path)
-
-    assert resultado['archivos'] == 2
-    assert resultado['eventos_leidos'] == 2
-    assert resultado['eventos_insertados'] == 2
-    assert resultado['duplicados'] == 0
-    mock_execute_batch.assert_called_once()
-    args, _ = mock_execute_batch.call_args
-    lote_pasado = args[2]
-    assert all(len(t) == 15 for t in lote_pasado)
+#----| Archivos válidos, corruptos y homónimos
+def test_importar_y_mover_sin_sobrescribir(tmp_path: Path) -> None:
+    """Mueve solo archivos completos y conserva el destino homónimo."""
+    entrada, salida = tmp_path / 'entrada', tmp_path / 'salida'
+    entrada.mkdir()
+    salida.mkdir()
+    _escribir_historial(entrada / 'a.json', [_evento(1)])
+    _escribir_historial(entrada / 'b.json', [_evento(2)])
+    (entrada / 'corrupto.json').write_text('{', encoding='utf-8')
+    (entrada / 'formato.json').write_text('{}', encoding='utf-8')
+    _escribir_historial(entrada / 'parcial.json', [_evento(3), {}, None])
+    _escribir_historial(entrada / 'vacio.json', [])
+    (salida / 'a.json').write_text('original anterior', encoding='utf-8')
+    almacen = _AlmacenPrueba()
+    with patch.object(importar, 'gestionar_conexion', almacen.conexion), patch.object(
+            importar, 'execute_values', almacen.insertar):
+        assert importar.importar_json_entrante(entrada, salida, tamano_lote=3) == 3
+    assert len(almacen.llamadas) == 1
+    assert len(almacen.llamadas[0][0]) == 15
+    assert (salida / 'a.json').read_text(encoding='utf-8') == 'original anterior'
+    assert (salida / 'a (1).json').exists()
+    assert (salida / 'b.json').exists()
+    assert {ruta.name for ruta in entrada.iterdir()} == {
+        'corrupto.json', 'formato.json', 'parcial.json', 'vacio.json'}
 
 
-#----| Test de importación con eventos sin 'ts' (se ignoran)
-@patch('src.backend.importar.gestionar_conexion')
-@patch('src.backend.importar.execute_batch')
-def test_importar_historial_json_sin_ts(mock_execute_batch: MagicMock,
-                                         mock_conexion: MagicMock,
-                                         tmp_path: Path) -> None:
-    """Eventos sin campo 'ts' no se cuentan ni insertan."""
-    mock_cursor = MagicMock()
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-    mock_conexion.return_value.__enter__.return_value = mock_conn
-    mock_cursor.fetchone.side_effect = [(0,), (1,)]
+#----| Reintento tras un lote fallido
+def test_fallo_y_reintento_sin_duplicados(tmp_path: Path) -> None:
+    """Conserva los originales si falla un lote y deduplica al reanudar."""
+    entrada, salida = tmp_path / 'entrada', tmp_path / 'salida'
+    entrada.mkdir()
+    _escribir_historial(entrada / 'a.json', [_evento(1), _evento(2)])
+    _escribir_historial(entrada / 'b.json', [_evento(3), _evento(4)])
+    almacen = _AlmacenPrueba()
+    almacen.fallar_en = 2
+    with patch.object(importar, 'gestionar_conexion', almacen.conexion), patch.object(
+            importar, 'execute_values', almacen.insertar):
+        with pytest.raises(RuntimeError):
+            importar.importar_json_entrante(entrada, salida, tamano_lote=3)
+        assert len(almacen.filas) == 3
+        assert len(list(entrada.glob('*.json'))) == 2
+        assert not salida.exists()
+        almacen.fallar_en = None
+        assert importar.importar_json_entrante(entrada, salida, tamano_lote=3) == 1
+        assert importar.importar_historial_json(salida)['duplicados'] == 4
+    assert len(almacen.filas) == 4
 
-    datos = [
-        {'master_metadata_track_name': 'A', 'ms_played': 1000},  # sin ts
-        {'ts': '2025-01-01T12:00:00Z', 'master_metadata_track_name': 'B',
-         'master_metadata_album_artist_name': 'C', 'ms_played': 2000,
-         'platform': 'android', 'conn_country': 'ES',
-         'master_metadata_album_album_name': 'Album1',
-         'spotify_track_uri': 'spotify:track:111',
-         'reason_start': 'clickrow', 'reason_end': 'trackdone',
-         'shuffle': False, 'skipped': False, 'offline': False,
-         'offline_timestamp': None, 'incognito_mode': False},
-    ]
-    (tmp_path / 'hist3.json').write_text(json.dumps(datos), encoding='utf-8')
 
-    resultado = importar_historial_json(tmp_path)
+#----| Opción sin movimiento y resumen público
+def test_importar_sin_mover(tmp_path: Path) -> None:
+    """Mantiene el origen y devuelve los conteos habituales."""
+    _escribir_historial(tmp_path / 'historial.json', [_evento(1), _evento(1)])
+    almacen = _AlmacenPrueba()
+    with patch.object(importar, 'gestionar_conexion', almacen.conexion), patch.object(
+            importar, 'execute_values', almacen.insertar):
+        assert importar.importar_json_entrante(
+            tmp_path, tmp_path / 'salida', mover_procesados=False) == 1
+        resultado = importar.importar_historial_json(tmp_path)
+    assert resultado == {'archivos': 1, 'eventos_leidos': 2,
+                         'eventos_insertados': 0, 'duplicados': 2}
+    assert (tmp_path / 'historial.json').exists()
+    assert not (tmp_path / 'salida').exists()
 
-    assert resultado['eventos_leidos'] == 1
-    assert resultado['eventos_insertados'] == 1
-    assert resultado['duplicados'] == 0
-    mock_execute_batch.assert_called_once()
-    args, _ = mock_execute_batch.call_args
-    lote_pasado = args[2]
-    assert all(len(t) == 15 for t in lote_pasado)
+
+def test_origen_vacio_y_lote_invalido(tmp_path: Path) -> None:
+    """No abre conexión para un origen vacío y rechaza lotes no positivos."""
+    with patch.object(importar, 'gestionar_conexion') as conexion:
+        assert importar.importar_historial_json(tmp_path) == {
+            'archivos': 0, 'eventos_leidos': 0, 'eventos_insertados': 0,
+            'duplicados': 0}
+        for tamano in (0, -1):
+            with pytest.raises(ValueError):
+                importar.importar_json_entrante(tmp_path, tamano_lote=tamano)
+    conexion.assert_not_called()
+
+
+def test_archivo_modificado_no_se_mueve(tmp_path: Path) -> None:
+    """Conserva un origen que cambió después de leerse."""
+    entrada, salida = tmp_path / 'entrada', tmp_path / 'salida'
+    entrada.mkdir()
+    archivo = entrada / 'a.json'
+    _escribir_historial(archivo, [_evento(1)])
+    almacen = _AlmacenPrueba()
+
+    def insertar_y_modificar(*args, **kwargs):
+        """Simula una modificación externa tras la lectura."""
+        resultado = almacen.insertar(*args, **kwargs)
+        _escribir_historial(archivo, [_evento(1), _evento(2)])
+        return resultado
+
+    with patch.object(importar, 'gestionar_conexion', almacen.conexion), patch.object(
+            importar, 'execute_values', insertar_y_modificar):
+        assert importar.importar_json_entrante(entrada, salida) == 1
+    assert archivo.exists()
+    assert not list(salida.glob('*.json'))
+
+
+def test_fallo_copia_conserva_origen(tmp_path: Path) -> None:
+    """Una copia fallida deja el archivo de entrada intacto."""
+    entrada, salida = tmp_path / 'entrada', tmp_path / 'salida'
+    entrada.mkdir()
+    archivo = entrada / 'a.json'
+    _escribir_historial(archivo, [_evento(1)])
+    almacen = _AlmacenPrueba()
+    with patch.object(importar, 'gestionar_conexion', almacen.conexion), patch.object(
+            importar, 'execute_values', almacen.insertar), patch.object(
+            importar.shutil, 'copyfileobj', side_effect=OSError('Fallo simulado')):
+        assert importar.importar_json_entrante(entrada, salida) == 1
+    assert archivo.exists()
+    assert not list(salida.glob('*.json'))
