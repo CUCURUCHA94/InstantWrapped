@@ -13,6 +13,14 @@
 - Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
   Consulta [la guía de identidad](docs/IDENTIDAD.md).
 
+## v1.4.1 · Logros ampliados
+
+- La colección pasa de 15 a 64 logros con hitos de escucha, descubrimiento,
+  constancia, sesiones y reencuentros.
+- Se separan las pistas por edición al comprobar álbumes completos y se
+  limitan duraciones anómalas al calcular horas de escucha.
+- Se conservan los identificadores y las recompensas de los logros anteriores.
+
 ## v1.4.0 · Estadísticas personales
 
 - Se incorporan bloques de sesiones, álbumes, tendencias, rankings, diversidad y

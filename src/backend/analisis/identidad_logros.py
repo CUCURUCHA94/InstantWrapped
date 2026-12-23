@@ -1,74 +1,134 @@
-"""Evalúa logros musicales con evidencia fechada y visibilidad gradual"""
-## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
-from datetime import date
+"""Evalúa logros musicales con evidencia fechada y visibilidad gradual."""
+from datetime import date, timezone
 
+from src.backend.analisis.identidad_catalogo_logros import CATALOGO, REGLAS
 from src.backend.analisis.sesiones_personales import fecha_local
 
-#Cada recompensa queda copiada al desbloquearse para conservarla entre ediciones.
-CATALOGO = {
-    'primera_cancion': ('normal', 'Primera canción', 1, {'avatar': 'corchea'}, None),
-    'diez_canciones': ('normal', 'Diez canciones', 10, {'color': 'verde'}, None),
-    'cinco_artistas': ('normal', 'Cinco artistas', 5, {'titulo': 'explorador'}, None),
-    'veinticinco_artistas': ('normal', 'Veinticinco artistas', 25, {'marco': 'doble'}, None),
-    'tres_albumes': ('normal', 'Tres álbumes', 3, {'fondo': 'salón'}, None),
-    'tres_generos': ('normal', 'Tres géneros', 3, {'insignia': 'paleta'}, None),
-    'tres_decadas': ('normal', 'Tres décadas', 3, {'color': 'ámbar'}, None),
-    'tres_origenes': ('normal', 'Tres orígenes', 3, {'avatar': 'globo'}, None),
-    'colaboracion': ('normal', 'Una colaboración', 1, {'insignia': 'acuerdo'}, None),
-    'album_completo': ('normal', 'Álbum completo', 1, {'marco': 'disco'}, None),
-    'redescubrimiento': ('secreto', 'Reencuentro', 1, {'titulo': 'nostálgico'},
-                        'Una canción vuelve después de una larga ausencia.'),
-    'diez_generos': ('secreto', 'Diez géneros', 10, {'fondo': 'mosaico'},
-                     'Explora sonidos de familias diferentes.'),
-    'cinco_albumes': ('secreto', 'Cinco álbumes', 5, {'titulo': 'coleccionista'},
-                     'Visita distintos álbumes musicales.'),
-    'dia_bisiesto': ('ultrasecreto', 'Día bisiesto', 1, {'insignia': 'bisiesto'}, None),
-    'estreno': ('ultrasecreto', 'En su estreno', 1, {'color': 'violeta'}, None),
-}
+POR_CAMPO = {campo: [clave for clave, regla in REGLAS.items() if regla == campo]
+             for campo in set(REGLAS.values())}
+
+
+def _tiempo_escucha(evento, cancion: dict) -> int:
+    """Limita tiempos anómalos usando la duración conocida o treinta minutos."""
+    duracion = cancion.get('duracion_ms')
+    limite = (duracion if isinstance(duracion, int) and not isinstance(duracion, bool)
+              and duracion > 0 else 1800000)
+    return min(max(evento.ms or 0, 0), limite)
+
+
+def _registrar_album(album: dict, clave: str, dia: date, ediciones: dict,
+                     pistas_album: dict, registrar) -> None:
+    """Separa las pistas escuchadas por edición antes de completar un álbum."""
+    ficha = {'tipo': 'album', 'id': album['id'], 'nombre': album['nombre']}
+    registrar('albumes', album['id'], dia, ficha)
+    edicion = ediciones.get(album['edicion'])
+    if not edicion or not edicion['lista_completa'] or not clave.startswith('mb:'):
+        return
+    esperadas = {'mb:' + p for p in edicion['pistas']}
+    if clave not in esperadas:
+        return
+    escuchadas = pistas_album.setdefault((album['id'], album['edicion']), set())
+    escuchadas.add(clave)
+    if esperadas and len(esperadas) == len(edicion['pistas']) and esperadas <= escuchadas:
+        registrar('completos', album['id'], dia, ficha)
 
 
 def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict) -> dict:
-    """Detecta hitos por descubrimientos y evidencia de catálogo disponible."""
-    vistos = {k: set() for k in ('canciones', 'artistas', 'albumes', 'generos',
-                                 'decadas', 'origenes', 'colaboraciones',
-                                 'completos', 'retornos', 'bisiestos', 'estrenos')}
-    reglas = {'primera_cancion': 'canciones', 'diez_canciones': 'canciones',
-              'cinco_artistas': 'artistas', 'veinticinco_artistas': 'artistas',
-              'tres_albumes': 'albumes', 'cinco_albumes': 'albumes',
-              'tres_generos': 'generos', 'diez_generos': 'generos',
-              'tres_decadas': 'decadas', 'tres_origenes': 'origenes',
-              'colaboracion': 'colaboraciones', 'album_completo': 'completos',
-              'redescubrimiento': 'retornos', 'dia_bisiesto': 'bisiestos',
-              'estreno': 'estrenos'}
-    por_regla = {campo: [k for k, v in reglas.items() if v == campo] for campo in vistos}
-    ultimas, pistas_album, encontrados = {}, {}, {}
+    """Evalúa hitos cronológicos sobre escuchas válidas y evidencia disponible."""
+    vistos = {campo: set() for campo in POR_CAMPO}
+    maximos = dict.fromkeys(POR_CAMPO, 0)
+    encontrados, ultimas, pistas_album = {}, {}, {}
+    dias_cancion, dias_artista = {}, {}
+    artistas_dia, canciones_sesion = set(), set()
+    dia_anterior = sesion_anterior = None
+    racha = milisegundos = 0
 
-    def registrar(campo: str, valor: str, dia: date, contexto: dict) -> None:
-        vistos[campo].add(valor)
-        for clave in por_regla[campo]:
+    def alcanzar(campo: str, cantidad: int, dia: date, contexto: dict) -> None:
+        """Registra el primer instante en que se alcanza cada meta."""
+        if cantidad <= maximos[campo]:
+            return
+        maximos[campo] = cantidad
+        for clave in POR_CAMPO[campo]:
             clase, titulo, meta, recompensas, _ = CATALOGO[clave]
-            if clave not in encontrados and len(vistos[campo]) >= meta:
+            if clave not in encontrados and cantidad >= meta:
                 encontrados[clave] = {'fecha': dia.isoformat(), 'clase': clase,
                     'titulo': titulo, 'recompensas': dict(recompensas),
-                    'contexto': contexto}
+                    'contexto': dict(contexto)}
 
-    for evento in eventos:
+    def registrar(campo: str, valor: str, dia: date, contexto: dict) -> None:
+        """Cuenta identidades distintas, incluso si se escuchan repetidamente."""
+        if valor not in vistos[campo]:
+            vistos[campo].add(valor)
+            alcanzar(campo, len(vistos[campo]), dia, contexto)
+
+    def contar_dias(campo: str, tabla: dict, ident: str, dia: date,
+                    contexto: dict) -> None:
+        """Cuenta como máximo una escucha por identidad y día local."""
+        ultimo, cantidad = tabla.get(ident, (None, 0))
+        if ultimo != dia:
+            tabla[ident] = (dia, cantidad + 1)
+            alcanzar(campo, cantidad + 1, dia, contexto)
+
+    def registrar_fecha(evento, dia: date) -> None:
+        """Actualiza días, rachas y franjas en la zona elegida."""
+        nonlocal dia_anterior, racha
+        if dia != dia_anterior:
+            racha = racha + 1 if dia_anterior and (dia - dia_anterior).days == 1 else 1
+            artistas_dia.clear()
+            dia_anterior = dia
+            contexto = {'tipo': 'dia', 'fecha': dia.isoformat()}
+            registrar('dias', dia.isoformat(), dia, contexto)
+            registrar('meses', dia.strftime('%Y-%m'), dia, contexto)
+            registrar('anios', str(dia.year), dia, contexto)
+            alcanzar('racha', racha, dia, contexto)
+            if dia.weekday() >= 5:
+                registrar('fines_semana', dia.isoformat(), dia, contexto)
+        hora = evento.instante.astimezone(zona).hour
+        contexto = {'tipo': 'dia', 'fecha': dia.isoformat()}
+        if hora < 5:
+            registrar('noches', dia.isoformat(), dia, contexto)
+        elif hora < 8:
+            registrar('mananas', dia.isoformat(), dia, contexto)
+
+    def registrar_sesion(evento, clave: str, dia: date) -> None:
+        """Cuenta canciones diferentes dentro de una misma sesión."""
+        nonlocal sesion_anterior
+        if evento.sesion > 0:
+            if evento.sesion != sesion_anterior:
+                canciones_sesion.clear()
+                sesion_anterior = evento.sesion
+            canciones_sesion.add(clave)
+            alcanzar('canciones_sesion', len(canciones_sesion), dia, {'tipo': 'sesion'})
+
+    ordenados = sorted(eventos, key=lambda e: (e.instante.astimezone(timezone.utc), e.id))
+    for evento in ordenados:
         if not evento.valido:
             continue
         dia = fecha_local(evento, zona)
         d = descripciones[evento.cancion]
         cancion = d['cancion']
         clave = cancion['id']
-        nueva = clave not in vistos['canciones']
         contexto = {'tipo': 'cancion', 'id': clave, 'nombre': cancion['nombre']}
+        nueva = clave not in vistos['canciones']
         registrar('canciones', clave, dia, contexto)
         if clave in ultimas and (dia - ultimas[clave]).days >= 180:
             registrar('retornos', clave, dia, contexto)
         ultimas[clave] = dia
+        contar_dias('dias_por_cancion', dias_cancion, clave, dia, contexto)
+
+        registrar_fecha(evento, dia)
+        registrar_sesion(evento, clave, dia)
+        milisegundos += _tiempo_escucha(evento, cancion)
+        alcanzar('minutos', milisegundos // 60000, dia, {'tipo': 'tiempo'})
         for artista in d['artistas']:
-            registrar('artistas', artista['id'], dia,
-                      {'tipo': 'artista', 'id': artista['id'], 'nombre': artista['nombre']})
-        if len(d['artistas']) >= 2:
+            ident = artista['id']
+            ficha = {'tipo': 'artista', 'id': ident, 'nombre': artista['nombre']}
+            registrar('artistas', ident, dia, ficha)
+            contar_dias('dias_por_artista', dias_artista, ident, dia, ficha)
+            artistas_dia.add(ident)
+            alcanzar('artistas_dia', len(artistas_dia), dia, {'tipo': 'dia',
+                     'fecha': dia.isoformat()})
+        if len({a['id'] for a in d['artistas']}) >= 2:
             registrar('colaboraciones', clave, dia, contexto)
         for genero in d['generos']:
             registrar('generos', genero, dia, {'tipo': 'genero', 'id': genero})
@@ -76,27 +136,17 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict) ->
             registrar('origenes', origen, dia, {'tipo': 'origen_artista', 'id': origen})
         anio = d['anio_primera_publicacion']
         if anio and 0 < anio <= dia.year:
-            registrar('decadas', str(anio // 10 * 10), dia,
-                      {'tipo': 'decada', 'anio': anio // 10 * 10})
+            decada = anio // 10 * 10
+            registrar('decadas', str(decada), dia, {'tipo': 'decada', 'anio': decada})
         if d['album']:
-            album = d['album']
-            registrar('albumes', album['id'], dia,
-                      {'tipo': 'album', 'id': album['id'], 'nombre': album['nombre']})
-            edicion = ediciones.get(album['edicion'])
-            if edicion and edicion['lista_completa']:
-                esperadas = {'mb:' + p for p in edicion['pistas']}
-                escuchadas = pistas_album.setdefault(album['id'], set())
-                escuchadas.add(clave)
-                if (esperadas and len(esperadas) == len(edicion['pistas'])
-                        and esperadas <= escuchadas):
-                    registrar('completos', album['id'], dia,
-                              {'tipo': 'album', 'id': album['id'], 'nombre': album['nombre']})
+            _registrar_album(d['album'], clave, dia, ediciones, pistas_album, registrar)
         if nueva and dia.month == 2 and dia.day == 29:
             registrar('bisiestos', clave, dia, contexto)
-        fecha_publicacion = cancion.get('primera_publicacion')
-        if nueva and fecha_publicacion == dia.isoformat():
+        if nueva and cancion.get('primera_publicacion') == dia.isoformat():
             registrar('estrenos', clave, dia, contexto)
-    progreso = {k: min(len(vistos[campo]), CATALOGO[k][2]) for k, campo in reglas.items()}
+
+    progreso = {clave: min(maximos[campo], CATALOGO[clave][2])
+                for clave, campo in REGLAS.items()}
     return {'encontrados': encontrados, 'progreso': progreso}
 
 

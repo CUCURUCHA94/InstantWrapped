@@ -57,6 +57,20 @@ Los logros normales muestran progreso, los secretos muestran pistas y los
 ultrasecretos aparecen al desbloquearse. Estos últimos quedan fuera del total
 de la colección. Las fechas corresponden a la evidencia observada.
 
+La colección de la versión 1.4.1 contiene 64 logros, incluidos dos
+ultrasecretos. Hay hitos de canciones, artistas, álbumes, géneros, décadas,
+orígenes y colaboraciones. También se reconocen días y meses activos, rachas,
+sesiones con canciones distintas, reencuentros y escuchas en determinadas
+franjas horarias. Los reencuentros requieren al menos 180 días entre
+escuchas válidas de una canción. Los días se calculan en la zona elegida.
+
+Las horas se suman sobre escuchas válidas. Cada escucha se limita a la
+duración conocida de la canción, o a 30 minutos si se desconoce.
+Una canción o artista solo suma un día por fecha local. Los álbumes completos
+requieren una lista completa y grabaciones distintas de la misma edición.
+La consulta `logros` calcula la colección sin escribir. Ejecuta `actualizar`
+para guardar los nuevos premios y poder equiparlos.
+
 Las recompensas concedidas se conservan al actualizar el catálogo o importar
 historial anterior. Una evidencia anterior puede adelantar la fecha del logro.
 Los datos regenerables se calculan de nuevo en cada consulta. Las preferencias

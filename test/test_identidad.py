@@ -16,6 +16,7 @@ from src.backend.analisis.identidad_estado import (
 from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, mostrar_logros,
 )
+from src.backend.analisis.identidad_catalogo_logros import CATALOGO
 from src.backend.analisis.identidades_personales import describir_canciones
 from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
@@ -73,8 +74,9 @@ def test_logros_ocultan_secretos_y_conservan_evidencia():
     assert filas['cinco_artistas']['fecha'] == '2024-02-24'
     assert filas['redescubrimiento']['desbloqueado']
     assert 'dia_bisiesto' in filas and 'estreno' in filas
-    assert vista['coleccion']['total'] == 13
-    assert vista['coleccion']['obtenidos'] <= 13
+    total = sum(clase != 'ultrasecreto' for clase, *_ in CATALOGO.values())
+    assert vista['coleccion']['total'] == total
+    assert vista['coleccion']['obtenidos'] <= total
     vacia = evaluar_logros([], descripciones, ZONA, {})
     inicial = mostrar_logros({}, vacia['progreso'], date(2023, 1, 1))
     secretos = [f for f in inicial['logros'] if f['clase'] == 'secreto']
