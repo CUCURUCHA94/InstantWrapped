@@ -392,7 +392,7 @@ def comando_personales(args: argparse.Namespace) -> None:
             args.bloque, desde=args.desde, hasta=args.hasta, zona=args.zona,
             zona_origen=args.zona_origen, limite=args.limite,
             ruta_ediciones=args.ediciones, estado=args.estado,
-            recalcular=args.recalcular)
+            recalcular=args.recalcular, ruta_generos=args.generos)
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
 
 
@@ -400,8 +400,12 @@ def _zona_horaria(valor: str) -> str:
     """Valida un nombre de zona IANA antes de consultar el historial."""
     try:
         ZoneInfo(valor)
-    except (ValueError, ZoneInfoNotFoundError) as error:
+    except ValueError as error:
         raise argparse.ArgumentTypeError('Zona horaria IANA inválida') from error
+    except ZoneInfoNotFoundError as error:
+        raise argparse.ArgumentTypeError(
+            'Zona IANA no encontrada. Revisa el nombre o instala los datos con '
+            'python -m pip install tzdata') from error
     return valor
 
 
@@ -619,6 +623,8 @@ def construir_parser() -> argparse.ArgumentParser:
     personales.add_argument('--limite', type=_entero_positivo, default=20)
     personales.add_argument('--ediciones', type=Path,
                             help='Manifiesto CC0 de listas de pistas por edición.')
+    personales.add_argument('--generos', type=Path,
+                            help='Jerarquía de géneros CC0 de Wikidata.')
     personales.add_argument('--estado', type=Path,
                             help='Archivo privado de reanudación de este bloque.')
     modo = personales.add_mutually_exclusive_group()
@@ -650,9 +656,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error('La fecha final debe ser del año 3 o posterior.')
         if args.ediciones and args.bloque != 'albumes':
             parser.error('--ediciones solo se admite con albumes.')
+        if args.generos and args.bloque != 'diversidad':
+            parser.error('--generos solo se admite con diversidad.')
         if (args.ultimo or args.recalcular) and not args.estado:
             parser.error('--ultimo y --recalcular requieren --estado.')
-        if args.ultimo and (args.desde or args.hasta or args.ediciones):
+        if args.ultimo and (args.desde or args.hasta or args.ediciones or args.generos):
             parser.error('--ultimo usa el periodo y las listas guardados.')
 
     despacho = {

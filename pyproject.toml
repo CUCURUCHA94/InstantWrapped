@@ -3,3 +3,12 @@ disable = [
     "broad-exception-caught",
     # puedes añadir aquí más reglas que no quieras que Pylint te revise
 ]
+
+[tool.pylint.design]
+max-locals = 40
+max-branches = 30
+max-statements = 100
+max-args = 10
+max-positional-arguments = 10
+max-bool-expr = 10
+max-attributes = 20

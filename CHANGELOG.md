@@ -1,11 +1,13 @@
 # Historial de cambios de InstantWrapped
 
-## v1.4.0 · En desarrollo
+## v1.4.0 · Estadísticas personales
 
 - Se incorporan bloques de sesiones, álbumes, tendencias, rankings, diversidad y
   récordes personales, con reglas y cobertura separadas de las métricas v1.
 - La CLI permite conservar un estado privado de secuencia y recalcular tras
   importaciones tardías. Las listas de edición completas son opcionales.
+- Se admiten jerarquías de géneros con procedencia y comparaciones de sesiones
+  en ventanas de igual duración.
 - Consulta [la guía de estadísticas personales](PERSONALES.md) para ver criterios,
   límites de evidencia y opciones de reanudación.
 

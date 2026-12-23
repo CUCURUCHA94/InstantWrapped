@@ -7,11 +7,15 @@ from zoneinfo import ZoneInfo
 
 from src.backend.analisis.albumes_personales import obtener_albumes
 from src.backend.analisis.datos_personales import leer_ediciones, obtener_datos_personales
-from src.backend.analisis.diversidad_personal import obtener_diversidad
+from src.backend.analisis.diversidad_personal import (
+    leer_jerarquia_generos, obtener_diversidad,
+)
 from src.backend.analisis.estado_personal import (
     anotaciones_eventos, guardar_estado, huellas_eventos, leer_estado, prefijo_comun,
 )
-from src.backend.analisis.identidades_personales import describir_canciones
+from src.backend.analisis.identidades_personales import (
+    describir_canciones, incorporar_primeras_escuchas,
+)
 from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
 )
@@ -27,7 +31,7 @@ def obtener_estadisticas_personales(
         bloque: str, desde: date | None = None, hasta: date | None = None,
         zona: str = 'Europe/Madrid', zona_origen: str = 'UTC', limite: int = 20,
         ruta_ediciones: Path | None = None, estado: Path | None = None,
-        recalcular: bool = False) -> dict:
+        recalcular: bool = False, ruta_generos: Path | None = None) -> dict:
     """Calcula un bloque sobre el historial privado disponible hasta el corte."""
     if bloque not in BLOQUES or limite < 1:
         raise ValueError('Bloque o límite inválido')
@@ -35,6 +39,8 @@ def obtener_estadisticas_personales(
         raise ValueError('La fecha inicial debe preceder a la final')
     if ruta_ediciones and bloque != 'albumes':
         raise ValueError('El manifiesto de ediciones solo se usa con álbumes')
+    if ruta_generos and bloque != 'diversidad':
+        raise ValueError('La jerarquía de géneros solo se usa con diversidad')
     if recalcular and estado is None:
         raise ValueError('El recálculo requiere una ruta de estado')
     inicio = perf_counter()
@@ -45,6 +51,7 @@ def obtener_estadisticas_personales(
     if previo and previo['configuracion'] != configuracion:
         raise ValueError('El estado pertenece a otro bloque o configuración')
     ediciones = leer_ediciones(ruta_ediciones)
+    jerarquia = leer_jerarquia_generos(ruta_generos)
     eventos, canciones = obtener_datos_personales(hasta, zona, zona_origen)
     huellas = huellas_eventos(eventos, canciones) if estado else []
     reutilizados = (prefijo_comun(huellas, previo['huellas'])
@@ -52,12 +59,13 @@ def obtener_estadisticas_personales(
     anotaciones = previo['anotaciones'][:reutilizados] if reutilizados else []
     calidad = preparar(eventos, canciones, anotaciones)
     descripciones = describir_canciones(canciones)
+    incorporar_primeras_escuchas(eventos, descripciones, tz)
     seleccion = seleccionar(eventos, desde, tz)
     ultima = hasta or (fecha_local(eventos[-1], tz) if eventos else None)
     primera = desde or (fecha_local(eventos[0], tz) if eventos else ultima)
     dias = max(1, (ultima - primera).days + 1) if ultima and primera else 1
     if bloque == 'sesiones':
-        resultado = obtener_sesiones(eventos, seleccion, tz, desde)
+        resultado = obtener_sesiones(eventos, seleccion, tz, desde, ultima, limite)
     elif bloque == 'albumes':
         resultado = obtener_albumes(eventos, seleccion, descripciones, ediciones,
                                    tz, limite)
@@ -68,7 +76,7 @@ def obtener_estadisticas_personales(
     elif bloque == 'rankings':
         resultado = obtener_rankings(seleccion, descripciones, tz, dias, limite)
     elif bloque == 'diversidad':
-        resultado = obtener_diversidad(seleccion, descripciones, tz, limite)
+        resultado = obtener_diversidad(seleccion, descripciones, tz, limite, jerarquia)
     else:
         resultado = obtener_records(eventos, seleccion, descripciones, tz, limite)
     resultado = {'version_metricas': '1.4.0', 'bloque': bloque,

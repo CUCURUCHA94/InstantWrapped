@@ -35,14 +35,16 @@ def _album(cancion: dict) -> dict | None:
     edicion = cancion['edicion']
     if edicion:
         datos = _entidad(cancion, 'musicbrainz', 'edicion', edicion)
-        titulo = datos.get('titulo') or next((e.get('titulo') for e in
-            cancion['datos'].get('ediciones', []) if e['mbid'] == edicion), None)
-        return {'id': 'mb:' + edicion, 'nombre': titulo, 'edicion': edicion}
+        referencia = next((e for e in cancion['datos'].get('ediciones', [])
+                           if e['mbid'] == edicion), {})
+        return {'id': 'mb:' + edicion, 'nombre': datos.get('titulo') or
+                referencia.get('titulo'), 'edicion': edicion,
+                'fecha_edicion': datos.get('fecha_publicacion') or referencia.get('fecha')}
     locales = cancion['albumes_locales']
     if len(locales) == 1:
         album = locales[0]
         return {'id': f"local:{album['id']}", 'nombre': album['nombre'],
-                'edicion': None}
+                'edicion': None, 'fecha_edicion': None}
     return None
 
 
@@ -99,7 +101,8 @@ def describir(cancion: dict, id_cancion: int) -> dict:
     clave = ('mb:' + cancion['grabacion'] if cancion['grabacion']
              else f'local:{id_cancion}')
     return {'cancion': {'id': clave, 'nombre': cancion['nombre'],
-                        'duracion_ms': cancion['datos'].get('duracion_ms')},
+                        'duracion_ms': cancion['datos'].get('duracion_ms'),
+                        'primera_publicacion': fecha or None},
             'artistas': artistas, 'album': album, 'generos': generos,
             'origen_genero': origen_genero, 'paises': sorted(paises),
             'origenes_artistas': dict(origenes_artistas),
@@ -111,3 +114,26 @@ def describir(cancion: dict, id_cancion: int) -> dict:
 def describir_canciones(canciones: dict) -> dict:
     """Prepara una sola descripción por pista local."""
     return {i: describir(c, i) for i, c in canciones.items()}
+
+
+def incorporar_primeras_escuchas(eventos: list, descripciones: dict, zona) -> None:
+    """Añade la primera escucha válida observada hasta el corte."""
+    primeras = {}
+
+    def objetos(d: dict):
+        yield 'cancion', d['cancion']
+        for artista in d['artistas']:
+            yield 'artista', artista
+        if d['album']:
+            yield 'album', d['album']
+
+    for e in eventos:
+        if not e.valido:
+            continue
+        d = descripciones[e.cancion]
+        dia = e.instante.astimezone(zona).date()
+        for tipo, obj in objetos(d):
+            primeras.setdefault((tipo, obj['id']), dia)
+    for d in descripciones.values():
+        for tipo, obj in objetos(d):
+            obj['primera_escucha_personal'] = primeras.get((tipo, obj['id']))

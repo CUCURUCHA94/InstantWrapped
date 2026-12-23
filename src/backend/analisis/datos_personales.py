@@ -81,10 +81,14 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
             ORDER BY r.hash_evento, r.ts, r.id_reproduccion
         ), eventos AS (
             SELECT r.id_reproduccion, r.id_cancion, r.ms_played,
-                   ctx.platform,
+                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.platform
+                        ELSE ctx.platform END AS platform,
                    CASE WHEN raw.id_raw IS NOT NULL THEN raw.skipped
                         WHEN ctx.skipped IS TRUE THEN TRUE END AS skipped,
-                   ctx.reason_start, ctx.reason_end,
+                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.reason_start
+                        ELSE ctx.reason_start END AS reason_start,
+                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.reason_end
+                        ELSE ctx.reason_end END AS reason_end,
                    CASE WHEN raw.id_raw IS NOT NULL THEN raw.shuffle
                         ELSE ctx.shuffle END AS shuffle,
                    CASE WHEN raw.ts ~ '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$'

@@ -29,6 +29,9 @@ def resumir(eventos: list[Escucha], descripciones: dict, tipo: str,
         dia = fecha_local(e, zona)
         for obj in _objetos(descripciones[e.cancion], tipo):
             g = grupos.setdefault(obj['id'], {'id': obj['id'], 'nombre': obj['nombre'],
+                'primera_escucha_personal': obj.get('primera_escucha_personal'),
+                'primera_publicacion': obj.get('primera_publicacion'),
+                'fecha_edicion': obj.get('fecha_edicion'),
                 'reproducciones': 0, 'tiempo_ms': 0, 'dias': set(), 'completas': 0,
                 'duracion_conocida': 0, 'bucles': 0, 'saltos': 0,
                 'abandono_conocido': 0, 'duracion_suma_ms': 0,
@@ -169,9 +172,10 @@ def obtener_tendencias(historia: list[Escucha], seleccion: list[Escucha],
                        descripciones: dict, zona: ZoneInfo, hasta: date,
                        limite: int) -> dict:
     """Compara ventanas equivalentes y detecta etapas y retornos observados."""
+    historia = [e for e in historia if fecha_local(e, zona) <= hasta]
     ventanas = {}
     primera = min((fecha_local(e, zona) for e in historia if e.valido), default=None)
-    for dias in (7, 30, 90, 365):
+    for dias in ((7, 30, 90, 365) if hasta.toordinal() >= 731 else ()):
         inicio = hasta - timedelta(days=dias - 1)
         anterior = inicio - timedelta(days=dias)
         actuales = [e for e in historia if e.valido and

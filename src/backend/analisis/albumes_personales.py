@@ -84,6 +84,8 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
         if album:
             g = albumes.setdefault(album['id'], {'id': album['id'],
                 'nombre': album['nombre'], 'edicion': album['edicion'],
+                'fecha_edicion': album.get('fecha_edicion'),
+                'primera_escucha_personal': album.get('primera_escucha_personal'),
                 'reproducciones': 0, 'pistas': Counter(), 'completas': set(),
                 'duracion_conocida': set()})
             g['reproducciones'] += 1
@@ -147,6 +149,17 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
     parejas = [{**g, 'canciones': len(g['canciones']), 'roles': dict(g['roles'])}
                for g in duos.values()]
     parejas.sort(key=lambda g: (-g['reproducciones'], g['ids']))
+    conexiones = {}
+    for (a, b), pareja in duos.items():
+        for i, otro, nombre in ((a, b, pareja['artistas'][0]),
+                                (b, a, pareja['artistas'][1])):
+            g = conexiones.setdefault(i, {'id': i, 'nombre': nombre,
+                                         'colaboradores': set(), 'canciones': set()})
+            g['colaboradores'].add(otro)
+            g['canciones'].update(pareja['canciones'])
+    red = [{'id': g['id'], 'nombre': g['nombre'],
+            'colaboradores': len(g['colaboradores']), 'canciones': len(g['canciones'])}
+           for g in conexiones.values()]
     descubrimientos = [{'id': i, 'primera': d} for i, d in primera.items()]
     seleccion_ids = {a['id'] for e in seleccion if e.valido
                      for a in descripciones[e.cancion]['artistas']}
@@ -155,6 +168,7 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
                        and d['primera'] in fechas]
     return {'albumes': sorted(resultados, key=lambda g: (-g['reproducciones'],
                 g['id']))[:limite], 'duos': parejas[:limite],
+            'conexiones': sorted(red, key=lambda g: (-g['colaboradores'], g['id']))[:limite],
             'descubrimientos_artistas': sorted(descubrimientos,
                 key=lambda d: (d['primera'], d['id']))[:limite],
             'asignacion': 'edición inferida del vínculo vigente',

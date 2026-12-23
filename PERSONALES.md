@@ -48,8 +48,10 @@ escucha a un día y una hora; no se reparte entre intervalos.
 
 - **Sesiones:** franjas, días ISO, horas, estaciones del hemisferio norte,
   plataformas, motivos, pausas, solapes y cambios. Compara cuotas con la historia
-  anterior a `--desde`. Los grupos que atraviesan el inicio conservan su inicio
+  anterior a `--desde` y compara ventanas de 7, 30, 90 y 365 días. Los grupos que
+  atraviesan el inicio conservan su inicio
   anterior y muestran también el tiempo del periodo seleccionado.
+  `--limite` muestra los grupos más recientes de cada tipo y conserva sus totales.
 - **Álbumes:** cobertura y ciclos solo se estiman con una lista completa de
   edición y un vínculo vigente. La asignación de edición es inferida; una
   grabación puede aparecer en varias ediciones. Se distinguen ediciones estándar
@@ -80,6 +82,8 @@ escucha a un día y una hora; no se reparte entre intervalos.
   pasaporte usan procedencia de artistas, nunca ubicación de escucha. Los idiomas
   pertenecen a obras, no a las etiquetas de la ficha. Las claves de MusicBrainz y
   Wikidata conservan su espacio de nombres; no se fusionan por nombre.
+  `--generos` permite aportar una jerarquía de Wikidata para calcular los niveles
+  superiores. Cada escucha reparte su peso entre los géneros y sus padres.
 - **Récordes:** máximos observados por día, rachas, maratones y bucles, con fechas
   y alcance. La primera y última fecha disponible no demuestran que el historial
   esté completo. Las rachas se limitan al periodo seleccionado; los grupos que
@@ -88,6 +92,27 @@ escucha a un día y una hora; no se reparte entre intervalos.
 La evidencia del catálogo es la vigente al consultar. No representa una copia
 histórica de los metadatos. Los vínculos ambiguos se mantienen locales y las
 coincidencias de fuentes en conflicto no se usan como metadatos confirmados.
+Los rankings conservan la primera escucha personal observada y las fechas de
+publicación o edición cuando el catálogo las proporciona.
+
+## Jerarquía de géneros
+
+`python -m src.backend.cli personales diversidad --generos data/generos.json`
+acepta relaciones CC0 de Wikidata con hasta 16 niveles. Ejemplo de estructura
+sintética, cuyos identificadores no representan una jerarquía real.
+
+```json
+{
+  "formato": 1,
+  "fuente": "wikidata",
+  "licencia": "CC0-1.0",
+  "version": "ejemplo-1",
+  "padres": {"Q1": ["Q4"], "Q2": ["Q4"], "Q4": ["Q5"]}
+}
+```
+
+Los niveles sin evidencia conservan una cobertura menor. El archivo debe contener
+relaciones verificadas de género, evitando categorías generales ajenas a la música.
 
 ## Listas de ediciones
 

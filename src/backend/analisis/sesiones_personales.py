@@ -144,8 +144,44 @@ def _referencias(eventos: list[Escucha], corte: date | None,
     return {'escuchas': total, 'por_grupo': {k: dict(v) for k, v in grupos.items()}}
 
 
+def _ventanas_sesiones(eventos: list[Escucha], zona: ZoneInfo,
+                        hasta: date | None) -> dict:
+    """Compara actividad y sesiones en ventanas de igual duración."""
+    if hasta is None or hasta.toordinal() < 731:
+        return {}
+    primeros = {}
+    dias = []
+    for e in eventos:
+        if not e.ms or e.ms < 0:
+            continue
+        dia = fecha_local(e, zona)
+        primeros.setdefault(e.sesion, dia)
+        dias.append((dia, e))
+
+    def resumir(desde: date, fin: date) -> dict:
+        filas = [(d, e) for d, e in dias if desde <= d <= fin]
+        sesiones = {e.sesion for _, e in filas}
+        return {'escuchas': len(filas), 'tiempo_ms': sum(e.ms for _, e in filas),
+                'dias_activos': len({d for d, _ in filas}),
+                'sesiones_presentes': len(sesiones),
+                'sesiones_iniciadas': sum(desde <= primeros[s] <= fin for s in sesiones),
+                'pausas_ms': sum(e.pausa_ms or 0 for _, e in filas)}
+
+    resultado = {}
+    for n in (7, 30, 90, 365):
+        inicio = hasta - timedelta(days=n - 1)
+        fin_anterior = inicio - timedelta(days=1)
+        inicio_anterior = inicio - timedelta(days=n)
+        resultado[str(n)] = {'desde': inicio, 'hasta': hasta,
+            'desde_anterior': inicio_anterior, 'hasta_anterior': fin_anterior,
+            'actual': resumir(inicio, hasta),
+            'anterior': resumir(inicio_anterior, fin_anterior)}
+    return resultado
+
+
 def obtener_sesiones(eventos: list[Escucha], seleccion: list[Escucha],
-                     zona: ZoneInfo, desde: date | None = None) -> dict:
+                     zona: ZoneInfo, desde: date | None = None,
+                     hasta: date | None = None, limite: int | None = None) -> dict:
     """Describe pausas, franjas y grupos sin consultar datos posteriores."""
     franjas, dias, horas, estaciones, plataformas, inicios, finales = (
         Counter() for _ in range(7))
@@ -162,6 +198,11 @@ def obtener_sesiones(eventos: list[Escucha], seleccion: list[Escucha],
     ids = {e.id for e in seleccion}
     grupos = {campo: _grupos(eventos, campo, ids, zona)
               for campo in ('continua', 'sesion', 'maraton')}
+    totales_grupos = {campo: len(lista) for campo, lista in grupos.items()}
+    if limite is not None:
+        if limite < 1:
+            raise ValueError('El límite debe ser positivo')
+        grupos = {campo: lista[-limite:][::-1] for campo, lista in grupos.items()}
     referencia = _referencias(eventos, desde, zona)
     comparacion = {}
     for campo, actual in (('dias_iso', dias), ('horas', horas),
@@ -176,5 +217,8 @@ def obtener_sesiones(eventos: list[Escucha], seleccion: list[Escucha],
             'franjas': dict(franjas), 'dias_iso': dict(dias), 'horas': dict(horas),
             'estaciones': dict(estaciones), 'plataformas': dict(plataformas),
             'motivos_inicio': dict(inicios), 'motivos_fin': dict(finales),
-            'grupos': grupos, 'referencia_anterior': referencia['escuchas'],
-            'comparacion_cuotas': comparacion}
+            'grupos': grupos, 'totales_grupos': totales_grupos,
+            'referencia_anterior': referencia['escuchas'],
+            'comparacion_cuotas': comparacion,
+            'ventanas': _ventanas_sesiones(eventos, zona, hasta or
+                (fecha_local(eventos[-1], zona) if eventos else None))}
