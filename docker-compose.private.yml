@@ -1,0 +1,54 @@
+# API privada para el despliegue con TakeChi.
+# No publica puertos ni entrega el .env completo al contenedor.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DB_HOST: ${IW_DB_HOST:-postgres_db}
+      DB_PORT: ${IW_DB_PORT:-5432}
+      DB_NAME: ${IW_READONLY_DB_NAME:?Define la base de datos de lectura}
+      DB_USER: ${IW_READONLY_USER:?Define el usuario de solo lectura}
+      DB_PASSWORD: ${IW_READONLY_PASSWORD:?Define la contraseña de lectura}
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      API_AUTH_REQUERIDA: "true"
+      # Conserva la configuración anterior cuando ambas variantes están definidas.
+      API_CLIENTES_JSON: ${IW_API_CLIENTES_JSON:-${API_CLIENTES_JSON:?Define los clientes de API}}
+      API_HEALTH_TOKEN: ${IW_API_HEALTH_TOKEN:-${API_HEALTH_TOKEN:?Define el token de salud}}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:4321,http://127.0.0.1:4321}
+      API_CONCURRENCIA: ${API_CONCURRENCIA:-4}
+      API_CONSULTAS_POR_MINUTO: ${API_CONSULTAS_POR_MINUTO:-120}
+      API_TIMEOUT_SQL_MS: ${API_TIMEOUT_SQL_MS:-10000}
+      IW_ZONA: ${IW_ZONA:-Europe/Madrid}
+      IW_ZONA_ORIGEN: ${IW_ZONA_ORIGEN:-UTC}
+      ENVIRONMENT: production
+    networks:
+      default: {}
+      dbnet: {}
+      instantwrapped_backend:
+        aliases:
+          - instantwrapped-api
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; t = os.environ['API_HEALTH_TOKEN']; r = urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'Authorization': 'Bearer ' + t}); urllib.request.urlopen(r, timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+networks:
+  dbnet:
+    external: true
+    name: ${IW_DB_NETWORK:-postgres_dbnet}
+  instantwrapped_backend:
+    external: true
+    name: ${TAKECHI_STATS_NETWORK:-takechi_net}

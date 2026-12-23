@@ -11,6 +11,30 @@ pueden consultar las estadísticas sin iniciar sesión. La configuración privad
 de Compose exige los clientes y no publica el puerto de la API. Su despliegue
 requiere las redes y el rol PostgreSQL indicados en la guía de TakeChi.
 
+## Despliegue con Docker Compose
+
+Desde la raíz de InstantWrapped, `docker-compose.private.yml` define la API
+completa. Usa el nombre del proyecto existente que muestre `docker compose ls`
+para evitar crear otro contenedor.
+
+```sh
+docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml config --quiet
+docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml up -d --build --no-deps api
+docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml ps
+```
+
+El `.env` necesita `IW_READONLY_USER`, `IW_READONLY_PASSWORD`,
+`IW_READONLY_DB_NAME`, la conexión a PostgreSQL y las redes existentes.
+`API_CLIENTES_JSON` y `API_HEALTH_TOKEN` contienen los clientes HTTP y el token
+de salud. Por compatibilidad se aceptan `IW_API_CLIENTES_JSON` e
+`IW_API_HEALTH_TOKEN`. Si están definidas, conservan prioridad para que los
+despliegues existentes mantengan sus tokens. Usa una sola pareja de variables.
+Conserva el mismo token de la pasarela en TakeChi.
+
+El archivo privado no publica el puerto 8000. `docker-compose.yml` sigue siendo
+la configuración local. No uses `config` sin `--quiet` para compartir resultados,
+ya que puede mostrar secretos.
+
 ## Configuración
 
 Cada cliente usa un token aleatorio independiente. Genera uno en un entorno

@@ -73,6 +73,16 @@ protege la API.
 La API local queda disponible en `http://localhost:8000` y Compose comprueba
 `/api/v1/health`. Para detener el servicio ejecuta `docker compose down`.
 
+Para desplegar la API privada conectada a TakeChi, usa el archivo de la raíz
+`docker-compose.private.yml`. Requiere el usuario PostgreSQL de lectura, los
+clientes HTTP y las redes descritos en la [guía privada](docs/API_PRIVADA.md).
+Desde la raíz de InstantWrapped, usando el nombre de proyecto existente:
+
+```sh
+docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml config --quiet
+docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml up -d --build --no-deps api
+```
+
 Rutas de analisis:
 
 - `GET /api/v1/health`
