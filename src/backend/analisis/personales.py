@@ -5,6 +5,7 @@ from pathlib import Path
 from time import perf_counter
 from zoneinfo import ZoneInfo
 
+from config.settings import settings
 from src.backend.analisis.albumes_personales import obtener_albumes
 from src.backend.analisis.datos_personales import leer_ediciones, obtener_datos_personales
 from src.backend.analisis.diversidad_personal import (
@@ -29,7 +30,8 @@ BLOQUES = ('sesiones', 'albumes', 'tendencias', 'rankings', 'diversidad', 'recor
 #----| Entrada pública para cada bloque de lectura
 def obtener_estadisticas_personales(
         bloque: str, desde: date | None = None, hasta: date | None = None,
-        zona: str = 'Europe/Madrid', zona_origen: str = 'UTC', limite: int = 20,
+        zona: str = settings.ZONA_HORARIA, zona_origen: str = settings.ZONA_ORIGEN,
+        limite: int = 20,
         ruta_ediciones: Path | None = None, estado: Path | None = None,
         recalcular: bool = False, ruta_generos: Path | None = None) -> dict:
     """Calcula un bloque sobre el historial privado disponible hasta el corte."""

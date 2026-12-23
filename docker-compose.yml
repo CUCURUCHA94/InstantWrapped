@@ -10,7 +10,7 @@ services:
       DB_HOST: postgres_db
       DB_PORT: "5432"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     networks:
       - default
       - dbnet
@@ -23,7 +23,7 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)"
+        - "import os, urllib.request; t = os.getenv('API_HEALTH_TOKEN'); r = urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'Authorization': 'Bearer ' + t} if t else {}); urllib.request.urlopen(r, timeout=5)"
       interval: 30s
       timeout: 10s
       retries: 3

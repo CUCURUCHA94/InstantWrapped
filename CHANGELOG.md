@@ -13,6 +13,20 @@
 - Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
   Consulta [la guía de identidad](docs/IDENTIDAD.md).
 
+## v1.6.0
+
+- La API admite clientes privados con permisos por operación y oculta su
+  documentación interactiva cuando se configura la autenticación. El modo
+  anterior se conserva durante la migración de clientes.
+- Los identificadores y desplazamientos de la API se limitan al rango BIGINT
+  de PostgreSQL. Consulta la [guía de acceso privado](docs/API_PRIVADA.md).
+- Las consultas privadas disponen de límites de concurrencia, frecuencia y
+  tiempo SQL, con conexiones de solo lectura.
+- La CLI procesa archivos estables, recupera importaciones interrumpidas y
+  publica agregados diarios incrementales. Incluye exportaciones portátiles
+  versionadas con vistas previas y opciones de privacidad. Consulta la
+  [guía de procesamiento](docs/PROCESAMIENTO_V1_6.md).
+
 ## Logros avanzados · En desarrollo
 
 - Se admiten catálogos locales de logros con metas por día, sesión, mes, año e

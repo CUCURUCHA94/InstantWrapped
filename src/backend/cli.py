@@ -37,6 +37,10 @@ from src.backend.analisis.identidad_estado import RANURAS, TIPOS
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
+from src.backend.portabilidad import NIVELES, exportar_portatil
+from src.backend.procesamiento import (
+    estado_procesamiento, ejecutar_procesamiento, resumen_publicado, vigilar,
+)
 from src.backend.spotify.estado import obtener_diagnostico, reanudar_pausa
 from config.settings import settings
 
@@ -193,7 +197,8 @@ def comando_init_db(_args: argparse.Namespace) -> None:
     """Inicializa esquemas y tablas base ejecutando scripts SQL en orden."""
     for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql',
                        '4_spotify_cache.sql', '5_spotify_reanudacion.sql',
-                       '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql'):
+                       '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
+                       '8_procesamiento_local.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -555,8 +560,8 @@ def _configurar_identidad(parser: argparse.ArgumentParser) -> None:
         accion = acciones.add_parser(nombre)
         accion.add_argument('--archivo', type=Path,
                             default=Path('data/identidad/propietario.json'))
-        accion.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
-        accion.add_argument('--zona-origen', type=_zona_horaria, default='UTC')
+        accion.add_argument('--zona', type=_zona_horaria, default=settings.ZONA_HORARIA)
+        accion.add_argument('--zona-origen', type=_zona_horaria, default=settings.ZONA_ORIGEN)
         if nombre not in ('actualizar', 'equipar', 'declarar'):
             accion.add_argument('--fecha', type=_fecha_iso)
         if nombre in ('perfil', 'calendario', 'compartir'):
@@ -586,6 +591,70 @@ def comando_identidad(args: argparse.Namespace) -> None:
                     valores=[] if getattr(args, 'vaciar', False) else getattr(args, 'valor', None))
     datos = ejecutar_identidad(args.accion, args.archivo, args.zona, args.zona_origen,
                                OpcionesIdentidad(**opciones))
+    print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+
+
+#----| Parser principal de argumentos
+def _configurar_procesamiento(parser: argparse.ArgumentParser) -> None:
+    """Registra el procesamiento local y sus controles manuales."""
+    acciones = parser.add_subparsers(dest='accion', required=True)
+    acciones.add_parser('preparar', help='Aplica la migración aditiva 8.')
+    acciones.add_parser('estado', help='Muestra publicación y archivos pendientes o fallidos.')
+    resumen = acciones.add_parser('resumen', help='Lee los días de la última publicación.')
+    resumen.add_argument('--desde', type=_fecha_iso)
+    resumen.add_argument('--hasta', type=_fecha_iso)
+    for accion in ('ejecutar', 'vigilar'):
+        ejecutar = acciones.add_parser(accion, help='Procesa una vez o vigila la entrada.')
+        ejecutar.add_argument('--entrada', type=Path, default=settings.ENTR_DIR)
+        ejecutar.add_argument('--zona', type=_zona_horaria, default=settings.ZONA_HORARIA)
+        ejecutar.add_argument('--zona-origen', type=_zona_horaria, default=settings.ZONA_ORIGEN)
+        ejecutar.add_argument('--estabilidad', type=_entero_no_negativo, default=10,
+                              help='Segundos mínimos desde la última modificación.')
+        ejecutar.add_argument('--lote', type=_entero_positivo, default=BATCH_DEF)
+        if accion == 'ejecutar':
+            ejecutar.add_argument('--reconstruir', action='store_true',
+                                  help='Regenera solo los datos derivados.')
+        else:
+            ejecutar.add_argument('--intervalo', type=_entero_positivo, default=30)
+
+
+def comando_procesar(args: argparse.Namespace) -> None:
+    """Ejecuta acciones locales sin exponer operaciones administrativas por HTTP."""
+    if args.accion == 'preparar':
+        ejecutar_archivo_sql(settings.SQL_DIR / '8_procesamiento_local.sql')
+        print('Migración de procesamiento preparada.')
+        return
+    if args.accion == 'estado':
+        datos = estado_procesamiento()
+    elif args.accion == 'resumen':
+        datos = resumen_publicado(args.desde, args.hasta)
+    else:
+        opciones = {'zona': args.zona, 'zona_origen': args.zona_origen,
+                    'estabilidad': args.estabilidad, 'lote': args.lote}
+        if args.accion == 'vigilar':
+            vigilar(args.entrada, args.intervalo, **opciones)
+            return
+        datos = ejecutar_procesamiento(args.entrada, reconstruir=args.reconstruir, **opciones)
+    print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+
+
+def _configurar_exportacion(parser: argparse.ArgumentParser) -> None:
+    """Permite elegir explícitamente entre previsualizar y crear un archivo."""
+    parser.add_argument('--nivel', choices=NIVELES, default='social')
+    parser.add_argument('--desde', type=_fecha_iso)
+    parser.add_argument('--hasta', type=_fecha_iso)
+    parser.add_argument('--incluir-plataformas', action='store_true')
+    parser.add_argument('--incluir-incognito', action='store_true')
+    destino = parser.add_mutually_exclusive_group(required=True)
+    destino.add_argument('--vista-previa', action='store_true')
+    destino.add_argument('--salida', type=Path, help='Ruta nueva. Nunca sobrescribe archivos.')
+
+
+def comando_exportar(args: argparse.Namespace) -> None:
+    """Presenta la vista previa o confirma la creación del archivo portátil."""
+    datos = exportar_portatil(args.nivel, args.desde, args.hasta,
+                              args.incluir_plataformas, args.incluir_incognito,
+                              args.salida, args.vista_previa)
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
 
 
@@ -673,8 +742,8 @@ def construir_parser() -> argparse.ArgumentParser:
     personales.add_argument('bloque', choices=BLOQUES)
     personales.add_argument('--desde', type=_fecha_iso)
     personales.add_argument('--hasta', type=_fecha_iso)
-    personales.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
-    personales.add_argument('--zona-origen', type=_zona_horaria, default='UTC',
+    personales.add_argument('--zona', type=_zona_horaria, default=settings.ZONA_HORARIA)
+    personales.add_argument('--zona-origen', type=_zona_horaria, default=settings.ZONA_ORIGEN,
                             help='Zona asumida para marcas sin desplazamiento.')
     personales.add_argument('--limite', type=_entero_positivo, default=20)
     personales.add_argument('--ediciones', type=Path,
@@ -690,6 +759,10 @@ def construir_parser() -> argparse.ArgumentParser:
                       help='Ignora el punto de reanudación y recalcula todo.')
     _configurar_identidad(subparsers.add_parser(
         'identidad', help='Consulta perfiles, logros y recuerdos personales.'))
+    _configurar_procesamiento(subparsers.add_parser(
+        'procesar', help='Importa y publica resultados locales de forma recuperable.'))
+    _configurar_exportacion(subparsers.add_parser(
+        'exportar', help='Previsualiza o crea un archivo portátil privado.'))
     return parser
 
 
@@ -736,6 +809,8 @@ def main(argv: list[str] | None = None) -> int:
         'calidad': comando_calidad,
         'personales': comando_personales,
         'identidad': comando_identidad,
+        'procesar': comando_procesar,
+        'exportar': comando_exportar,
     }
 
     try:
@@ -745,6 +820,9 @@ def main(argv: list[str] | None = None) -> int:
         funcion(args)
         return 0
     except KeyboardInterrupt:
+        if args.comando == 'procesar':
+            print('Procesamiento detenido. Los archivos originales se conservan.', file=sys.stderr)
+            return 130
         if args.comando == 'catalogo' and args.accion == 'enriquecer':
             print('Enriquecimiento interrumpido. El progreso confirmado se conserva.',
                   file=sys.stderr)
@@ -766,6 +844,14 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if args.comando in ('procesar', 'exportar'):
+            cli_logger.error('[PROCESAMIENTO_ERROR] --> tipo=%s', type(e).__name__)
+            if isinstance(e, ValueError):
+                print(str(e), file=sys.stderr)
+            else:
+                print('No se pudo completar la operación. Revisa PostgreSQL, la migración 8 '
+                      'y los permisos de archivos. Los originales se conservan.', file=sys.stderr)
+            return 1
         if args.comando == 'identidad':
             cli_logger.error('[IDENTIDAD_ERROR] --> tipo=%s', type(e).__name__)
             if isinstance(e, FileNotFoundError):

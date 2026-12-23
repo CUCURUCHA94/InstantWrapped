@@ -5,6 +5,7 @@ Realiza tanto la gestion como la ejecución de archivos sql.
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Generator, Optional
 from pathlib import Path
 #--| Terceros
@@ -12,6 +13,20 @@ from psycopg2.extensions import connection as PgConnection
 import psycopg2
 #--| Mis imports
 from config.settings import settings
+
+_timeout_api = ContextVar('timeout_api', default=None)
+
+
+@contextmanager
+def consulta_api_solo_lectura(timeout_ms: int):
+    """Limita las conexiones abiertas dentro de una consulta HTTP."""
+    if timeout_ms < 1:
+        raise ValueError('El tiempo SQL debe ser positivo.')
+    token = _timeout_api.set(timeout_ms)
+    try:
+        yield
+    finally:
+        _timeout_api.reset(token)
 
 
 #----| Obtener conexión directa a PostgreSQL
@@ -60,6 +75,11 @@ def gestionar_conexion() -> Generator[PgConnection, None, None]:
     conexion: Optional[PgConnection] = None
     try:
         conexion = crear_conexion()
+        timeout = _timeout_api.get()
+        if timeout is not None:
+            with conexion.cursor() as cursor:
+                cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+                cursor.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout),))
         yield conexion
         conexion.commit()
     except Exception as error:

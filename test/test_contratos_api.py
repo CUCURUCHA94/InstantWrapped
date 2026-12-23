@@ -7,6 +7,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 #--| Mis imports
 from src.backend.api import app
+from src.backend.contratos_api import (
+    EstadisticasArtista, EstadisticasCancion, PaginaArtistas, PaginaCanciones,
+    ResumenGeneral, ResumenTemporal,
+)
 from test.helpers import crear_conexion_mock
 
 cliente = TestClient(app)
@@ -34,6 +38,7 @@ def test_contrato_general() -> None:
                return_value=conexion):
         respuesta = cliente.get('/api/v1/analisis/general?limite_top=2')
     datos = respuesta.json()
+    ResumenGeneral.model_validate(datos)
     assert respuesta.status_code == 200
     assert datos['totales']['porcentaje_bucle'] == 50.0
     assert datos['tiempos_ms']['total'] == 400000
@@ -54,6 +59,7 @@ def test_contrato_temporal_vacio() -> None:
             'granularidad': 'dia', 'id_cancion': 4, 'limite_top': 3,
         })
     datos = respuesta.json()
+    ResumenTemporal.model_validate(datos)
     assert respuesta.status_code == 200
     assert datos['rango'] == {'desde': None, 'hasta': None, 'granularidad': 'dia'}
     assert datos['serie_temporal'] == datos['mapa_calor'] == []
@@ -77,6 +83,8 @@ def test_contrato_catalogos() -> None:
         'items': [{'id': 3, 'nombre': 'C', 'artista_principal': None}],
         'total': 1, 'limite': 50, 'desplazamiento': 1,
     }
+    PaginaArtistas.model_validate(respuesta_artistas.json())
+    PaginaCanciones.model_validate(respuesta_canciones.json())
     assert respuesta_artistas.status_code == respuesta_canciones.status_code == 200
 
 
@@ -92,6 +100,7 @@ def test_contrato_artista() -> None:
         respuesta = cliente.get('/api/v1/artistas/1/estadisticas?limite_top=2')
         ausente = cliente.get('/api/v1/artistas/9/estadisticas')
     datos = respuesta.json()
+    EstadisticasArtista.model_validate(datos)
     assert respuesta.status_code == 200
     assert datos['artista'] == {'id': 1, 'nombre': 'A'}
     assert datos['tops']['ranking_canciones'] == [['C', 2, 200000, 1, 0]]
@@ -112,6 +121,7 @@ def test_contrato_cancion() -> None:
         respuesta = cliente.get('/api/v1/canciones/1/estadisticas')
         ausente = cliente.get('/api/v1/canciones/9/estadisticas')
     datos = respuesta.json()
+    EstadisticasCancion.model_validate(datos)
     assert respuesta.status_code == 200
     assert datos['totales']['primera_escucha'] == '2025-01-01T12:00:00'
     assert datos['album']['albumes'] == []

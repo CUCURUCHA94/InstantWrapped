@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, Literal
 #--| Terceros
 import psycopg2
 import uvicorn
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 #--| Mis imports
 from config.settings import settings
@@ -16,14 +16,27 @@ from src.backend.analisis.catalogos import listar_artistas, listar_canciones
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.conexdb import verificar_conexion
+from src.backend.contratos_api import (
+    EstadisticasArtista, EstadisticasCancion, PaginaArtistas, PaginaCanciones,
+    ResumenGeneral, ResumenTemporal,
+)
 from src.backend.logs import logger_personalizado
+from src.backend.limites_api import limites_api
+from src.backend.seguridad_api import CLIENTES_API, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
+MAX_ENTERO_BD = 2**63 - 1
+DOCUMENTACION_LOCAL = (
+    settings.API_DOCUMENTACION_LOCAL and settings.ENVIRONMENT == 'development' and not CLIENTES_API
+)
 
 app = FastAPI(
     title='InstantWrapped API',
     description='API de solo lectura para las estadisticas musicales.',
     version='1.0.0',
+    docs_url='/docs' if DOCUMENTACION_LOCAL else None,
+    redoc_url='/redoc' if DOCUMENTACION_LOCAL else None,
+    openapi_url='/openapi.json' if DOCUMENTACION_LOCAL else None,
 )
 app.add_middleware(
     CORSMiddleware,
@@ -35,30 +48,31 @@ app.add_middleware(
 
 
 #----| Traduce errores de PostgreSQL a respuestas seguras para el cliente
-def _consultar_bd(consulta: Callable[[], Any]) -> Any:
+def _consultar_bd(consulta: Callable[[], Any], contar: bool = True) -> Any:
     """Ejecuta una consulta y no filtra detalles internos de PostgreSQL."""
-    try:
-        return consulta()
-    except psycopg2.Error:
-        api_logger.error('[API_BD_ERROR] --> Fallo al consultar PostgreSQL')
-        raise HTTPException(
-            status_code=503,
-            detail='La base de datos no esta disponible.',
-        ) from None
-    except Exception as error:
-        api_logger.error('[API_ERROR] --> Tipo de error: %s',
-                         type(error).__name__)
-        raise HTTPException(
-            status_code=500,
-            detail='No se pudo completar la consulta.',
-        ) from None
+    with limites_api.admitir(contar):
+        try:
+            return consulta()
+        except psycopg2.Error:
+            api_logger.error('[API_BD_ERROR] --> Fallo al consultar PostgreSQL')
+            raise HTTPException(
+                status_code=503,
+                detail='La base de datos no esta disponible.',
+            ) from None
+        except Exception as error:
+            api_logger.error('[API_ERROR] --> Tipo de error: %s',
+                             type(error).__name__)
+            raise HTTPException(
+                status_code=500,
+                detail='No se pudo completar la consulta.',
+            ) from None
 
 
 #----| Comprobacion de disponibilidad de la API y su base de datos
-@app.get('/api/v1/health')
+@app.get('/api/v1/health', dependencies=[Depends(requerir_permiso('health'))])
 def health() -> Dict[str, str]:
     """Comprueba que PostgreSQL responde antes de servir analiticas."""
-    if not verificar_conexion():
+    if not _consultar_bd(verificar_conexion, contar=False):
         raise HTTPException(
             status_code=503,
             detail='La base de datos no esta disponible.',
@@ -67,7 +81,8 @@ def health() -> Dict[str, str]:
 
 
 #----| Analisis global
-@app.get('/api/v1/analisis/general')
+@app.get('/api/v1/analisis/general', responses={200: {'model': ResumenGeneral}}, dependencies=[
+    Depends(requerir_permiso('analisis:general'))])
 def analisis_general(
         limite_top: int = Query(default=5, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve el resumen general calculado por InstantWrapped."""
@@ -76,14 +91,15 @@ def analisis_general(
 
 
 #----| Analisis por intervalo y tendencias temporales
-@app.get('/api/v1/analisis/temporal')
+@app.get('/api/v1/analisis/temporal', responses={200: {'model': ResumenTemporal}}, dependencies=[
+    Depends(requerir_permiso('analisis:temporal'))])
 # pylint: disable=too-many-arguments,too-many-positional-arguments
 def analisis_temporal(
         desde: date | None = Query(default=None),
         hasta: date | None = Query(default=None),
         granularidad: Literal['mes', 'dia'] = Query(default='mes'),
-        id_artista: int | None = Query(default=None, ge=1),
-        id_cancion: int | None = Query(default=None, ge=1),
+        id_artista: int | None = Query(default=None, ge=1, le=MAX_ENTERO_BD),
+        id_cancion: int | None = Query(default=None, ge=1, le=MAX_ENTERO_BD),
         limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve tendencias y rankings para un intervalo inclusivo."""
     if desde is not None and hasta is not None and desde > hasta:
@@ -130,11 +146,12 @@ def analisis_temporal(
 
 
 #----| Catalogo paginado de artistas
-@app.get('/api/v1/artistas')
+@app.get('/api/v1/artistas', responses={200: {'model': PaginaArtistas}}, dependencies=[
+    Depends(requerir_permiso('artistas:listar'))])
 def artistas(
         buscar: str = Query(default='', max_length=100),
         limite: int = Query(default=50, ge=1, le=100),
-        desplazamiento: int = Query(default=0, ge=0)) -> Dict[str, Any]:
+        desplazamiento: int = Query(default=0, ge=0, le=MAX_ENTERO_BD)) -> Dict[str, Any]:
     """Busca artistas para seleccionar sus estadisticas."""
     return _consultar_bd(
         lambda: listar_artistas(busqueda=buscar,
@@ -143,11 +160,12 @@ def artistas(
 
 
 #----| Catalogo paginado de canciones
-@app.get('/api/v1/canciones')
+@app.get('/api/v1/canciones', responses={200: {'model': PaginaCanciones}}, dependencies=[
+    Depends(requerir_permiso('canciones:listar'))])
 def canciones(
         buscar: str = Query(default='', max_length=100),
         limite: int = Query(default=50, ge=1, le=100),
-        desplazamiento: int = Query(default=0, ge=0)) -> Dict[str, Any]:
+        desplazamiento: int = Query(default=0, ge=0, le=MAX_ENTERO_BD)) -> Dict[str, Any]:
     """Busca canciones para seleccionar sus estadisticas."""
     return _consultar_bd(
         lambda: listar_canciones(busqueda=buscar,
@@ -156,9 +174,11 @@ def canciones(
 
 
 #----| Analisis individual de artista
-@app.get('/api/v1/artistas/{id_artista}/estadisticas')
+@app.get('/api/v1/artistas/{id_artista}/estadisticas',
+         responses={200: {'model': EstadisticasArtista}},
+         dependencies=[Depends(requerir_permiso('artistas:estadisticas'))])
 def estadisticas_artista(
-        id_artista: int = Path(ge=1),
+        id_artista: int = Path(ge=1, le=MAX_ENTERO_BD),
         limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve las estadisticas de un artista existente."""
     datos = _consultar_bd(
@@ -172,9 +192,11 @@ def estadisticas_artista(
 
 
 #----| Analisis individual de cancion
-@app.get('/api/v1/canciones/{id_cancion}/estadisticas')
+@app.get('/api/v1/canciones/{id_cancion}/estadisticas',
+         responses={200: {'model': EstadisticasCancion}},
+         dependencies=[Depends(requerir_permiso('canciones:estadisticas'))])
 def estadisticas_cancion(
-        id_cancion: int = Path(ge=1)) -> Dict[str, Any]:
+        id_cancion: int = Path(ge=1, le=MAX_ENTERO_BD)) -> Dict[str, Any]:
     """Devuelve las estadisticas de una cancion existente."""
     datos = _consultar_bd(
         lambda: obtener_estadisticas_cancion(id_cancion=id_cancion))

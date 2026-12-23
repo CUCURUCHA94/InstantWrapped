@@ -76,6 +76,15 @@ SELECT DISTINCT
     r.platform
 FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM analisis.dim_contexto d
+      WHERE d.shuffle IS NOT DISTINCT FROM COALESCE(r.shuffle, FALSE)
+        AND d.skipped IS NOT DISTINCT FROM COALESCE(r.skipped, FALSE)
+        AND d.incognito IS NOT DISTINCT FROM COALESCE(r.incognito_mode, FALSE)
+        AND d.reason_start IS NOT DISTINCT FROM r.reason_start
+        AND d.reason_end IS NOT DISTINCT FROM r.reason_end
+        AND d.conn_country IS NOT DISTINCT FROM r.conn_country
+        AND d.platform IS NOT DISTINCT FROM r.platform)
 ON CONFLICT (shuffle, skipped, incognito, reason_start, reason_end, conn_country, platform)
 DO NOTHING;
 

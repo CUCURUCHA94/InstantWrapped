@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from config.settings import settings
 from src.backend.analisis.datos_personales import leer_ediciones, obtener_datos_personales
 from src.backend.analisis.identidad_estado import (
     cambiar_preferencias, guardar_identidad, inventario, leer_identidad, preferencias_en,
@@ -171,8 +172,9 @@ def preparar_compartir(perfil: dict, nivel: str = 'social',
     return salida
 
 
-def ejecutar_identidad(accion: str, archivo: Path, zona: str = 'Europe/Madrid',
-                       zona_origen: str = 'UTC', opciones: OpcionesIdentidad | None = None) -> dict:
+def ejecutar_identidad(accion: str, archivo: Path, zona: str = settings.ZONA_HORARIA,
+                       zona_origen: str = settings.ZONA_ORIGEN,
+                       opciones: OpcionesIdentidad | None = None) -> dict:
     """Coordina consultas y cambios explícitos de identidad local."""
     opciones = opciones or OpcionesIdentidad()
     tz = ZoneInfo(zona)

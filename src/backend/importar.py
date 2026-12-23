@@ -224,7 +224,89 @@ def _mover_sin_sobrescribir(archivo: Path, carpeta: Path,
 ## -- ## -- ## -- ## --| FUNCIONES PUBLICAS |-- ## -- ## -- ## -- ##
 
 
-#----| Importa archivos JSON de historial de Spotify a raw.reproducciones
+_CAMPOS_RAW = ('ts', 'platform', 'ms_played', 'conn_country',
+               'master_metadata_track_name', 'master_metadata_album_artist_name',
+               'master_metadata_album_album_name', 'spotify_track_uri',
+               'reason_start', 'reason_end', 'shuffle', 'skipped', 'offline',
+               'offline_timestamp', 'incognito_mode')
+_TIPOS_RAW = ('text', 'text', 'int', 'text', 'text', 'text', 'text', 'text',
+              'text', 'text', 'boolean', 'boolean', 'boolean', 'bigint', 'boolean')
+_IDENTIDAD_RAW = {'ts', 'platform', 'ms_played', 'spotify_track_uri'}
+
+
+def _consolidar_lote(lote: list[tuple]) -> list[tuple]:
+    """Agrupa identidades repetidas y conserva las marcas de incógnito."""
+    consolidados = {}
+    for fila in lote:
+        clave = (fila[0] or '', fila[7] or '',
+                 '' if fila[2] is None else str(fila[2]), fila[1] or '')
+        if clave not in consolidados:
+            consolidados[clave] = fila
+            continue
+        anterior = consolidados[clave]
+        nueva = [b if b is not None else a for a, b in zip(anterior, fila)]
+        if anterior[-1] is True or fila[-1] is True:
+            nueva[-1] = True
+        consolidados[clave] = tuple(nueva)
+    return list(consolidados.values())
+
+
+def _procesar_lote_con_correcciones(lote: list[tuple]) -> tuple[int, int]:
+    """Confirma filas nuevas y registra correcciones en la misma transacción."""
+    lote = _consolidar_lote(lote)
+    campos = [c for c in _CAMPOS_RAW if c not in _IDENTIDAD_RAW]
+    valores = [
+        '(CASE WHEN r.incognito_mode IS TRUE OR v.incognito_mode IS TRUE THEN TRUE '
+        'ELSE COALESCE(v.incognito_mode, r.incognito_mode) END)'
+        if c == 'incognito_mode' else f'COALESCE(v.{c}, r.{c})' for c in campos
+    ]
+    asignaciones = ', '.join(f'{c} = {v}' for c, v in zip(campos, valores))
+    anteriores = ', '.join(f'r.{c}' for c in campos)
+    siguientes = ', '.join(valores)
+    columnas = ', '.join(_CAMPOS_RAW)
+    plantilla = '(' + ', '.join(f'%s::{tipo}' for tipo in _TIPOS_RAW) + ')'
+    sql = f"""
+        WITH entrada ({columnas}) AS (VALUES %s), cambios AS (
+            UPDATE raw.reproducciones r SET {asignaciones}
+            FROM entrada v
+            WHERE r.hash_evento = md5(coalesce(v.ts, '') || '|' ||
+                coalesce(v.spotify_track_uri, '') || '|' ||
+                coalesce(v.ms_played::text, '') || '|' || coalesce(v.platform, ''))
+              AND (r.incognito_mode IS NOT TRUE OR v.incognito_mode IS TRUE)
+              AND ROW({anteriores}) IS DISTINCT FROM ROW({siguientes})
+            RETURNING r.hash_evento
+        ), cola AS (
+            INSERT INTO procesamiento.cambio_raw (hash_evento)
+            SELECT hash_evento FROM cambios ON CONFLICT DO NOTHING
+        )
+        SELECT count(*) FROM cambios
+    """
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            nuevos = _insertar_lote_raw(cursor, lote)
+            resultados = execute_values(cursor, sql, lote, template=plantilla,
+                                       page_size=len(lote), fetch=True)
+            corregidos = resultados[0][0]
+    return nuevos, corregidos
+
+
+#----| Importa una lectura validada sin mover sus archivos
+def importar_eventos(eventos: list[dict[str, Any]], tamano_lote: int = BATCH_DEF) -> dict:
+    """Importa una lectura validada en lotes idempotentes, sin mover su origen."""
+    if tamano_lote <= 0:
+        raise ValueError('El tamaño de lote debe ser positivo')
+    insertados = corregidos = 0
+    for inicio in range(0, len(eventos), tamano_lote):
+        lote = [_extraer_campos_raw(e) for e in eventos[inicio:inicio + tamano_lote]]
+        nuevos, cambios = _procesar_lote_con_correcciones(lote)
+        insertados += nuevos
+        corregidos += cambios
+    return {'eventos_leidos': len(eventos), 'eventos_insertados': insertados,
+            'eventos_corregidos': corregidos,
+            'duplicados': len(eventos) - insertados}
+
+
+#----| Importa archivos JSON de Spotify a raw.reproducciones
 def importar_historial_json(
     ruta_directorio: str | Path,
     tamano_lote: int = BATCH_DEF,

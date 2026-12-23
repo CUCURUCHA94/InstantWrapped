@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 import json
 from pathlib import Path
-import re
 from zoneinfo import ZoneInfo
 
+from config.settings import settings
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.album_spotify import (
@@ -216,8 +216,8 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
 
 
 #----| Lectura única para los bloques personales
-def obtener_datos_personales(hasta: date | None, zona: str = 'Europe/Madrid',
-                              zona_origen: str = 'UTC') -> tuple[list, dict]:
+def obtener_datos_personales(hasta: date | None, zona: str = settings.ZONA_HORARIA,
+                              zona_origen: str = settings.ZONA_ORIGEN) -> tuple[list, dict]:
     """Lee el historial privado hasta el día indicado y sus metadatos locales."""
     ZoneInfo(zona)
     ZoneInfo(zona_origen)

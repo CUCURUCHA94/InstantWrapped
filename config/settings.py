@@ -4,6 +4,7 @@
 #--| Librerias Python
 from pathlib import Path
 import os
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 #--| Terceros
 from dotenv import load_dotenv
 
@@ -18,6 +19,34 @@ MODO_PRUEBA: bool = bool(directorio_pruebas)
 def _obtener_variable(nombre: str, defecto: str | None = None) -> str | None:
     """Devuelve el valor predeterminado durante las pruebas aisladas."""
     return defecto if MODO_PRUEBA else os.getenv(nombre, defecto)
+
+
+def _obtener_booleano(nombre: str, defecto: str = 'false') -> bool:
+    """Lee una opción booleana y rechaza valores ambiguos."""
+    valor = _obtener_variable(nombre, defecto).strip().lower()
+    if valor not in ('true', 'false'):
+        raise ValueError(f'{nombre} debe ser true o false.')
+    return valor == 'true'
+
+
+def _zona_configurada(nombre: str, defecto: str) -> str:
+    """Valida las zonas IANA configuradas para los análisis locales."""
+    valor = _obtener_variable(nombre, defecto)
+    try:
+        ZoneInfo(valor)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise ValueError(f'{nombre} debe ser una zona horaria IANA válida.') from error
+    return valor
+
+
+def _origenes_cors() -> tuple[str, ...]:
+    """Carga orígenes explícitos para el navegador."""
+    origenes = tuple(origen.strip() for origen in _obtener_variable(
+        'API_CORS_ORIGINS', 'http://localhost:4321,http://127.0.0.1:4321',
+    ).split(',') if origen.strip())
+    if any('*' in origen for origen in origenes):
+        raise ValueError('API_CORS_ORIGINS requiere orígenes explícitos.')
+    return origenes
 
 
 #----| Cargamos las variables de entorno desde el archivo .env
@@ -45,6 +74,10 @@ class Settings:
     PROC_DIR: Path = DATA_DIR / 'procesado'
     GRAF_DIR: Path = DATA_DIR / 'graficas'
 
+    #----| Zonas de los análisis y de las fechas sin desplazamiento
+    ZONA_HORARIA: str = _zona_configurada('IW_ZONA', 'Europe/Madrid')
+    ZONA_ORIGEN: str = _zona_configurada('IW_ZONA_ORIGEN', 'UTC')
+
     #----| Variables PostgresSQL
     DB_HOST: str = _obtener_variable('DB_HOST', 'localhost')
     DB_PORT: int = int(_obtener_variable('DB_PORT', '5432'))
@@ -55,14 +88,15 @@ class Settings:
     #----| API web
     API_HOST: str = _obtener_variable('API_HOST', '127.0.0.1')
     API_PORT: int = int(_obtener_variable('API_PORT', '8000'))
-    API_CORS_ORIGINS: tuple[str, ...] = tuple(
-        origen.strip()
-        for origen in _obtener_variable(
-            'API_CORS_ORIGINS',
-            'http://localhost:4321,http://127.0.0.1:4321',
-        ).split(',')
-        if origen.strip()
+    API_CLIENTES_JSON: str = _obtener_variable('API_CLIENTES_JSON', '')
+    API_AUTH_REQUERIDA: bool = _obtener_booleano(
+        'API_AUTH_REQUERIDA', 'false' if MODO_PRUEBA else 'true',
     )
+    API_DOCUMENTACION_LOCAL: bool = _obtener_booleano('API_DOCUMENTACION_LOCAL')
+    API_CONCURRENCIA: int = int(_obtener_variable('API_CONCURRENCIA', '4'))
+    API_CONSULTAS_POR_MINUTO: int = int(_obtener_variable('API_CONSULTAS_POR_MINUTO', '120'))
+    API_TIMEOUT_SQL_MS: int = int(_obtener_variable('API_TIMEOUT_SQL_MS', '10000'))
+    API_CORS_ORIGINS: tuple[str, ...] = _origenes_cors()
 
     #----| Telegram
     TELEGRAM_BOT_TOKEN: str = _obtener_variable('TELEGRAM_BOT_TOKEN', '')

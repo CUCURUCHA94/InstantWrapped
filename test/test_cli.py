@@ -140,7 +140,7 @@ def test_cli_catalogo_local() -> None:
         ficha.assert_called_once_with(7)
     with patch.object(cli, 'ejecutar_archivo_sql') as ejecutar:
         assert cli.main(['init-db']) == 0
-        assert ejecutar.call_args.args[0].name == '7_catalogo_trabajos.sql'
+        assert ejecutar.call_args.args[0].name == '8_procesamiento_local.sql'
 
 
 def test_cli_catalogo_pausa_y_error(capsys: pytest.CaptureFixture) -> None:

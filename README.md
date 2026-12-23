@@ -14,6 +14,15 @@ y ejemplos de consulta en PostgreSQL.
 Los bloques de [estadísticas personales](docs/PERSONALES.md) se consultan desde la CLI.
 La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros y recuerdos.
 
+## Procesamiento local y exportación
+
+La versión 1.6 incorpora procesamiento recuperable, agregados diarios y archivos
+portátiles con distintos niveles de detalle. Consulta la
+[guía de procesamiento](docs/PROCESAMIENTO_V1_6.md) para preparar la migración,
+procesar historiales y revisar una exportación antes de compartirla.
+Las [decisiones de despliegue pendientes](docs/PENDIENTES_V1_6.md) se mantienen
+por separado.
+
 ## Beta web local
 
 1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las
@@ -33,23 +42,25 @@ La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros 
    npm run dev
    ```
 
-4. Abre `http://localhost:4321/instantwrapped`. La beta consulta la API en
-   `http://127.0.0.1:8000`; su documentacion esta en
-   `http://127.0.0.1:8000/docs`.
+4. Abre `http://localhost:4321/instantwrapped`. Astro reenvía las consultas a
+   `http://127.0.0.1:8000` con el token privado de su servidor. La documentación está en
+   `http://127.0.0.1:8000/docs` cuando activas `API_DOCUMENTACION_LOCAL=true`
+   en desarrollo y la autenticación está desactivada.
 
 La API escucha por defecto solo en `127.0.0.1:8000` y permite los origenes de
 desarrollo de Astro (`localhost:4321` y `127.0.0.1:4321`). Al alojar una
 instancia para otras personas, configura `API_HOST`, `API_PORT` y
 `API_CORS_ORIGINS` para el origen exacto de su web. No compartas el archivo
-`.env`: contiene credenciales de la base de datos. La beta no tiene
-autenticacion: CORS no protege el acceso a la API. Si se publica, sus
-estadisticas seran visibles para cualquiera que conozca la direccion del
-servicio, tal como se ha decidido para esta beta.
+`.env`: contiene credenciales de la base de datos. Configura los clientes y el
+token de salud siguiendo la [guía de acceso privado](docs/API_PRIVADA.md).
+El modo sin autenticación sigue disponible para migraciones locales. CORS no
+protege la API.
 
 ## API con Docker
 
 1. Copia `.env.example` a `.env` y configura las credenciales de tu PostgreSQL
-   existente. `DB_HOST` debe ser un hostname o una IP accesible desde el
+   y los clientes HTTP de la [guía de acceso privado](docs/API_PRIVADA.md).
+   `DB_HOST` debe ser un hostname o una IP accesible desde el
    contenedor; `localhost` apunta al propio contenedor. Compose no crea ni
    publica la base de datos.
 2. Construye la imagen e inicia la API:
@@ -59,7 +70,7 @@ servicio, tal como se ha decidido para esta beta.
    docker compose up -d api
    ```
 
-La API queda disponible en `http://localhost:8000` y Compose comprueba
+La API local queda disponible en `http://localhost:8000` y Compose comprueba
 `/api/v1/health`. Para detener el servicio ejecuta `docker compose down`.
 
 Rutas de analisis:
