@@ -13,6 +13,13 @@
 - Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
   Consulta [la guía de identidad](docs/IDENTIDAD.md).
 
+## Logros avanzados · En desarrollo
+
+- Se admiten catálogos locales de logros con metas por día, sesión, mes, año e
+  historial. Las reglas locales quedan excluidas de Git.
+- Las metas avanzadas descartan intervalos solapados y duraciones anómalas.
+  Los logros locales permanecen ocultos hasta desbloquearse por defecto.
+
 ## v1.4.1 · Logros ampliados
 
 - La colección pasa de 15 a 64 logros con hitos de escucha, descubrimiento,

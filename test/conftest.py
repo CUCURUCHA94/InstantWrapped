@@ -11,10 +11,18 @@ import sys
 import urllib.request
 #--| Terceros
 import psycopg2
+import pytest
 
 
 #----| Permite únicamente el par interno de sockets de asyncio en Windows
 _conectar_socket = socket.socket.connect
+
+
+@pytest.fixture(autouse=True)
+def aislar_logros_privados(monkeypatch, tmp_path):
+    """Impide que las pruebas lean el catálogo privado del propietario."""
+    monkeypatch.setattr('src.backend.analisis.identidad_logros_privados.RUTA_PRIVADA',
+                        tmp_path / 'logros_privados.json')
 
 
 def _conectar_par_interno(sock, direccion):

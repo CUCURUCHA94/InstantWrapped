@@ -2,6 +2,8 @@
 from datetime import date, timezone
 
 from src.backend.analisis.identidad_catalogo_logros import CATALOGO, REGLAS
+from src.backend.analisis.identidad_logros_avanzados import evaluar_avanzados
+from src.backend.analisis.identidad_logros_privados import catalogo_con_privados
 from src.backend.analisis.sesiones_personales import fecha_local
 
 POR_CAMPO = {campo: [clave for clave, regla in REGLAS.items() if regla == campo]
@@ -33,7 +35,8 @@ def _registrar_album(album: dict, clave: str, dia: date, ediciones: dict,
         registrar('completos', album['id'], dia, ficha)
 
 
-def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict) -> dict:
+def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
+                   privados: dict | None = None) -> dict:
     """Evalúa hitos cronológicos sobre escuchas válidas y evidencia disponible."""
     vistos = {campo: set() for campo in POR_CAMPO}
     maximos = dict.fromkeys(POR_CAMPO, 0)
@@ -147,6 +150,10 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict) ->
 
     progreso = {clave: min(maximos[campo], CATALOGO[clave][2])
                 for clave, campo in REGLAS.items()}
+    if privados:
+        nuevos, avance = evaluar_avanzados(ordenados, descripciones, zona, privados)
+        encontrados.update(nuevos)
+        progreso.update(avance)
     return {'encontrados': encontrados, 'progreso': progreso}
 
 
@@ -162,12 +169,16 @@ def conservar_logros(guardados: dict, encontrados: dict) -> dict:
     return resultado
 
 
-def mostrar_logros(logros: dict, progreso: dict, fecha: date) -> dict:
+def mostrar_logros(logros: dict, progreso: dict, fecha: date,
+                   privados: dict | None = None) -> dict:
     """Oculta los ultrasecretos pendientes y da pistas de los secretos."""
     visibles = []
+    catalogo = catalogo_con_privados(privados)
     vigentes = {k: v for k, v in logros.items() if v['fecha'] <= fecha.isoformat()}
-    for clave, (clase, titulo, meta, _, pista) in CATALOGO.items():
+    for clave, (clase, titulo, meta, _, pista) in catalogo.items():
         logro = vigentes.get(clave)
+        if not logro and privados and clave in privados and privados[clave].get('oculto', True):
+            continue
         if clase == 'ultrasecreto' and not logro:
             continue
         fila = {'id': clave, 'clase': clase, 'titulo': titulo, 'desbloqueado': bool(logro)}
@@ -180,9 +191,9 @@ def mostrar_logros(logros: dict, progreso: dict, fecha: date) -> dict:
             fila['pista'] = pista
         visibles.append(fila)
     for clave, logro in vigentes.items():
-        if clave not in CATALOGO:
+        if clave not in catalogo:
             visibles.append({'id': clave, **logro, 'desbloqueado': True})
-    total = sum(v[0] != 'ultrasecreto' for v in CATALOGO.values())
-    obtenidos = sum(1 for k, v in vigentes.items() if k in CATALOGO
+    total = sum(v[0] != 'ultrasecreto' for v in catalogo.values())
+    obtenidos = sum(1 for k, v in vigentes.items() if k in catalogo
                     and v['clase'] in ('normal', 'secreto'))
     return {'coleccion': {'obtenidos': obtenidos, 'total': total}, 'logros': visibles}

@@ -14,6 +14,7 @@ from src.backend.analisis.identidad_estado import (
 from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, mostrar_logros,
 )
+from src.backend.analisis.identidad_logros_privados import leer_logros_privados
 from src.backend.analisis.identidades_personales import (
     describir_canciones, incorporar_primeras_escuchas,
 )
@@ -210,9 +211,11 @@ def ejecutar_identidad(accion: str, archivo: Path, zona: str = 'Europe/Madrid',
         dias = resumir_calendario(historia, descripciones, tz, corte, anio)
         salida = {'anio': anio, 'hasta': corte, 'dias': dias, 'meses': resumir_meses(dias)}
     else:
-        evaluacion = evaluar_logros(historia, descripciones, tz, leer_ediciones(opciones.ediciones))
+        privados = leer_logros_privados()
+        evaluacion = evaluar_logros(historia, descripciones, tz,
+                                    leer_ediciones(opciones.ediciones), privados)
         logros = conservar_logros(datos['logros'], evaluacion['encontrados'])
-        salida = mostrar_logros(logros, evaluacion['progreso'], fecha)
+        salida = mostrar_logros(logros, evaluacion['progreso'], fecha, privados)
         if accion == 'actualizar':
             salida['logros_nuevos'] = len(logros.keys() - datos['logros'].keys())
             datos['logros'] = logros

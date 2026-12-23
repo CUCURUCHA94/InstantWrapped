@@ -80,6 +80,32 @@ Solo `actualizar`, `equipar` y `declarar` escriben ese archivo. Una lectura
 corrupta o un cambio concurrente impiden sobrescribirlo. Conserva una copia
 privada del archivo para poder recuperarlo si se daña. El archivo no está cifrado.
 
+## Logros locales avanzados
+
+El catálogo opcional se guarda en `config/logros_privados.json` y Git lo ignora.
+Sus logros permanecen ocultos hasta desbloquearse. Los ultrasecretos quedan
+además fuera del total de la colección. `logros` y `actualizar` incorporan el
+catálogo cuando el archivo está presente. Conserva una copia privada si cambias
+de equipo.
+
+El archivo contiene un objeto con `formato` igual a 1 y una lista `logros`.
+Cada entrada declara `id`, `titulo`, `clase`, `metrica`, `periodo`, `unidad`,
+`meta` y `recompensas`. La unidad `periodos` requiere también `umbral`.
+La clase `secreto` requiere una `pista`. Las entradas se ocultan por defecto.
+Para mostrar una entrada pendiente se puede indicar `oculto` con valor
+`false`. Los ultrasecretos siempre se ocultan hasta desbloquearse.
+
+Los periodos admitidos son `dia`, `sesion`, `mes`, `anio` e `historial`.
+Las métricas disponibles se definen en
+[identidad_logros_avanzados.py](../src/backend/analisis/identidad_logros_avanzados.py).
+Las métricas históricas de rachas, ausencias y días por identidad requieren
+`historial`. Los cálculos avanzados descartan intervalos solapados y duraciones
+anómalas. Cada escucha se atribuye al día local de su final.
+
+Git ignora el archivo local y sus reglas no se distribuyen con el repositorio.
+Cualquier persona con acceso al archivo puede leerlo o modificarlo. Para impedir
+manipulaciones entre usuarios haría falta una evaluación en un servicio fiable.
+
 ## Recuerdos y cartas
 
 El calendario resume días y meses observados. La cápsula elige recuerdos de forma

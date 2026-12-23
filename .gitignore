@@ -1,5 +1,6 @@
 #NO GUARDAR LOS DATOS DEL HISTORIAL
 data/*
+/config/logros_privados.json
 .gooseignore
 .goosehints
 .agents
