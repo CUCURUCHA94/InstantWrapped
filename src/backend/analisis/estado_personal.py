@@ -2,10 +2,9 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
+from src.backend.analisis.archivo_privado import guardar_atomico
 from src.backend.analisis.datos_personales import Escucha
 from src.backend.analisis.sesiones_personales import clave_cancion
 
@@ -68,23 +67,5 @@ def leer_estado(ruta: Path) -> tuple[dict | None, str | None]:
 
 def guardar_estado(ruta: Path, datos: dict, huella_anterior: str | None) -> None:
     """Sustituye el estado solo tras un cálculo completo y sin pisar otro proceso."""
-    bloqueo = Path(str(ruta) + '.lock')
-    descriptor = os.open(bloqueo, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    temporal = None
-    try:
-        os.close(descriptor)
-        _, huella_actual = leer_estado(ruta)
-        if huella_actual != huella_anterior:
-            raise ValueError('El estado cambió durante el cálculo')
-        sobre = {'datos': datos, 'sha256': sha256(_json(datos)).hexdigest()}
-        with NamedTemporaryFile(mode='wb', dir=ruta.parent, delete=False) as archivo:
-            temporal = Path(archivo.name)
-            archivo.write(_json(sobre))
-            archivo.flush()
-            os.fsync(archivo.fileno())
-        os.replace(temporal, ruta)
-        temporal = None
-    finally:
-        if temporal is not None:
-            temporal.unlink(missing_ok=True)
-        bloqueo.unlink(missing_ok=True)
+    sobre = {'datos': datos, 'sha256': sha256(_json(datos)).hexdigest()}
+    guardar_atomico(ruta, _json(sobre), huella_anterior, lambda: leer_estado(ruta)[1])

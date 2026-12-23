@@ -33,6 +33,8 @@ from src.backend.analisis.calidad import obtener_diagnostico_calidad
 from src.backend.analisis.personales import (
     BLOQUES, obtener_estadisticas_personales, ultimo_resultado,
 )
+from src.backend.analisis.identidad_estado import RANURAS, TIPOS
+from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
 from src.backend.spotify.estado import obtener_diagnostico, reanudar_pausa
@@ -533,6 +535,48 @@ def comando_catalogo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configurar_identidad(parser: argparse.ArgumentParser) -> None:
+    """Registra consultas y cambios locales de identidad musical."""
+    acciones = parser.add_subparsers(dest='accion', required=True)
+    for nombre in ('perfil', 'logros', 'capsula', 'calendario', 'compartir',
+                   'personalizacion', 'actualizar', 'equipar', 'declarar'):
+        accion = acciones.add_parser(nombre)
+        accion.add_argument('--archivo', type=Path,
+                            default=Path('data/identidad/propietario.json'))
+        accion.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
+        accion.add_argument('--zona-origen', type=_zona_horaria, default='UTC')
+        if nombre not in ('actualizar', 'equipar', 'declarar'):
+            accion.add_argument('--fecha', type=date.fromisoformat)
+        if nombre in ('perfil', 'calendario', 'compartir'):
+            accion.add_argument('--anio', type=_entero_positivo)
+        if nombre in ('logros', 'actualizar'):
+            accion.add_argument('--ediciones', type=Path)
+        if nombre == 'compartir':
+            accion.add_argument('--nivel', choices=('basico', 'social', 'completo'),
+                                default='social')
+            accion.add_argument('--incluir-declarados', action='store_true')
+        if nombre == 'equipar':
+            accion.add_argument('--ranura', choices=RANURAS, required=True)
+            accion.add_argument('--opcion', required=True)
+        if nombre == 'declarar':
+            accion.add_argument('--tipo', choices=TIPOS, required=True)
+            valores = accion.add_mutually_exclusive_group(required=True)
+            valores.add_argument('--valor', action='append')
+            valores.add_argument('--vaciar', action='store_true')
+
+
+def comando_identidad(args: argparse.Namespace) -> None:
+    """Presenta la identidad y las cartas como JSON local."""
+    opciones = {k: getattr(args, k, None) for k in
+                ('fecha', 'anio', 'ediciones', 'ranura', 'opcion', 'tipo')}
+    opciones.update(nivel=getattr(args, 'nivel', 'social'),
+                    incluir_declarados=getattr(args, 'incluir_declarados', False),
+                    valores=[] if getattr(args, 'vaciar', False) else getattr(args, 'valor', None))
+    datos = ejecutar_identidad(args.accion, args.archivo, args.zona, args.zona_origen,
+                               OpcionesIdentidad(**opciones))
+    print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+
+
 #----| Parser principal de argumentos
 def construir_parser() -> argparse.ArgumentParser:
     """Crea y configura el parser principal del CLI."""
@@ -632,6 +676,8 @@ def construir_parser() -> argparse.ArgumentParser:
                       help='Lee el último resultado coherente guardado.')
     modo.add_argument('--recalcular', action='store_true',
                       help='Ignora el punto de reanudación y recalcula todo.')
+    _configurar_identidad(subparsers.add_parser(
+        'identidad', help='Consulta perfiles, logros y recuerdos personales.'))
     return parser
 
 
@@ -677,6 +723,7 @@ def main(argv: list[str] | None = None) -> int:
         'buscar': comando_buscar,
         'calidad': comando_calidad,
         'personales': comando_personales,
+        'identidad': comando_identidad,
     }
 
     try:
@@ -707,6 +754,11 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if args.comando == 'identidad':
+            cli_logger.error('[IDENTIDAD_ERROR] --> tipo=%s', type(e).__name__)
+            print('No se pudo completar la operación de identidad. Revisa los '
+                  'parámetros, PostgreSQL y el archivo privado.', file=sys.stderr)
+            return 1
         if args.comando == 'personales':
             cli_logger.error('[PERSONALES_ERROR] --> tipo=%s', type(e).__name__)
             print('No se pudo abrir o calcular el bloque. Revisa la conexión, '

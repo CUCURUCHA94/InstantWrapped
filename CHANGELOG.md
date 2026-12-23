@@ -1,5 +1,14 @@
 # Historial de cambios de InstantWrapped
 
+## v1.5.0 · En desarrollo
+
+- Perfiles musicales generales, anuales e históricos con indicadores y favoritos
+  calculados y declarados por separado.
+- Logros retroactivos con visibilidad gradual, recompensas persistentes y
+  personalización local.
+- Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
+  Consulta [la guía de identidad](IDENTIDAD.md).
+
 ## v1.4.0 · Estadísticas personales
 
 - Se incorporan bloques de sesiones, álbumes, tendencias, rankings, diversidad y

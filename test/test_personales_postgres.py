@@ -1,6 +1,7 @@
 """Comprueba las consultas personales en una base PostgreSQL vacía de pruebas"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from contextlib import closing
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 
 from src.backend import conexdb
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
+from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 
 pytestmark = pytest.mark.ejecucion_real
 RAIZ = Path(__file__).resolve().parents[1]
@@ -127,3 +129,13 @@ def test_bloques_con_postgres_sintetico(tmp_path):
     obtener_estadisticas_personales('rankings', estado=estado)
     repetido = obtener_estadisticas_personales('rankings', estado=estado)
     assert repetido['secuencia'] == {'reutilizados': 2, 'recalculados': 0}
+
+
+    ruta = tmp_path / 'identidad.json'
+    opciones = OpcionesIdentidad(fecha=date(2026, 1, 1))
+    perfil = ejecutar_identidad('perfil', ruta, zona='UTC', opciones=opciones)
+    assert perfil['evidencia']['escuchas_validas'] == 2
+    assert not ruta.exists()
+    nuevos = ejecutar_identidad('actualizar', ruta, zona='UTC')
+    assert nuevos['logros_nuevos'] >= 1
+    assert ejecutar_identidad('actualizar', ruta, zona='UTC')['logros_nuevos'] == 0

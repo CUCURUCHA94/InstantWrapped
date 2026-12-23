@@ -12,6 +12,7 @@ La guía del catálogo incluye el [mapa de tablas y metadatos](CATALOGO.md#tabla
 y ejemplos de consulta en PostgreSQL.
 
 Los bloques de [estadísticas personales](PERSONALES.md) se consultan desde la CLI.
+La guía de [identidad musical](IDENTIDAD.md) explica los perfiles, logros y recuerdos.
 
 ## Beta web local
 

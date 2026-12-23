@@ -1,0 +1,262 @@
+"""Verifica perfiles, logros y recuerdos con escuchas sintéticas"""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from src.backend import cli
+from src.backend.analisis import perfil_personal
+from src.backend.analisis.datos_personales import Escucha
+from src.backend.analisis.identidad_estado import (
+    cambiar_preferencias, guardar_identidad, identidad_vacia, inventario,
+    leer_identidad, preferencias_en,
+)
+from src.backend.analisis.identidad_logros import (
+    conservar_logros, evaluar_logros, mostrar_logros,
+)
+from src.backend.analisis.identidades_personales import describir_canciones
+from src.backend.analisis.recuerdos_personales import (
+    obtener_capsula, resumir_calendario, resumir_meses,
+)
+from src.backend.analisis.sesiones_personales import preparar
+
+ZONA = ZoneInfo('UTC')
+
+
+def _datos():
+    """Genera identidades locales y metadatos de catálogo sintéticos."""
+    canciones = {}
+    for i in range(1, 13):
+        mbid = f'20000000-0000-4000-8000-{i:012d}'
+        artista = f'30000000-0000-4000-8000-{i:012d}'
+        canciones[i] = {'nombre': f'Pista {i}', 'artista_principal': f'Artista {i}',
+            'artistas_locales': [], 'albumes_locales': [], 'grabacion': mbid,
+            'edicion': '10000000-0000-4000-8000-000000000001', 'estado': 'manual',
+            'datos': {'mbid': mbid, 'duracion_ms': 120000,
+                'primera_publicacion': '2024-02-29',
+                'creditos': [{'mbid': artista, 'nombre': f'Artista {i}'}],
+                'ediciones': [{'mbid': '10000000-0000-4000-8000-000000000001',
+                              'titulo': 'Álbum sintético'}]},
+            'entidades': {('wikidata', 'artista', artista): {
+                'generos': [f'Q{i}'], 'paises_origen': [f'Q{i + 20}']}}}
+    return canciones
+
+
+def _evento(numero, dia, cancion):
+    """Crea una escucha de dos minutos en una fecha conocida."""
+    instante = datetime.combine(dia, datetime.min.time(), timezone.utc)
+    return Escucha(numero, instante, cancion, 120000, 'web', False,
+                   'playbtn', 'trackdone', False)
+
+
+def _preparados():
+    """Prepara una historia con descubrimientos y un retorno."""
+    canciones = _datos()
+    eventos = [_evento(1, date(2023, 1, 1), 1)]
+    eventos += [_evento(i + 1, date(2024, 2, 20) + timedelta(days=i - 1), i)
+                for i in range(1, 13)]
+    preparar(eventos, canciones)
+    return eventos, describir_canciones(canciones), canciones
+
+
+def test_logros_ocultan_secretos_y_conservan_evidencia():
+    """Los ultrasecretos no aparecen ni cuentan hasta descubrirse."""
+    eventos, descripciones, _ = _preparados()
+    evaluacion = evaluar_logros(eventos, descripciones, ZONA, {})
+    vista = mostrar_logros(evaluacion['encontrados'], evaluacion['progreso'], date(2024, 3, 31))
+    filas = {f['id']: f for f in vista['logros']}
+    assert filas['cinco_artistas']['fecha'] == '2024-02-24'
+    assert filas['redescubrimiento']['desbloqueado']
+    assert 'dia_bisiesto' in filas and 'estreno' in filas
+    assert vista['coleccion']['total'] == 13
+    assert vista['coleccion']['obtenidos'] <= 13
+    vacia = evaluar_logros([], descripciones, ZONA, {})
+    inicial = mostrar_logros({}, vacia['progreso'], date(2023, 1, 1))
+    secretos = [f for f in inicial['logros'] if f['clase'] == 'secreto']
+    assert all('pista' in f and 'progreso' not in f for f in secretos)
+    assert all(f['clase'] != 'ultrasecreto' for f in inicial['logros'])
+
+
+def test_album_completo_exige_lista_y_grabaciones_distintas():
+    """Una lista incompleta o repetida no desbloquea el álbum."""
+    eventos, descripciones, canciones = _preparados()
+    album = canciones[1]['edicion']
+    pistas = [canciones[i]['grabacion'] for i in (1, 2)]
+    lista = {album: {'lista_completa': False, 'pistas': pistas}}
+    assert 'album_completo' not in evaluar_logros(
+        eventos, descripciones, ZONA, lista)['encontrados']
+    lista[album]['lista_completa'] = True
+    logro = evaluar_logros(eventos, descripciones, ZONA, lista)['encontrados']['album_completo']
+    assert logro['fecha'] == '2024-02-21'
+    lista[album]['pistas'] = [pistas[0], pistas[0]]
+    assert 'album_completo' not in evaluar_logros(
+        eventos, descripciones, ZONA, lista)['encontrados']
+
+
+def test_conservar_logros_no_revoca_recompensas_y_adelanta_fecha():
+    """Una importación tardía conserva el premio original."""
+    anterior = {'primera_cancion': {'fecha': '2024-02-20', 'clase': 'normal',
+        'titulo': 'Primera', 'recompensas': {'avatar': 'nota'}, 'contexto': {'id': 'a'}}}
+    nuevo = deepcopy(anterior)
+    nuevo['primera_cancion'].update(fecha='2023-01-01', recompensas={'avatar': 'otro'},
+                                   contexto={'id': 'b'})
+    resultado = conservar_logros(anterior, nuevo)
+    assert resultado['primera_cancion']['fecha'] == '2023-01-01'
+    assert resultado['primera_cancion']['recompensas'] == {'avatar': 'nota'}
+    assert conservar_logros(resultado, {}) == resultado
+
+
+def test_preferencias_persisten_y_respetan_fecha_y_bloqueo(tmp_path):
+    """Las preferencias históricas y recompensas sobreviven a la lectura."""
+    ruta = tmp_path / 'identidad.json'
+    datos, huella = leer_identidad(ruta)
+    assert huella is None and not ruta.exists()
+    datos['logros']['antiguo'] = {'fecha': '2024-02-29', 'clase': 'normal',
+        'titulo': 'Antiguo', 'recompensas': {'avatar': 'globo'}, 'contexto': {}}
+    cambiar_preferencias(datos, date(2024, 3, 1), ranura='avatar', opcion='globo')
+    cambiar_preferencias(datos, date(2024, 3, 1), tipo='artistas', valores=['A', ' A ', 'B'])
+    guardar_identidad(ruta, datos, huella)
+    leidos, huella = leer_identidad(ruta)
+    assert preferencias_en(leidos, date(2024, 2, 29))['equipado']['avatar'] == 'nota'
+    assert preferencias_en(leidos, date(2024, 3, 1))['declarados']['artistas'] == ['A', 'B']
+    assert 'globo' in inventario(leidos, date(2024, 3, 1))['avatar']
+    with pytest.raises(ValueError):
+        cambiar_preferencias(leidos, date(2024, 2, 28), ranura='avatar', opcion='globo')
+    with pytest.raises(ValueError):
+        cambiar_preferencias(leidos, date(2024, 3, 2), ranura='avatar', opcion='desconocido')
+    with pytest.raises(ValueError):
+        guardar_identidad(ruta, leidos, 'huella_antigua')
+    assert leer_identidad(ruta)[1] == huella
+
+
+def test_archivo_ajeno_o_corrupto_no_se_sobrescribe(tmp_path):
+    """Un archivo ajeno no se reemplaza aunque se intente guardar."""
+    ruta = tmp_path / 'identidad.json'
+    ruta.write_text('{"datos": {}}', encoding='utf-8')
+    with pytest.raises(ValueError):
+        leer_identidad(ruta)
+    with pytest.raises(ValueError):
+        guardar_identidad(ruta, identidad_vacia(), None)
+    assert ruta.read_text(encoding='utf-8') == '{"datos": {}}'
+    assert not (tmp_path / 'identidad.json.lock').exists()
+
+
+def test_bloqueo_existente_se_conserva(tmp_path):
+    """Otro proceso conserva su bloqueo y el archivo original."""
+    ruta = tmp_path / 'identidad.json'
+    bloqueo = tmp_path / 'identidad.json.lock'
+    bloqueo.write_text('ocupado', encoding='utf-8')
+    with pytest.raises(FileExistsError):
+        guardar_identidad(ruta, identidad_vacia(), None)
+    assert bloqueo.read_text(encoding='utf-8') == 'ocupado'
+    assert not ruta.exists()
+
+
+def test_perfil_historico_y_compartir_no_exponen_futuro():
+    """El perfil corta el historial y las cartas omiten datos privados."""
+    eventos, descripciones, _ = _preparados()
+    estado = identidad_vacia()
+    cambiar_preferencias(estado, date(2025, 1, 1), tipo='artistas', valores=['Privado'])
+    perfil = perfil_personal.construir_perfil(eventos, descripciones, ZONA,
+                                             date(2024, 2, 24), 2024, estado)
+    assert perfil['evidencia']['escuchas_validas'] == 5
+    assert perfil['evidencia']['artistas'] == 5
+    assert perfil['favoritos_declarados']['artistas'] == []
+    carta = perfil_personal.preparar_compartir(perfil)
+    assert carta['nivel'] == 'social' and 'favoritos_declarados' not in carta
+    assert all('id' not in f for f in carta['favoritos']['canciones'])
+    assert 'contexto' not in carta and 'historia' not in carta
+    assert 'favoritos' not in perfil_personal.preparar_compartir(perfil, 'basico')
+    completa = perfil_personal.preparar_compartir(perfil, 'completo', True)
+    assert 'indicadores' in completa and 'favoritos_declarados' in completa
+    assert perfil['arquetipo_principal'] and perfil['arquetipo_secundario']
+
+
+def test_anio_sin_muestra_y_comparacion_bisiesta():
+    """Los periodos escasos evitan arquetipos y ajustan el 29 de febrero."""
+    eventos, descripciones, _ = _preparados()
+    perfil = perfil_personal.construir_perfil(eventos, descripciones, ZONA,
+        date(2024, 2, 29), 2024, identidad_vacia())
+    assert perfil['comparacion']['hasta'] == date(2023, 2, 28)
+    corto = perfil_personal.construir_perfil(eventos, descripciones, ZONA,
+        date(2023, 1, 1), 2023, identidad_vacia())
+    assert corto['arquetipo_principal'] is None
+    assert corto['comparacion']['cambios'] is None
+
+
+def test_calendario_y_capsula_aniversario_y_retorno():
+    """El calendario conserva aniversarios y retornos sin datos futuros."""
+    canciones = _datos()
+    eventos = [_evento(1, date(2020, 2, 29), 1),
+               _evento(2, date(2021, 2, 28), 1),
+               _evento(3, date(2022, 1, 1), 2)]
+    preparar(eventos, canciones)
+    descripciones = describir_canciones(canciones)
+    dias = resumir_calendario(eventos, descripciones, ZONA, date(2021, 2, 28), 2021)
+    assert len(dias) == 1 and dias[0]['redescubrimientos'][0]['ausencia_dias'] >= 180
+    assert resumir_meses(dias)[0]['escuchas_validas'] == 1
+    capsula = obtener_capsula(eventos, descripciones, ZONA, date(2021, 2, 28))
+    assert capsula == obtener_capsula(eventos, descripciones, ZONA, date(2021, 2, 28))
+    assert capsula['recuerdo']['tipo'] in ('aniversario', 'redescubrimiento')
+    assert capsula['candidatos'] == 2
+    assert obtener_capsula([], descripciones, ZONA, date(2021, 1, 1))['recuerdo'] is None
+
+
+def test_capsula_detecta_evolucion_con_muestra_suficiente():
+    """Compara dos ventanas sin utilizar escuchas futuras."""
+    canciones = _datos()
+    inicio = date(2024, 1, 1)
+    eventos = [_evento(i + 1, inicio + timedelta(days=i), 1 if i < 30 else 2)
+               for i in range(61)]
+    preparar(eventos, canciones)
+    descripciones = describir_canciones(canciones)
+    fecha = inicio + timedelta(days=59)
+    capsula = obtener_capsula(eventos, descripciones, ZONA, fecha)
+    assert capsula['recuerdo']['tipo'] == 'evolucion'
+    assert capsula['recuerdo']['antes'] == 'Artista 1'
+    assert capsula['recuerdo']['ahora'] == 'Artista 2'
+    dias = resumir_calendario(eventos, descripciones, ZONA, fecha, 2024)
+    assert len(dias) == 60 and len(resumir_meses(dias)) == 2
+
+
+def test_actualizar_es_idempotente_y_consultas_no_escriben(tmp_path, monkeypatch):
+    """Actualizar guarda logros una sola vez y consultar no modifica el archivo."""
+    eventos, _, canciones = _preparados()
+    monkeypatch.setattr(perfil_personal, 'obtener_datos_personales',
+                        lambda *_: (deepcopy(eventos), deepcopy(canciones)))
+    ruta = tmp_path / 'identidad.json'
+    opciones = perfil_personal.OpcionesIdentidad(fecha=date(2024, 3, 1))
+    perfil_personal.ejecutar_identidad('logros', ruta, zona='UTC', opciones=opciones)
+    assert not ruta.exists()
+    primero = perfil_personal.ejecutar_identidad('actualizar', ruta, zona='UTC')
+    segundo = perfil_personal.ejecutar_identidad('actualizar', ruta, zona='UTC')
+    assert primero['logros_nuevos'] > 0 and segundo['logros_nuevos'] == 0
+    opciones = perfil_personal.OpcionesIdentidad(ranura='avatar', opcion='corchea')
+    perfil_personal.ejecutar_identidad('equipar', ruta, zona='UTC', opciones=opciones)
+    assert leer_identidad(ruta)[0]['preferencias'][-1]['equipado']['avatar'] == 'corchea'
+    opciones = perfil_personal.OpcionesIdentidad(fecha=date(2023, 1, 1))
+    antiguos = perfil_personal.ejecutar_identidad('logros', ruta, zona='UTC', opciones=opciones)
+    assert all(f['id'] != 'cinco_artistas' or not f['desbloqueado'] for f in antiguos['logros'])
+    assert all(f['clase'] != 'ultrasecreto' for f in antiguos['logros'])
+    personal = perfil_personal.ejecutar_identidad('personalizacion', ruta, zona='UTC',
+                                                   opciones=opciones)
+    assert personal['equipado']['avatar'] == 'nota'
+    with pytest.raises(ValueError):
+        opciones = perfil_personal.OpcionesIdentidad(fecha=date(9999, 1, 1))
+        perfil_personal.ejecutar_identidad('perfil', ruta, zona='UTC', opciones=opciones)
+
+
+def test_cli_identidad_transmite_opciones(monkeypatch, capsys):
+    """La CLI separa las preferencias declaradas y los niveles de carta."""
+    llamadas = []
+    def ejecutar(*args, **kwargs):
+        llamadas.append((args, kwargs))
+        return {'ok': True}
+    monkeypatch.setattr(cli, 'ejecutar_identidad', ejecutar)
+    assert cli.main(['identidad', 'declarar', '--tipo', 'artistas', '--valor', 'A']) == 0
+    assert llamadas[-1][0][-1].valores == ['A']
+    assert cli.main(['identidad', 'compartir', '--nivel', 'basico']) == 0
+    assert llamadas[-1][0][-1].nivel == 'basico'
+    assert '"ok": true' in capsys.readouterr().out
