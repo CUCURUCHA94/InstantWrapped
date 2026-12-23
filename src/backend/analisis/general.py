@@ -2,6 +2,7 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from typing import Any, Dict, List, Tuple
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL
 from src.backend.analisis.metricas import (
     AGRUPAR_PLATAFORMAS_SQL, PATRONES_SQL, PLATAFORMAS_SQL,
     actividad_diaria, porcentaje_repeticion,
@@ -42,15 +43,10 @@ def _obtener_artistas_distintos(cursor) -> int:
 def _obtener_albumes_distintos(cursor) -> int:
     """Calcula el número total de álbumes distintos reproducidos."""
     cursor.execute("""
-        SELECT COUNT(DISTINCT ca.id_album)::BIGINT
+        SELECT COUNT(DISTINCT al.id_album)::BIGINT
         FROM analisis.reproduccion r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
-        JOIN analisis.dim_album al ON al.id_album = ca.id_album
-        WHERE LOWER(BTRIM(al.tipo_album)) = 'album'
-          AND al.spotify_uri IS NOT NULL
-          AND c.enriquecida_api IS TRUE
-    """)
+        """ + ALBUM_SPOTIFY_JOIN_SQL + ' WHERE ' + ALBUM_SPOTIFY_SQL)
     fila = cursor.fetchone()
     return fila[0] if fila and fila[0] is not None else 0
 

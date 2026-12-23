@@ -9,6 +9,9 @@ from zoneinfo import ZoneInfo
 
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import (
+    ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+)
 
 
 @dataclass
@@ -135,12 +138,14 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
                    JOIN analisis.dim_artista a USING (id_artista)
                    WHERE ac.id_cancion = c.id_cancion), '[]'::jsonb),
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                   'id', al.id_album, 'nombre', al.nombre,
-                   'tipo_album', al.tipo_album, 'spotify_uri', al.spotify_uri,
-                   'fecha_lanzamiento', al.fecha_lanzamiento) ORDER BY al.id_album)
-                   FROM analisis.cancion_album ca
-                   JOIN analisis.dim_album al USING (id_album)
-                   WHERE ca.id_cancion = c.id_cancion), '[]'::jsonb)
+                   'id', al.id_album, 'nombre', """ + ALBUM_NOMBRE_SQL + """,
+                   'tipo_album', 'album', 'spotify_uri', al.spotify_uri,
+                   'fecha_lanzamiento', """ + ALBUM_FECHA_SQL + """) ORDER BY al.id_album)
+                   FROM analisis.dim_cancion c_spotify
+                   """ + ALBUM_SPOTIFY_JOIN_SQL.replace('c.', 'c_spotify.') + """
+                   WHERE c_spotify.id_cancion = c.id_cancion AND """ +
+                   ALBUM_SPOTIFY_SQL.replace('c.', 'c_spotify.') + """),
+                   '[]'::jsonb)
         FROM analisis.dim_cancion c WHERE c.id_cancion = ANY(%s::bigint[])
     """, (ids, ))
     canciones = {i: {'nombre': nombre, 'enriquecida_api': enriquecida,

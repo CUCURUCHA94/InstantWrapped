@@ -17,7 +17,7 @@ from src.backend.analisis.canciones import _obtener_albumes_cancion
 from src.backend.analisis.general import _obtener_albumes_distintos
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
-from src.backend.analisis.temporal import _obtener_totales
+from src.backend.analisis.temporal import _obtener_album_top_artista_periodo, _obtener_totales
 from src.backend.spotify.spotify_guardado import _guardar_album_track
 
 pytestmark = pytest.mark.ejecucion_real
@@ -47,7 +47,7 @@ def postgres_personal(monkeypatch):
             """)
             if cursor.fetchall():
                 pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
-            for nombre in ('1_raw.sql', '2_analisis.sql',
+            for nombre in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql'):
                 cursor.execute((RAIZ / 'sql' / nombre).read_text(encoding='utf-8'))
             cursor.execute("""
@@ -72,6 +72,13 @@ def postgres_personal(monkeypatch):
             album = cursor.fetchone()[0]
             cursor.execute('INSERT INTO analisis.cancion_album VALUES (%s, %s)',
                            (cancion, album))
+            cursor.execute("""
+                INSERT INTO cache_spotify.peticion
+                    (clave, tipo, spotify_id, estado, respuesta, aplicada)
+                VALUES ('track:AAAAAAAAAAAAAAAAAAAAAA', 'track',
+                        'AAAAAAAAAAAAAAAAAAAAAA', 'ok', %s::jsonb, TRUE)
+            """, (json.dumps({'album': {'uri': 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA',
+                                         'album_type': 'album'}}),))
             cursor.execute("""
                 INSERT INTO analisis.dim_contexto (platform, skipped, reason_end)
                 VALUES ('web', FALSE, 'trackdone') RETURNING id_contexto
@@ -160,6 +167,33 @@ def test_bloques_con_postgres_sintetico(tmp_path):
             cancion = cursor.fetchone()[0]
             cursor.execute('SELECT id_artista FROM analisis.dim_artista LIMIT 1')
             artista = cursor.fetchone()[0]
+            cursor.execute("""
+                UPDATE cache_spotify.peticion SET respuesta = %s::jsonb
+                WHERE clave = 'track:AAAAAAAAAAAAAAAAAAAAAA'
+            """, (json.dumps({'album': {'uri': 'spotify:album:BBBBBBBBBBBBBBBBBBBBBB',
+                                         'album_type': 'single'}}),))
+            assert _obtener_albumes_distintos(cursor) == 0
+            assert not _obtener_albumes_cancion(cursor, cancion)
+            for tipo in ('single', 'ep', 'compilation', None):
+                cursor.execute("""
+                    UPDATE cache_spotify.peticion SET respuesta = %s::jsonb
+                    WHERE clave = 'track:AAAAAAAAAAAAAAAAAAAAAA'
+                """, (json.dumps({'album': {'uri': 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA',
+                                             'album_type': tipo}}),))
+                assert _obtener_albumes_distintos(cursor) == 0
+            cursor.execute("""
+                UPDATE cache_spotify.peticion SET respuesta = %s::jsonb
+                WHERE clave = 'track:AAAAAAAAAAAAAAAAAAAAAA'
+            """, (json.dumps({'album': {'uri': 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA',
+                                         'album_type': 'album'}}),))
+            cursor.execute('DELETE FROM analisis.cancion_album WHERE id_cancion = %s',
+                           (cancion,))
+            assert _obtener_albumes_distintos(cursor) == 1
+            cursor.execute("""
+                INSERT INTO analisis.cancion_album (id_cancion, id_album)
+                SELECT %s, id_album FROM analisis.dim_album
+                WHERE spotify_uri = 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA'
+            """, (cancion,))
             for numero, tipo in enumerate(('single', 'ep', 'compilation', None)):
                 cursor.execute("""
                     INSERT INTO analisis.dim_album (nombre, tipo_album, spotify_uri)
@@ -169,6 +203,8 @@ def test_bloques_con_postgres_sintetico(tmp_path):
                                (cancion, cursor.fetchone()[0]))
             assert _obtener_albumes_distintos(cursor) == 1
             assert _obtener_album_top(cursor, artista)[1] == 'Álbum A'
+            assert _obtener_album_top_artista_periodo(
+                cursor, date(2025, 12, 31), date(2026, 1, 1), artista)[0] == 'Álbum A'
             assert len(_obtener_albumes_cancion(cursor, cancion)) == 1
             totales = _obtener_totales(cursor, date(2025, 12, 31), date(2026, 1, 1),
                                       (None, None))

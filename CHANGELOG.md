@@ -3,7 +3,8 @@
 ## v1.5.0 · En desarrollo
 
 - Los recuentos de álbumes incluyen solo lanzamientos marcados como `album` por
-  Spotify. Los tipos desconocidos se omiten hasta disponer de metadatos.
+  Spotify y contrastan el vínculo con la respuesta de pista en caché. Los tipos
+  desconocidos se omiten hasta disponer de metadatos.
 - La CLI explica las fechas inválidas y las guías muestran comandos ejecutables.
 - Perfiles musicales generales, anuales e históricos con indicadores y favoritos
   calculados y declarados por separado.

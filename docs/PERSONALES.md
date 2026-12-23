@@ -56,6 +56,8 @@ escucha a un día y una hora; no se reparte entre intervalos.
   Se excluyen tipos `single`, `ep`, `compilation` y desconocidos. El historial
   `raw` solo guarda el nombre del lanzamiento. Hace falta enriquecimiento de
   Spotify para conocer su tipo. Los vínculos ambiguos se omiten en este bloque.
+  Se contrasta el identificador del lanzamiento con la respuesta de pista aplicada
+  en la caché de Spotify. Si falta esa respuesta, el lanzamiento no se cuenta.
   Spotify no ofrece un valor `ep` separado en `album_type`. Si Spotify marca un
   EP como `album`, se contará como álbum según esa clasificación.
   Para obtener tipos faltantes puedes ejecutar

@@ -5,6 +5,9 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import (
+    ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+)
 from src.backend.analisis.metricas import (
     AGRUPAR_PLATAFORMAS_SQL, PATRONES_SQL, PLATAFORMAS_SQL, SECUENCIA_SQL,
     actividad_diaria, porcentaje, porcentaje_repeticion, ratio,
@@ -68,14 +71,11 @@ def _obtener_totales(cursor, desde: date, hasta: date,
                 JOIN analisis.artista_cancion ac ON ac.id_cancion = fa.id_cancion
             ) AS artistas_distintos,
             (
-                SELECT COUNT(DISTINCT ca.id_album)::BIGINT
+                SELECT COUNT(DISTINCT al.id_album)::BIGINT
                 FROM filtradas fa
                 JOIN analisis.dim_cancion c ON c.id_cancion = fa.id_cancion
-                JOIN analisis.cancion_album ca ON ca.id_cancion = fa.id_cancion
-                JOIN analisis.dim_album al ON al.id_album = ca.id_album
-                WHERE LOWER(BTRIM(al.tipo_album)) = 'album'
-                  AND al.spotify_uri IS NOT NULL
-                  AND c.enriquecida_api IS TRUE
+                """ + ALBUM_SPOTIFY_JOIN_SQL + """
+                WHERE """ + ALBUM_SPOTIFY_SQL + """
             ) AS albumes_distintos,
             COALESCE(SUM(f.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(f.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
@@ -273,18 +273,15 @@ def _obtener_album_top_artista_periodo(
     cursor.execute(
         """
         SELECT
-            al.nombre,
+            MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
             COUNT(*)::BIGINT AS reproducciones,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
         FROM analisis.reproduccion r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
-        JOIN analisis.dim_album al ON al.id_album = ca.id_album
+        """ + ALBUM_SPOTIFY_JOIN_SQL + """
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
-          AND LOWER(BTRIM(al.tipo_album)) = 'album'
-          AND al.spotify_uri IS NOT NULL
-          AND c.enriquecida_api IS TRUE
+          AND """ + ALBUM_SPOTIFY_SQL + """
           AND EXISTS (
               SELECT 1
               FROM analisis.artista_cancion ac
@@ -292,7 +289,7 @@ def _obtener_album_top_artista_periodo(
                 AND ac.id_artista = %s
           )
         GROUP BY al.id_album, al.nombre
-        ORDER BY reproducciones DESC, tiempo_ms DESC, al.nombre ASC, al.id_album ASC
+        ORDER BY reproducciones DESC, tiempo_ms DESC, nombre ASC, al.id_album ASC
         LIMIT 1
         """, (desde, hasta, id_artista))
     fila = cursor.fetchone()

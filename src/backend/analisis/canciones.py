@@ -4,6 +4,9 @@
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import (
+    ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+)
 from src.backend.analisis.metricas import SECUENCIA_SQL, porcentaje, ratio
 from src.backend.logs import logger_personalizado
 #----| Variables importantes
@@ -80,15 +83,11 @@ def _obtener_albumes_cancion(
     """Obtiene los álbumes asociados a la canción."""
     cursor.execute(
         """
-        SELECT al.id_album, al.nombre, al.tipo_album, al.fecha_lanzamiento
-        FROM analisis.cancion_album ca
-        JOIN analisis.dim_cancion c ON c.id_cancion = ca.id_cancion
-        JOIN analisis.dim_album al ON al.id_album = ca.id_album
-        WHERE ca.id_cancion = %s
-          AND LOWER(BTRIM(al.tipo_album)) = 'album'
-          AND al.spotify_uri IS NOT NULL
-          AND c.enriquecida_api IS TRUE
-        ORDER BY al.nombre ASC, al.id_album ASC
+        SELECT al.id_album, """ + ALBUM_NOMBRE_SQL + """, 'album', """ + ALBUM_FECHA_SQL + """
+        FROM analisis.dim_cancion c
+        """ + ALBUM_SPOTIFY_JOIN_SQL + """
+        WHERE c.id_cancion = %s AND """ + ALBUM_SPOTIFY_SQL + """
+        ORDER BY 2 ASC, al.id_album ASC
         """, (id_cancion, ))
     return cursor.fetchall()
 

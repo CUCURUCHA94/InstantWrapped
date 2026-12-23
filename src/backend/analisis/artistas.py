@@ -4,6 +4,9 @@
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import (
+    ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+)
 from src.backend.analisis.metricas import (
     SECUENCIA_SQL, actividad_diaria, porcentaje, ratio,
 )
@@ -104,20 +107,16 @@ def _obtener_album_top(
         """
         SELECT
             al.id_album,
-            al.nombre,
+            MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
             COUNT(*)::BIGINT AS total_rep,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
-        JOIN analisis.dim_album al ON al.id_album = ca.id_album
+        """ + ALBUM_SPOTIFY_JOIN_SQL + """
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
-        WHERE ac.id_artista = %s
-          AND LOWER(BTRIM(al.tipo_album)) = 'album'
-          AND al.spotify_uri IS NOT NULL
-          AND c.enriquecida_api IS TRUE
+        WHERE ac.id_artista = %s AND """ + ALBUM_SPOTIFY_SQL + """
         GROUP BY al.id_album, al.nombre
-        ORDER BY total_rep DESC, total_ms DESC, al.nombre ASC, al.id_album ASC
+        ORDER BY total_rep DESC, total_ms DESC, nombre ASC, al.id_album ASC
         LIMIT 1
         """, (id_artista, ))
     fila = cursor.fetchone()
