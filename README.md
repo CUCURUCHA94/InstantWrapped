@@ -11,6 +11,8 @@ para ver las novedades de cada versión.
 La guía del catálogo incluye el [mapa de tablas y metadatos](CATALOGO.md#tablas-y-metadatos)
 y ejemplos de consulta en PostgreSQL.
 
+Los bloques de [estadísticas personales](PERSONALES.md) se consultan desde la CLI.
+
 ## Beta web local
 
 1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las

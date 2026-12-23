@@ -1,5 +1,14 @@
 # Historial de cambios de InstantWrapped
 
+## v1.4.0 · En desarrollo
+
+- Se incorporan bloques de sesiones, álbumes, tendencias, rankings, diversidad y
+  récordes personales, con reglas y cobertura separadas de las métricas v1.
+- La CLI permite conservar un estado privado de secuencia y recalcular tras
+  importaciones tardías. Las listas de edición completas son opcionales.
+- Consulta [la guía de estadísticas personales](PERSONALES.md) para ver criterios,
+  límites de evidencia y opciones de reanudación.
+
 ## v1.3.0 · Sin publicar
 
 - El enriquecimiento combina módulos locales con búsquedas automáticas de MusicBrainz y Wikidata. No requiere Spotify Premium ni tokens de estas fuentes.

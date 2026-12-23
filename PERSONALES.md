@@ -1,0 +1,143 @@
+# Estadísticas personales · v1.4.0
+
+Los seis bloques se calculan por separado desde el historial local. La CLI devuelve
+JSON y no consulta servicios externos. No modifica las estadísticas anteriores ni
+requiere una migración. El catálogo abierto de las migraciones 6 y 7 es opcional:
+sin él se usan las identidades locales y se indica la falta de evidencia.
+
+## Uso
+
+```powershell
+python -m src.backend.cli personales sesiones --desde 2025-01-01 --hasta 2025-12-31
+python -m src.backend.cli personales albumes --hasta 2025-12-31 --ediciones data/ediciones.json
+python -m src.backend.cli personales tendencias --hasta 2025-12-31 --limite 10
+python -m src.backend.cli personales rankings --desde 2025-01-01
+python -m src.backend.cli personales diversidad --limite 15
+python -m src.backend.cli personales recordes --hasta 2025-12-31
+```
+
+Las fechas son inclusivas. Sin `--hasta` se utiliza la última escucha disponible.
+`--zona` selecciona la zona IANA del propietario, inicialmente `Europe/Madrid`.
+La lectura recupera la marca original de `raw.reproducciones` cuando puede enlazarla
+por huella. Para marcas sin desplazamiento o sin original se asume `--zona-origen`
+(por defecto `UTC`). Si la base convirtió las marcas sin zona a otra zona al
+transformarlas, indica esa zona con `--zona-origen`. La marca final asigna toda la
+escucha a un día y una hora; no se reparte entre intervalos.
+
+## Secuencia y población
+
+- Se deduplica por `hash_evento` y se aceptan URI de pista Spotify válidas. Se
+  excluyen eventos inferiores a 30 segundos **solo** cuando la plataforma es
+  `unknown`. Los nulos, ceros y negativos se cuentan en calidad y no suman tiempo.
+- Una escucha cuenta como válida desde 30 segundos. Una pista de menor duración
+  cuenta si una duración independiente de MusicBrainz y `trackdone` sin salto
+  acreditan al menos el 90 %. El tiempo positivo también incluye escuchas breves.
+  Una duración provisional del historial nunca se usa como referencia.
+- Los bucles requieren dos escuchas válidas consecutivas de la misma identidad
+  y una pausa de hasta 60 segundos. Una pista diferente, aunque sea breve,
+  interrumpe la secuencia. Se usa el MBID enlazado cuando existe; en otro caso,
+  el identificador local. Los eventos se ordenan antes de filtrar el periodo.
+- La pausa se estima entre el final anterior y el inicio de la siguiente escucha.
+  Los solapes se registran en calidad y cuentan como pausa cero. La escucha
+  continua usa 1 minuto, la sesión 5 y la agrupación de maratón 15. Las bandas
+  de duración se basan en tiempo escuchado, sin sumar pausas: 1, 2, 4 y 6 horas;
+  más de 10 horas se clasifica como legendaria. El último grupo no se da por
+  cerrado sin observar el siguiente evento.
+
+## Bloques
+
+- **Sesiones:** franjas, días ISO, horas, estaciones del hemisferio norte,
+  plataformas, motivos, pausas, solapes y cambios. Compara cuotas con la historia
+  anterior a `--desde`. Los grupos que atraviesan el inicio conservan su inicio
+  anterior y muestran también el tiempo del periodo seleccionado.
+- **Álbumes:** cobertura y ciclos solo se estiman con una lista completa de
+  edición y un vínculo vigente. La asignación de edición es inferida; una
+  grabación puede aparecer en varias ediciones. Se distinguen ediciones estándar
+  y ampliadas, concentración en una pista, dúos, conexiones, descubrimientos y
+  roles desconocidos. Un primer crédito no acredita por sí solo un rol principal.
+  Cada clase de ciclo consume escuchas distintas dentro de su propio cálculo.
+  Las listas con grabaciones repetidas no permiten certificar posiciones y se
+  dejan sin cobertura ni ciclos.
+- **Tendencias:** compara ventanas de 7, 30, 90 y 365 días terminadas en
+  `--hasta` con ventanas anteriores de igual duración. Muestra subidas, bajadas,
+  máximos de cuota mensual, días activos y retornos tras más de 30 días entre
+  escuchas. Las etapas dominantes son una regla provisional: al menos 20 % del
+  mes, tres días activos y tres meses seguidos. `--desde` delimita la selección;
+  las ventanas y etapas utilizan la historia disponible hasta el corte.
+- **Rankings:** ofrece orden por reproducciones y tiempo, junto con favoritos
+  estimados. Los pesos 25/20/20/15/10/5/5 corresponden a reproducciones, tiempo,
+  días, completas, permanencia, bucles y bajo abandono. Reproducciones, tiempo y
+  días se normalizan frente al máximo del grupo. Permanencia usa el intervalo
+  entre primera y última escucha válida. Completas y bajo abandono incorporan
+  cinco observaciones neutras; los bucles se dividen por reproducciones más cinco.
+  Los componentes ausentes se omiten, se informa su cobertura y la puntuación se
+  reduce según el tamaño de muestra. El diagnóstico muestra correlaciones,
+  muestras pequeñas, relación con duración y el orden sin peso de tiempo. Los
+  pesos siguen siendo provisionales.
+- **Diversidad:** Shannon, número efectivo, concentración y peso de los cinco
+  primeros sobre categorías conocidas. Cada escucha reparte su peso entre los
+  valores múltiples. Se muestra cobertura y evidencia de género. El atlas y el
+  pasaporte usan procedencia de artistas, nunca ubicación de escucha. Los idiomas
+  pertenecen a obras, no a las etiquetas de la ficha. Las claves de MusicBrainz y
+  Wikidata conservan su espacio de nombres; no se fusionan por nombre.
+- **Récordes:** máximos observados por día, rachas, maratones y bucles, con fechas
+  y alcance. La primera y última fecha disponible no demuestran que el historial
+  esté completo. Las rachas se limitan al periodo seleccionado; los grupos que
+  empiezan antes lo indican.
+
+La evidencia del catálogo es la vigente al consultar. No representa una copia
+histórica de los metadatos. Los vínculos ambiguos se mantienen locales y las
+coincidencias de fuentes en conflicto no se usan como metadatos confirmados.
+
+## Listas de ediciones
+
+`--ediciones` acepta un JSON de hasta 16 MiB con datos MusicBrainz de licencia CC0.
+El propietario debe aportar una lista verificable y marcar su integridad. Ejemplo
+sintético de estructura:
+
+```json
+{
+  "formato": 1,
+  "fuente": "musicbrainz",
+  "licencia": "CC0-1.0",
+  "version": "ejemplo-1",
+  "ediciones": [{
+    "mbid": "10000000-0000-4000-8000-000000000001",
+    "titulo": "Edición de ejemplo",
+    "tipo": "estandar",
+    "lista_completa": true,
+    "pistas": [{
+      "disco": 1,
+      "numero": 1,
+      "grabacion": "20000000-0000-4000-8000-000000000001"
+    }]
+  }]
+}
+```
+
+Los identificadores deben corresponder a la edición y grabación reales. Los tipos
+admitidos son `estandar`, `ampliada` y `desconocido`. Las posiciones se ordenan por
+disco y número. Una lista parcial no produce porcentajes ni ciclos.
+
+## Reanudación y coste
+
+```powershell
+python -m src.backend.cli personales sesiones --estado data/personales-sesiones.json
+python -m src.backend.cli personales sesiones --estado data/personales-sesiones.json --recalcular
+python -m src.backend.cli personales sesiones --estado data/personales-sesiones.json --ultimo
+```
+
+El estado es opcional y privado. Usa un archivo distinto para cada bloque y
+zona. Al añadir datos, se reutiliza el prefijo de secuencia sin cambios; una
+importación tardía o un cambio de identidad o duración recalcula desde el primer
+evento afectado. Los agregados del bloque se reconstruyen con esa secuencia. El
+historial completo hasta el corte se vuelve a leer para detectar cambios. La
+salida incluye eventos reutilizados, recalculados y tiempo total de cálculo.
+`--recalcular` fuerza la secuencia completa. `--ultimo` muestra el resultado
+guardado con su periodo original y no consulta la base.
+
+El archivo se reemplaza de forma atómica solo al terminar el cálculo. Si falla un
+bloque, el último resultado guardado permanece disponible. Un archivo `.lock` puede
+quedar tras una interrupción durante la escritura; comprueba que no haya otro
+proceso activo antes de retirarlo. Guarda los estados bajo `data/` o fuera del
+repositorio: contienen información personal y no deben compartirse.

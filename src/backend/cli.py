@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 #--| Mis imports
 from src.backend.catalogo.almacen import (
     consultar_grabacion, instalar_paquete, obtener_estado,
@@ -29,6 +30,9 @@ from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.analisis.catalogos import listar_artistas, listar_canciones
 from src.backend.analisis.calidad import obtener_diagnostico_calidad
+from src.backend.analisis.personales import (
+    BLOQUES, obtener_estadisticas_personales, ultimo_resultado,
+)
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado
 from src.backend.spotify.estado import obtener_diagnostico, reanudar_pausa
@@ -378,6 +382,29 @@ def comando_calidad(_args: argparse.Namespace) -> None:
         print('Sin duraciones positivas.')
 
 
+#----| Estadísticas personales en formato JSON
+def comando_personales(args: argparse.Namespace) -> None:
+    """Presenta un bloque personal con sus reglas y cobertura."""
+    if args.ultimo:
+        datos = ultimo_resultado(args.bloque, args.estado)
+    else:
+        datos = obtener_estadisticas_personales(
+            args.bloque, desde=args.desde, hasta=args.hasta, zona=args.zona,
+            zona_origen=args.zona_origen, limite=args.limite,
+            ruta_ediciones=args.ediciones, estado=args.estado,
+            recalcular=args.recalcular)
+    print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+
+
+def _zona_horaria(valor: str) -> str:
+    """Valida un nombre de zona IANA antes de consultar el historial."""
+    try:
+        ZoneInfo(valor)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise argparse.ArgumentTypeError('Zona horaria IANA inválida') from error
+    return valor
+
+
 #----| Catálogo opcional y separado de los comandos históricos
 def _crear_modulo(args: argparse.Namespace) -> dict:
     """Convierte una selección pública JSONL en un módulo redistribuible."""
@@ -581,6 +608,24 @@ def construir_parser() -> argparse.ArgumentParser:
     p_bus.add_argument('--limite', type=_entero_positivo, default=50)
     p_bus.add_argument('--desplazamiento', type=_entero_no_negativo, default=0)
     subparsers.add_parser('calidad', help='Diagnostica datos locales.')
+    personales = subparsers.add_parser(
+        'personales', help='Calcula estadísticas personales de la versión 1.4.')
+    personales.add_argument('bloque', choices=BLOQUES)
+    personales.add_argument('--desde', type=date.fromisoformat)
+    personales.add_argument('--hasta', type=date.fromisoformat)
+    personales.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
+    personales.add_argument('--zona-origen', type=_zona_horaria, default='UTC',
+                            help='Zona asumida para marcas sin desplazamiento.')
+    personales.add_argument('--limite', type=_entero_positivo, default=20)
+    personales.add_argument('--ediciones', type=Path,
+                            help='Manifiesto CC0 de listas de pistas por edición.')
+    personales.add_argument('--estado', type=Path,
+                            help='Archivo privado de reanudación de este bloque.')
+    modo = personales.add_mutually_exclusive_group()
+    modo.add_argument('--ultimo', action='store_true',
+                      help='Lee el último resultado coherente guardado.')
+    modo.add_argument('--recalcular', action='store_true',
+                      help='Ignora el punto de reanudación y recalcula todo.')
     return parser
 
 
@@ -598,6 +643,17 @@ def main(argv: list[str] | None = None) -> int:
             dias = (args.hasta - args.desde).days
             if dias > (365 if args.granularidad == 'dia' else 366 * 20):
                 parser.error('El intervalo supera el límite de la granularidad.')
+    if args.comando == 'personales':
+        if args.desde and args.hasta and args.desde > args.hasta:
+            parser.error('La fecha inicial debe preceder a la final.')
+        if args.hasta and args.hasta.year < 3:
+            parser.error('La fecha final debe ser del año 3 o posterior.')
+        if args.ediciones and args.bloque != 'albumes':
+            parser.error('--ediciones solo se admite con albumes.')
+        if (args.ultimo or args.recalcular) and not args.estado:
+            parser.error('--ultimo y --recalcular requieren --estado.')
+        if args.ultimo and (args.desde or args.hasta or args.ediciones):
+            parser.error('--ultimo usa el periodo y las listas guardados.')
 
     despacho = {
         'init-db': comando_init_db,
@@ -612,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
         'temporal': comando_temporal,
         'buscar': comando_buscar,
         'calidad': comando_calidad,
+        'personales': comando_personales,
     }
 
     try:
@@ -642,6 +699,11 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
+        if args.comando == 'personales':
+            cli_logger.error('[PERSONALES_ERROR] --> tipo=%s', type(e).__name__)
+            print('No se pudo abrir o calcular el bloque. Revisa la conexión, '
+                  'las zonas, el manifiesto y el archivo de estado.', file=sys.stderr)
+            return 1
         if args.comando == 'catalogo':
             cli_logger.error('[CATALOGO_ERROR] --> tipo=%s', type(e).__name__)
             print('Error de catálogo. Revisa los datos, el acceso y las '

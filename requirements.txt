@@ -12,3 +12,6 @@ psycopg2-binary
 fastapi>=0.110,<0.116
 uvicorn[standard]>=0.29,<1.0
 httpx>=0.27,<0.28
+
+#----| /src/backend/analisis/datos_personales.py
+tzdata
