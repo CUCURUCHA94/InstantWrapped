@@ -2,12 +2,15 @@
 
 ## v1.5.0 · En desarrollo
 
+- Los recuentos de álbumes incluyen solo lanzamientos marcados como `album` por
+  Spotify. Los tipos desconocidos se omiten hasta disponer de metadatos.
+- La CLI explica las fechas inválidas y las guías muestran comandos ejecutables.
 - Perfiles musicales generales, anuales e históricos con indicadores y favoritos
   calculados y declarados por separado.
 - Logros retroactivos con visibilidad gradual, recompensas persistentes y
   personalización local.
 - Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
-  Consulta [la guía de identidad](IDENTIDAD.md).
+  Consulta [la guía de identidad](docs/IDENTIDAD.md).
 
 ## v1.4.0 · Estadísticas personales
 
@@ -17,7 +20,7 @@
   importaciones tardías. Las listas de edición completas son opcionales.
 - Se admiten jerarquías de géneros con procedencia y comparaciones de sesiones
   en ventanas de igual duración.
-- Consulta [la guía de estadísticas personales](PERSONALES.md) para ver criterios,
+- Consulta [la guía de estadísticas personales](docs/PERSONALES.md) para ver criterios,
   límites de evidencia y opciones de reanudación.
 
 ## v1.3.0 · Sin publicar
@@ -30,7 +33,7 @@
 - La CLI permite crear, descargar, verificar e instalar módulos CC0 por versiones. Una actualización fallida conserva la versión activa.
 - Las fichas muestran procedencia, licencia, fecha, confianza y estado. Los vínculos privados distinguen candidatos, homónimos y selecciones manuales.
 - El enriquecimiento local avanza por lotes y prioriza artistas según su actividad. Las consultas externas por identificador público son opcionales y respetan pausas independientes.
-- Se añade [la migración 6](sql/6_catalogo_abierto.sql). Se conservan las siete rutas de lectura, las métricas históricas y la caché de Spotify. Consulta la [guía del catálogo](CATALOGO.md).
+- Se añade [la migración 6](sql/6_catalogo_abierto.sql). Se conservan las siete rutas de lectura, las métricas históricas y la caché de Spotify. Consulta la [guía del catálogo](docs/CATALOGO.md).
 
 ## v1.2.0 · Análisis y CLI
 

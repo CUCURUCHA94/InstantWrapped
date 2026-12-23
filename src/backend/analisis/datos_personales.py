@@ -127,7 +127,7 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
     if not ids:
         return {}
     cursor.execute("""
-        SELECT c.id_cancion, c.nombre,
+        SELECT c.id_cancion, c.nombre, c.enriquecida_api,
                c.artista_principal,
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
                    'id', a.id_artista, 'nombre', a.nombre) ORDER BY a.id_artista)
@@ -135,17 +135,20 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
                    JOIN analisis.dim_artista a USING (id_artista)
                    WHERE ac.id_cancion = c.id_cancion), '[]'::jsonb),
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                   'id', al.id_album, 'nombre', al.nombre) ORDER BY al.id_album)
+                   'id', al.id_album, 'nombre', al.nombre,
+                   'tipo_album', al.tipo_album, 'spotify_uri', al.spotify_uri,
+                   'fecha_lanzamiento', al.fecha_lanzamiento) ORDER BY al.id_album)
                    FROM analisis.cancion_album ca
                    JOIN analisis.dim_album al USING (id_album)
                    WHERE ca.id_cancion = c.id_cancion), '[]'::jsonb)
         FROM analisis.dim_cancion c WHERE c.id_cancion = ANY(%s::bigint[])
     """, (ids, ))
-    canciones = {i: {'nombre': nombre, 'artista_principal': principal,
+    canciones = {i: {'nombre': nombre, 'enriquecida_api': enriquecida,
+                     'artista_principal': principal,
                      'artistas_locales': artistas,
                      'albumes_locales': albumes, 'grabacion': None,
                      'edicion': None, 'estado': None, 'datos': {}, 'entidades': {}}
-                 for i, nombre, principal, artistas, albumes in cursor.fetchall()}
+                 for i, nombre, enriquecida, principal, artistas, albumes in cursor.fetchall()}
     cursor.execute("""
         SELECT to_regclass('catalogo.vinculo'), to_regclass('catalogo.registro'),
                to_regclass('catalogo.entidad'), to_regclass('catalogo.paquete')

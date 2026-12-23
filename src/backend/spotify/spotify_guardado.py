@@ -168,6 +168,50 @@ def _asegurar_artista(cursor: Any, datos_artista: Dict[str, Any]) -> Optional[in
 
 
 #----| Aplicación por tipo
+def _guardar_album_track(cursor: Any, id_cancion: int, datos: dict) -> Optional[int]:
+    """Asocia el tipo de Spotify al álbum correcto de la pista."""
+    uri = _uri(datos.get('uri') or datos.get('id'), 'album')
+    nombre = _nombre(datos.get('name'))
+    if not uri:
+        return None
+    cursor.execute('SELECT id_album FROM analisis.dim_album WHERE spotify_uri = %s', (uri,))
+    fila = cursor.fetchone()
+    if fila:
+        id_album = int(fila[0])
+        cursor.execute("""
+            UPDATE analisis.dim_album SET spotify_uri = %s,
+                tipo_album = COALESCE(%s, tipo_album),
+                fecha_lanzamiento = COALESCE(%s, fecha_lanzamiento),
+                total_tracks = COALESCE(%s, total_tracks)
+            WHERE id_album = %s
+        """, (uri, datos.get('album_type'), datos.get('release_date'),
+              datos.get('total_tracks'), id_album))
+    elif nombre:
+        cursor.execute("""
+            INSERT INTO analisis.dim_album
+                (spotify_uri, nombre, tipo_album, fecha_lanzamiento, total_tracks)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (spotify_uri) DO UPDATE SET
+                tipo_album = COALESCE(EXCLUDED.tipo_album, analisis.dim_album.tipo_album),
+                fecha_lanzamiento = COALESCE(EXCLUDED.fecha_lanzamiento,
+                                             analisis.dim_album.fecha_lanzamiento),
+                total_tracks = COALESCE(EXCLUDED.total_tracks, analisis.dim_album.total_tracks)
+            RETURNING id_album
+        """, (uri, nombre, datos.get('album_type'), datos.get('release_date'),
+              datos.get('total_tracks')))
+        fila = cursor.fetchone()
+        if not fila:
+            return None
+        id_album = int(fila[0])
+    else:
+        return None
+    cursor.execute("""
+        INSERT INTO analisis.cancion_album (id_cancion, id_album)
+        VALUES (%s, %s) ON CONFLICT DO NOTHING
+    """, (id_cancion, id_album))
+    return id_album
+
+
 def _aplicar_track(cursor: Any, spotify_id: Optional[str],
                    datos: Dict[str, Any]) -> None:
     """Aplica una respuesta de tipo track."""
@@ -226,85 +270,9 @@ def _aplicar_track(cursor: Any, spotify_id: Optional[str],
             ON CONFLICT DO NOTHING
         """, pares_artista_cancion)
 
-    datos_album: Dict[str, Any] = datos.get('album') or {}
-    nombre_album: Optional[str] = _nombre(datos_album.get('name'))
-    uri_album: Optional[str] = _uri(datos_album.get('uri')
-                                    or datos_album.get('id'), 'album')
-    if not uri_album:
+    id_album = _guardar_album_track(cursor, id_cancion, datos.get('album') or {})
+    if id_album is None:
         return
-
-    cursor.execute("""
-        SELECT da.id_album
-        FROM analisis.cancion_album ca
-        JOIN analisis.dim_album da ON da.id_album = ca.id_album
-        JOIN analisis.dim_cancion dc ON dc.id_cancion = ca.id_cancion
-        WHERE dc.id_cancion = %s
-        LIMIT 1
-    """, (id_cancion,))
-    fila_album = cursor.fetchone()
-
-    if fila_album:
-        id_album: int = int(fila_album[0])
-        cursor.execute("""
-            SELECT 1
-            FROM analisis.dim_album
-            WHERE spotify_uri = %s AND id_album <> %s
-            LIMIT 1
-        """, (uri_album, id_album))
-        if cursor.fetchone():
-            spotify_logger.warning(
-                '[ALBUM_URI_DUPLICADA] --> uri_album=%s id_album=%s',
-                uri_album, id_album)
-        else:
-            cursor.execute("""
-                UPDATE analisis.dim_album
-                SET spotify_uri = %s,
-                    tipo_album = %s,
-                    fecha_lanzamiento = %s,
-                    total_tracks = %s
-                WHERE id_album = %s
-            """, (
-                uri_album,
-                datos_album.get('album_type'),
-                datos_album.get('release_date'),
-                datos_album.get('total_tracks'),
-                id_album,
-            ))
-    else:
-        if not nombre_album:
-            return
-        cursor.execute("""
-            INSERT INTO analisis.dim_album (
-                spotify_uri,
-                nombre,
-                tipo_album,
-                fecha_lanzamiento,
-                total_tracks
-            )
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (spotify_uri) DO UPDATE SET
-                tipo_album = COALESCE(EXCLUDED.tipo_album, analisis.dim_album.tipo_album),
-                fecha_lanzamiento = COALESCE(EXCLUDED.fecha_lanzamiento,
-                                             analisis.dim_album.fecha_lanzamiento),
-                total_tracks = COALESCE(EXCLUDED.total_tracks,
-                                        analisis.dim_album.total_tracks)
-            RETURNING id_album
-        """, (
-            uri_album,
-            nombre_album,
-            datos_album.get('album_type'),
-            datos_album.get('release_date'),
-            datos_album.get('total_tracks'),
-        ))
-        fila_album = cursor.fetchone()
-        if not fila_album:
-            return
-        id_album = int(fila_album[0])
-        cursor.execute("""
-            INSERT INTO analisis.cancion_album (id_cancion, id_album)
-            VALUES (%s, %s)
-            ON CONFLICT DO NOTHING
-        """, (id_cancion, id_album))
 
     if ids_artistas:
         pares_album_artista: List[Tuple[int, int]] = [

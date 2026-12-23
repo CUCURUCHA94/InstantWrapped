@@ -82,8 +82,12 @@ def _obtener_albumes_cancion(
         """
         SELECT al.id_album, al.nombre, al.tipo_album, al.fecha_lanzamiento
         FROM analisis.cancion_album ca
+        JOIN analisis.dim_cancion c ON c.id_cancion = ca.id_cancion
         JOIN analisis.dim_album al ON al.id_album = ca.id_album
         WHERE ca.id_cancion = %s
+          AND LOWER(BTRIM(al.tipo_album)) = 'album'
+          AND al.spotify_uri IS NOT NULL
+          AND c.enriquecida_api IS TRUE
         ORDER BY al.nombre ASC, al.id_album ASC
         """, (id_cancion, ))
     return cursor.fetchall()
@@ -220,7 +224,9 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
     media_diaria_ms = ratio(tiempo_total_ms, dias_distintos)
     tasa_saltos = porcentaje(saltos, total_rep)
     tasa_finalizacion = porcentaje(finalizadas, total_rep)
-    pertenece_a_album = bool(albumes) or bool(nombre_album)
+    pertenece_a_album = bool(albumes)
+    album_principal = next((nom for _, nom, _, _ in albumes if nom == nombre_album),
+                           albumes[0][1] if albumes else None)
 
     return {
         'cancion': {
@@ -240,7 +246,7 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
         },
         'album': {
             'pertenece_a_album': pertenece_a_album,
-            'nombre_album_principal': nombre_album,
+            'nombre_album_principal': album_principal,
             'albumes': [{
                 'id': al_id,
                 'nombre': al_nom,

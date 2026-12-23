@@ -12,8 +12,13 @@ from psycopg2.extensions import parse_dsn
 import pytest
 
 from src.backend import conexdb
+from src.backend.analisis.artistas import _obtener_album_top
+from src.backend.analisis.canciones import _obtener_albumes_cancion
+from src.backend.analisis.general import _obtener_albumes_distintos
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
+from src.backend.analisis.temporal import _obtener_totales
+from src.backend.spotify.spotify_guardado import _guardar_album_track
 
 pytestmark = pytest.mark.ejecucion_real
 RAIZ = Path(__file__).resolve().parents[1]
@@ -46,8 +51,9 @@ def postgres_personal(monkeypatch):
                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql'):
                 cursor.execute((RAIZ / 'sql' / nombre).read_text(encoding='utf-8'))
             cursor.execute("""
-                INSERT INTO analisis.dim_cancion (uri_original, nombre, artista_principal)
-                VALUES ('spotify:track:AAAAAAAAAAAAAAAAAAAAAA', 'Pista A', 'Artista A')
+                INSERT INTO analisis.dim_cancion
+                    (uri_original, nombre, artista_principal, enriquecida_api)
+                VALUES ('spotify:track:AAAAAAAAAAAAAAAAAAAAAA', 'Pista A', 'Artista A', TRUE)
                 RETURNING id_cancion
             """)
             cancion = cursor.fetchone()[0]
@@ -58,6 +64,14 @@ def postgres_personal(monkeypatch):
             artista = cursor.fetchone()[0]
             cursor.execute('INSERT INTO analisis.artista_cancion VALUES (%s, %s)',
                            (cancion, artista))
+            cursor.execute("""
+                INSERT INTO analisis.dim_album (nombre, spotify_uri, tipo_album)
+                VALUES ('Álbum A', 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA', 'album')
+                RETURNING id_album
+            """)
+            album = cursor.fetchone()[0]
+            cursor.execute('INSERT INTO analisis.cancion_album VALUES (%s, %s)',
+                           (cancion, album))
             cursor.execute("""
                 INSERT INTO analisis.dim_contexto (platform, skipped, reason_end)
                 VALUES ('web', FALSE, 'trackdone') RETURNING id_contexto
@@ -139,3 +153,60 @@ def test_bloques_con_postgres_sintetico(tmp_path):
     nuevos = ejecutar_identidad('actualizar', ruta, zona='UTC')
     assert nuevos['logros_nuevos'] >= 1
     assert ejecutar_identidad('actualizar', ruta, zona='UTC')['logros_nuevos'] == 0
+
+    with closing(conexdb.crear_conexion()) as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute('SELECT id_cancion FROM analisis.dim_cancion LIMIT 1')
+            cancion = cursor.fetchone()[0]
+            cursor.execute('SELECT id_artista FROM analisis.dim_artista LIMIT 1')
+            artista = cursor.fetchone()[0]
+            for numero, tipo in enumerate(('single', 'ep', 'compilation', None)):
+                cursor.execute("""
+                    INSERT INTO analisis.dim_album (nombre, tipo_album, spotify_uri)
+                    VALUES (%s, %s, %s) RETURNING id_album
+                """, (f'Prueba {tipo}', tipo, f'spotify:album:prueba{numero}'))
+                cursor.execute('INSERT INTO analisis.cancion_album VALUES (%s, %s)',
+                               (cancion, cursor.fetchone()[0]))
+            assert _obtener_albumes_distintos(cursor) == 1
+            assert _obtener_album_top(cursor, artista)[1] == 'Álbum A'
+            assert len(_obtener_albumes_cancion(cursor, cancion)) == 1
+            totales = _obtener_totales(cursor, date(2025, 12, 31), date(2026, 1, 1),
+                                      (None, None))
+            assert totales[3] == 1
+            _guardar_album_track(cursor, cancion, {
+                'uri': 'spotify:album:CCCCCCCCCCCCCCCCCCCCCC', 'name': 'Otro sencillo',
+                'album_type': 'single'})
+            cursor.execute("""
+                SELECT tipo_album FROM analisis.dim_album
+                WHERE spotify_uri = 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA'
+            """)
+            assert cursor.fetchone()[0] == 'album'
+            cursor.execute("""
+                INSERT INTO raw.reproducciones
+                    (ts, platform, ms_played, master_metadata_track_name,
+                     master_metadata_album_artist_name, master_metadata_album_album_name,
+                     spotify_track_uri)
+                VALUES ('2026-01-02T10:00:00Z', 'web', 60000, 'Pista sin enriquecer',
+                        'Otro artista', 'Álbum A', 'spotify:track:BBBBBBBBBBBBBBBBBBBBBB')
+            """)
+            cursor.execute((RAIZ / 'sql' / '3_transformacion.sql').read_text(encoding='utf-8'))
+            cursor.execute("""
+                SELECT al.spotify_uri FROM analisis.cancion_album ca
+                JOIN analisis.dim_album al USING (id_album)
+                JOIN analisis.dim_cancion c USING (id_cancion)
+                WHERE c.uri_original = 'spotify:track:BBBBBBBBBBBBBBBBBBBBBB'
+            """)
+            assert cursor.fetchall() == [(None,)]
+            cursor.execute("""
+                INSERT INTO analisis.dim_album (nombre, tipo_album, spotify_uri)
+                VALUES ('Enlace antiguo', 'album', 'spotify:album:DDDDDDDDDDDDDDDDDDDDDD')
+            """)
+            cursor.execute("""
+                INSERT INTO analisis.cancion_album (id_cancion, id_album)
+                SELECT c.id_cancion, al.id_album FROM analisis.dim_cancion c
+                CROSS JOIN analisis.dim_album al
+                WHERE c.uri_original = 'spotify:track:BBBBBBBBBBBBBBBBBBBBBB'
+                  AND al.spotify_uri = 'spotify:album:DDDDDDDDDDDDDDDDDDDDDD'
+            """)
+            assert _obtener_albumes_distintos(cursor) == 1
+        conexion.commit()

@@ -70,7 +70,12 @@ def _obtener_totales(cursor, desde: date, hasta: date,
             (
                 SELECT COUNT(DISTINCT ca.id_album)::BIGINT
                 FROM filtradas fa
+                JOIN analisis.dim_cancion c ON c.id_cancion = fa.id_cancion
                 JOIN analisis.cancion_album ca ON ca.id_cancion = fa.id_cancion
+                JOIN analisis.dim_album al ON al.id_album = ca.id_album
+                WHERE LOWER(BTRIM(al.tipo_album)) = 'album'
+                  AND al.spotify_uri IS NOT NULL
+                  AND c.enriquecida_api IS TRUE
             ) AS albumes_distintos,
             COALESCE(SUM(f.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(f.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
@@ -272,10 +277,14 @@ def _obtener_album_top_artista_periodo(
             COUNT(*)::BIGINT AS reproducciones,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
         FROM analisis.reproduccion r
+        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
         JOIN analisis.dim_album al ON al.id_album = ca.id_album
         WHERE r.ts >= %s::DATE
           AND r.ts < %s::DATE + INTERVAL '1 day'
+          AND LOWER(BTRIM(al.tipo_album)) = 'album'
+          AND al.spotify_uri IS NOT NULL
+          AND c.enriquecida_api IS TRUE
           AND EXISTS (
               SELECT 1
               FROM analisis.artista_cancion ac

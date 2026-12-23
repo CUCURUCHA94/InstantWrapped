@@ -10,10 +10,13 @@ modo de lectura y mantiene las preferencias y recompensas en un archivo privado.
 python -m src.backend.cli identidad perfil
 python -m src.backend.cli identidad perfil --anio 2026
 python -m src.backend.cli identidad perfil --fecha 2026-06-30
-python -m src.backend.cli identidad logros --ediciones data/ediciones.json
-python -m src.backend.cli identidad capsula --fecha 2026-02-29
+python -m src.backend.cli identidad logros
+python -m src.backend.cli identidad capsula --fecha 2026-02-28
 python -m src.backend.cli identidad calendario --anio 2026
 ```
+
+Ejecuta cada comando en su propia línea de PowerShell. El 29 de febrero solo
+existe en años bisiestos y la fecha de consulta no puede ser futura.
 
 `--fecha` fija el último día visible. El perfil anual termina el 31 de diciembre
 o en la fecha de corte si el año sigue en curso. Los perfiles comparan el año
@@ -37,7 +40,7 @@ lista independiente elegida por el propietario.
 ## Logros y personalización
 
 ```powershell
-python -m src.backend.cli identidad actualizar --ediciones data/ediciones.json
+python -m src.backend.cli identidad actualizar
 python -m src.backend.cli identidad personalizacion
 python -m src.backend.cli identidad equipar --ranura avatar --opcion corchea
 python -m src.backend.cli identidad declarar --tipo artistas --valor "Artista A" --valor "Artista B"
@@ -46,6 +49,8 @@ python -m src.backend.cli identidad declarar --tipo artistas --vaciar
 
 `actualizar` guarda los logros encontrados y sus recompensas. El manifiesto de
 ediciones es opcional y sigue el formato de [PERSONALES.md](PERSONALES.md).
+Si dispones de un manifiesto propio, añade `--ediciones ruta/al/archivo.json`.
+Los logros de álbum solo cuentan lanzamientos clasificados como `album` en Spotify.
 El logro de álbum completo exige una lista completa de grabaciones distintas y
 escuchas válidas vinculadas a esa edición. Las listas incompletas no lo conceden.
 Los logros normales muestran progreso, los secretos muestran pistas y los

@@ -4,15 +4,15 @@ InstantWrapped importa historiales de Spotify en PostgreSQL y calcula analiticas
 de reproducciones. La API web permite probar en modo de solo lectura los
 analisis existentes desde TakeChi.
 
-El [catálogo abierto opcional](CATALOGO.md) permite consultar MusicBrainz y
+El [catálogo abierto opcional](docs/CATALOGO.md) permite consultar MusicBrainz y
 Wikidata sin Spotify Premium. Consulta el [historial de cambios](CHANGELOG.md)
 para ver las novedades de cada versión.
 
-La guía del catálogo incluye el [mapa de tablas y metadatos](CATALOGO.md#tablas-y-metadatos)
+La guía del catálogo incluye el [mapa de tablas y metadatos](docs/CATALOGO.md#tablas-y-metadatos)
 y ejemplos de consulta en PostgreSQL.
 
-Los bloques de [estadísticas personales](PERSONALES.md) se consultan desde la CLI.
-La guía de [identidad musical](IDENTIDAD.md) explica los perfiles, logros y recuerdos.
+Los bloques de [estadísticas personales](docs/PERSONALES.md) se consultan desde la CLI.
+La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros y recuerdos.
 
 ## Beta web local
 

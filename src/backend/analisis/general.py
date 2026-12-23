@@ -44,7 +44,12 @@ def _obtener_albumes_distintos(cursor) -> int:
     cursor.execute("""
         SELECT COUNT(DISTINCT ca.id_album)::BIGINT
         FROM analisis.reproduccion r
+        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         JOIN analisis.cancion_album ca ON ca.id_cancion = r.id_cancion
+        JOIN analisis.dim_album al ON al.id_album = ca.id_album
+        WHERE LOWER(BTRIM(al.tipo_album)) = 'album'
+          AND al.spotify_uri IS NOT NULL
+          AND c.enriquecida_api IS TRUE
     """)
     fila = cursor.fetchone()
     return fila[0] if fila and fila[0] is not None else 0

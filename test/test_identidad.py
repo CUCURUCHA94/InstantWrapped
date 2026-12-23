@@ -32,7 +32,10 @@ def _datos():
         mbid = f'20000000-0000-4000-8000-{i:012d}'
         artista = f'30000000-0000-4000-8000-{i:012d}'
         canciones[i] = {'nombre': f'Pista {i}', 'artista_principal': f'Artista {i}',
-            'artistas_locales': [], 'albumes_locales': [], 'grabacion': mbid,
+            'enriquecida_api': True,
+            'artistas_locales': [], 'albumes_locales': [{'id': 1,
+                'nombre': 'Álbum sintético', 'tipo_album': 'album',
+                'spotify_uri': 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA'}], 'grabacion': mbid,
             'edicion': '10000000-0000-4000-8000-000000000001', 'estado': 'manual',
             'datos': {'mbid': mbid, 'duracion_ms': 120000,
                 'primera_publicacion': '2024-02-29',

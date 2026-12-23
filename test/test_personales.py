@@ -30,8 +30,10 @@ ARTISTA = '30000000-0000-4000-8000-000000000001'
 
 def _canciones() -> dict:
     """Construye dos pistas enlazadas a una edición de ejemplo."""
-    base = {'artista_principal': 'A', 'artistas_locales': [],
-            'albumes_locales': [], 'edicion': EDICION, 'estado': 'manual',
+    base = {'artista_principal': 'A', 'artistas_locales': [], 'enriquecida_api': True,
+            'albumes_locales': [{'id': 1, 'nombre': 'Álbum', 'tipo_album': 'album',
+                'spotify_uri': 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA'}],
+            'edicion': EDICION, 'estado': 'manual',
             'entidades': {('wikidata', 'artista', ARTISTA): {
                 'generos': ['Q1', 'Q2'], 'paises_origen': ['Q3']}}}
     return {i: {**deepcopy(base), 'nombre': nombre, 'grabacion': grabacion,

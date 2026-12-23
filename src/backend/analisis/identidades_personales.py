@@ -31,31 +31,33 @@ def _artistas(cancion: dict) -> list[dict]:
 
 
 def _album(cancion: dict) -> dict | None:
-    """Usa una edición enlazada o un único álbum local sin identificar edición."""
+    """Cuenta solo álbumes identificados por Spotify sin enlaces ambiguos."""
+    if not cancion.get('enriquecida_api'):
+        return None
+    locales = [a for a in cancion['albumes_locales'] if a.get('spotify_uri')]
+    if len(locales) != 1:
+        return None
+    album = locales[0]
+    if (album.get('tipo_album') or '').strip().lower() != 'album':
+        return None
     edicion = cancion['edicion']
-    if edicion:
-        datos = _entidad(cancion, 'musicbrainz', 'edicion', edicion)
-        referencia = next((e for e in cancion['datos'].get('ediciones', [])
-                           if e['mbid'] == edicion), {})
-        return {'id': 'mb:' + edicion, 'nombre': datos.get('titulo') or
-                referencia.get('titulo'), 'edicion': edicion,
-                'fecha_edicion': datos.get('fecha_publicacion') or referencia.get('fecha')}
-    locales = cancion['albumes_locales']
-    if len(locales) == 1:
-        album = locales[0]
-        return {'id': f"local:{album['id']}", 'nombre': album['nombre'],
-                'edicion': None, 'fecha_edicion': None}
-    return None
+    datos = _entidad(cancion, 'musicbrainz', 'edicion', edicion)
+    referencia = next((e for e in cancion['datos'].get('ediciones', [])
+                       if e['mbid'] == edicion), {})
+    titulo = datos.get('titulo') or referencia.get('titulo')
+    coincide = titulo and titulo.strip().casefold() == album['nombre'].strip().casefold()
+    return {'id': album['spotify_uri'], 'nombre': album['nombre'],
+            'edicion': edicion if coincide else None,
+            'fecha_edicion': album.get('fecha_lanzamiento'), 'tipo_album': 'album',
+            'fuente_tipo_album': 'spotify'}
 
 
-def _valores(cancion: dict, campo: str, artistas: list[dict],
-             album: dict | None) -> tuple[list[str], str]:
+def _valores(cancion: dict, campo: str, artistas: list[dict]) -> tuple[list[str], str]:
     """Conserva el nivel de evidencia de los atributos múltiples."""
     grabacion = _entidad(cancion, 'wikidata', 'grabacion', cancion['grabacion'])
     if grabacion.get(campo):
         return sorted(set(grabacion[campo])), 'grabacion:wikidata'
-    edicion = _entidad(cancion, 'wikidata', 'edicion',
-                       album['edicion'] if album else None)
+    edicion = _entidad(cancion, 'wikidata', 'edicion', cancion['edicion'])
     if edicion.get(campo):
         return sorted(set(edicion[campo])), 'edicion:wikidata'
     valores = set()
@@ -69,7 +71,7 @@ def describir(cancion: dict, id_cancion: int) -> dict:
     """Reúne identidades y atributos sin equiparar obras, ediciones y pistas."""
     artistas = _artistas(cancion)
     album = _album(cancion)
-    generos, origen_genero = _valores(cancion, 'generos', artistas, album)
+    generos, origen_genero = _valores(cancion, 'generos', artistas)
     paises, origen_pais, areas = set(), set(), set()
     origenes_artistas = defaultdict(set)
     for artista in artistas:

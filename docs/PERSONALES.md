@@ -9,7 +9,7 @@ sin él se usan las identidades locales y se indica la falta de evidencia.
 
 ```powershell
 python -m src.backend.cli personales sesiones --desde 2025-01-01 --hasta 2025-12-31
-python -m src.backend.cli personales albumes --hasta 2025-12-31 --ediciones data/ediciones.json
+python -m src.backend.cli personales albumes --hasta 2025-12-31
 python -m src.backend.cli personales tendencias --hasta 2025-12-31 --limite 10
 python -m src.backend.cli personales rankings --desde 2025-01-01
 python -m src.backend.cli personales diversidad --limite 15
@@ -52,7 +52,16 @@ escucha a un día y una hora; no se reparte entre intervalos.
   atraviesan el inicio conservan su inicio
   anterior y muestran también el tiempo del periodo seleccionado.
   `--limite` muestra los grupos más recientes de cada tipo y conserva sus totales.
-- **Álbumes:** cobertura y ciclos solo se estiman con una lista completa de
+- **Álbumes:** se incluyen los lanzamientos con `tipo_album = album` de Spotify.
+  Se excluyen tipos `single`, `ep`, `compilation` y desconocidos. El historial
+  `raw` solo guarda el nombre del lanzamiento. Hace falta enriquecimiento de
+  Spotify para conocer su tipo. Los vínculos ambiguos se omiten en este bloque.
+  Spotify no ofrece un valor `ep` separado en `album_type`. Si Spotify marca un
+  EP como `album`, se contará como álbum según esa clasificación.
+  Para obtener tipos faltantes puedes ejecutar
+  `python -m src.backend.spotify.enriquecimiento` con tu acceso a Spotify.
+  Este proceso consulta la API y actualiza la base de datos.
+  Cobertura y ciclos solo se estiman con una lista completa de
   edición y un vínculo vigente. La asignación de edición es inferida; una
   grabación puede aparecer en varias ediciones. Se distinguen ediciones estándar
   y ampliadas, concentración en una pista, dúos, conexiones, descubrimientos y
@@ -117,6 +126,7 @@ relaciones verificadas de género, evitando categorías generales ajenas a la m�
 ## Listas de ediciones
 
 `--ediciones` acepta un JSON de hasta 16 MiB con datos MusicBrainz de licencia CC0.
+Pasa `--ediciones ruta/al/archivo.json` si dispones de un manifiesto propio.
 El propietario debe aportar una lista verificable y marcar su integridad. Ejemplo
 sintético de estructura:
 

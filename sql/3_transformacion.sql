@@ -41,7 +41,8 @@ WHERE r.spotify_track_uri IS NOT NULL
   AND NOT EXISTS (
       SELECT 1
       FROM analisis.dim_album da
-      WHERE da.nombre = TRIM(r.master_metadata_album_album_name));
+      WHERE da.nombre = TRIM(r.master_metadata_album_album_name)
+        AND da.spotify_uri IS NULL);
 
 --| 4. POBLAR DIM_CANCION (duracion_ms provisional como max ms_played)
 ALTER TABLE analisis.dim_cancion
@@ -94,6 +95,7 @@ SELECT DISTINCT dc.id_cancion, dal.id_album
 FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_cancion dc ON dc.uri_original = r.spotify_track_uri
 JOIN analisis.dim_album dal ON dal.nombre = TRIM(r.master_metadata_album_album_name)
+  AND dal.spotify_uri IS NULL
 WHERE r.spotify_track_uri IS NOT NULL
   AND r.master_metadata_album_album_name IS NOT NULL
 ON CONFLICT (id_cancion, id_album) DO NOTHING;
@@ -102,6 +104,7 @@ INSERT INTO analisis.album_artista (id_album, id_artista)
 SELECT DISTINCT dal.id_album, da.id_artista
 FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_album dal ON dal.nombre = TRIM(r.master_metadata_album_album_name)
+  AND dal.spotify_uri IS NULL
 JOIN analisis.dim_artista da ON da.nombre = TRIM(r.master_metadata_album_artist_name)
 WHERE r.spotify_track_uri IS NOT NULL
   AND r.master_metadata_album_album_name IS NOT NULL

@@ -411,6 +411,18 @@ def _zona_horaria(valor: str) -> str:
     return valor
 
 
+def _fecha_iso(valor: str) -> date:
+    """Valida fechas reales con formato AAAA-MM-DD."""
+    try:
+        fecha = date.fromisoformat(valor)
+        if fecha.isoformat() != valor:
+            raise ValueError
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            'Fecha inválida. Usa AAAA-MM-DD y un día existente.') from error
+    return fecha
+
+
 #----| Catálogo opcional y separado de los comandos históricos
 def _crear_modulo(args: argparse.Namespace) -> dict:
     """Convierte una selección pública JSONL en un módulo redistribuible."""
@@ -546,7 +558,7 @@ def _configurar_identidad(parser: argparse.ArgumentParser) -> None:
         accion.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
         accion.add_argument('--zona-origen', type=_zona_horaria, default='UTC')
         if nombre not in ('actualizar', 'equipar', 'declarar'):
-            accion.add_argument('--fecha', type=date.fromisoformat)
+            accion.add_argument('--fecha', type=_fecha_iso)
         if nombre in ('perfil', 'calendario', 'compartir'):
             accion.add_argument('--anio', type=_entero_positivo)
         if nombre in ('logros', 'actualizar'):
@@ -642,8 +654,8 @@ def construir_parser() -> argparse.ArgumentParser:
                         help='ID de la canción en el esquema analisis.')
 
     p_tem = subparsers.add_parser('temporal', help='Analiza un intervalo.')
-    p_tem.add_argument('--desde', type=date.fromisoformat)
-    p_tem.add_argument('--hasta', type=date.fromisoformat)
+    p_tem.add_argument('--desde', type=_fecha_iso)
+    p_tem.add_argument('--hasta', type=_fecha_iso)
     p_tem.add_argument('--granularidad', choices=('dia', 'mes'), default='mes')
     grupo = p_tem.add_mutually_exclusive_group()
     grupo.add_argument('--id-artista', type=_entero_positivo)
@@ -659,8 +671,8 @@ def construir_parser() -> argparse.ArgumentParser:
     personales = subparsers.add_parser(
         'personales', help='Calcula estadísticas personales de la versión 1.4.')
     personales.add_argument('bloque', choices=BLOQUES)
-    personales.add_argument('--desde', type=date.fromisoformat)
-    personales.add_argument('--hasta', type=date.fromisoformat)
+    personales.add_argument('--desde', type=_fecha_iso)
+    personales.add_argument('--hasta', type=_fecha_iso)
     personales.add_argument('--zona', type=_zona_horaria, default='Europe/Madrid')
     personales.add_argument('--zona-origen', type=_zona_horaria, default='UTC',
                             help='Zona asumida para marcas sin desplazamiento.')
@@ -756,6 +768,13 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # pylint: disable=broad-exception-caught
         if args.comando == 'identidad':
             cli_logger.error('[IDENTIDAD_ERROR] --> tipo=%s', type(e).__name__)
+            if isinstance(e, FileNotFoundError):
+                print('No se encontró el archivo indicado. --ediciones es opcional.',
+                      file=sys.stderr)
+                return 1
+            if isinstance(e, ValueError):
+                print(f'No se pudo completar la operación de identidad. {e}', file=sys.stderr)
+                return 1
             print('No se pudo completar la operación de identidad. Revisa los '
                   'parámetros, PostgreSQL y el archivo privado.', file=sys.stderr)
             return 1
