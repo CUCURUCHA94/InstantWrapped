@@ -64,13 +64,20 @@ def _obtener_metricas_canciones(cursor,
     """Calcula canciones distintas escuchadas para el artista."""
     cursor.execute(
         """
+        WITH por_grabacion AS (
+            SELECT vi.id_cancion_identidad,
+                   BOOL_OR(ac.orden_credito = 0) AS principal
+            FROM analisis.reproduccion r
+            JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+            JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
+            WHERE ac.id_artista = %s
+            GROUP BY vi.id_cancion_identidad
+        )
         SELECT
-            COUNT(DISTINCT r.id_cancion)::BIGINT AS canciones_distintas,
-            COUNT(DISTINCT r.id_cancion)::BIGINT AS canciones_principales,
-            0::BIGINT AS colaboraciones
-        FROM analisis.reproduccion r
-        JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
-        WHERE ac.id_artista = %s
+            COUNT(*)::BIGINT AS canciones_distintas,
+            COUNT(*) FILTER (WHERE principal IS TRUE)::BIGINT AS canciones_principales,
+            COUNT(*) FILTER (WHERE principal IS NOT TRUE)::BIGINT AS colaboraciones
+        FROM por_grabacion
         """, (id_artista, ))
     fila = cursor.fetchone()
     return fila if fila else (0, 0, 0)
@@ -83,16 +90,17 @@ def _obtener_cancion_top(
     cursor.execute(
         """
         SELECT
-            c.id_cancion,
+            vi.id_cancion_identidad,
             c.nombre,
             COUNT(*)::BIGINT AS total_rep,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
-        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
+        JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+        JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         WHERE ac.id_artista = %s
-        GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_rep DESC, total_ms DESC, c.nombre ASC, c.id_cancion ASC
+        GROUP BY vi.id_cancion_identidad, c.nombre
+        ORDER BY total_rep DESC, total_ms DESC, c.nombre ASC, vi.id_cancion_identidad ASC
         LIMIT 1
         """, (id_artista, ))
     fila = cursor.fetchone()
@@ -149,15 +157,29 @@ def _obtener_cobertura_catalogo(cursor,
     """Calcula la cobertura de canciones escuchadas frente al catalogo registrado."""
     cursor.execute(
         """
+        WITH catalogo AS (
+            SELECT vi.id_cancion_identidad,
+                   BOOL_OR(ac.orden_credito = 0) AS principal
+            FROM analisis.artista_cancion ac
+            JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = ac.id_cancion
+            WHERE ac.id_artista = %s
+            GROUP BY vi.id_cancion_identidad
+        ), escuchadas AS (
+            SELECT DISTINCT vi.id_cancion_identidad
+            FROM analisis.reproduccion r
+            JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+            JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
+            WHERE ac.id_artista = %s
+        )
         SELECT
-            COUNT(DISTINCT ac.id_cancion)::BIGINT AS total_catalogo,
-            COUNT(DISTINCT ac.id_cancion)::BIGINT AS catalogo_principal,
-            COUNT(DISTINCT r.id_cancion)::BIGINT AS escuchadas,
-            COUNT(DISTINCT r.id_cancion)::BIGINT AS escuchadas_principal
-        FROM analisis.artista_cancion ac
-        LEFT JOIN analisis.reproduccion r ON r.id_cancion = ac.id_cancion
-        WHERE ac.id_artista = %s
-        """, (id_artista, ))
+            COUNT(*)::BIGINT AS total_catalogo,
+            COUNT(*) FILTER (WHERE c.principal IS TRUE)::BIGINT AS catalogo_principal,
+            COUNT(e.id_cancion_identidad)::BIGINT AS escuchadas,
+            COUNT(e.id_cancion_identidad) FILTER (WHERE c.principal IS TRUE)::BIGINT
+                AS escuchadas_principal
+        FROM catalogo c
+        LEFT JOIN escuchadas e USING (id_cancion_identidad)
+        """, (id_artista, id_artista))
     fila = cursor.fetchone()
     return fila if fila else (0, 0, 0, 0)
 
@@ -174,7 +196,8 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
         reproducciones_artista AS (
             SELECT
                 r.id_reproduccion,
-                r.id_cancion,
+                s.id_cancion,
+                s.id_cancion_original,
                 r.ms_played,
                 ctx.skipped,
                 s.cancion_anterior
@@ -185,7 +208,7 @@ def _obtener_top_canciones_artista(cursor, id_artista: int,
             WHERE EXISTS (
                 SELECT 1
                 FROM analisis.artista_cancion ac
-                WHERE ac.id_cancion = r.id_cancion
+                WHERE ac.id_cancion = s.id_cancion_original
                   AND ac.id_artista = %s
             )
         )

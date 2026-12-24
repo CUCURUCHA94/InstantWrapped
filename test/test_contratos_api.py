@@ -111,11 +111,11 @@ def test_contrato_artista() -> None:
 def test_contrato_cancion() -> None:
     """Conserva fechas, álbum opcional y el error de canción inexistente."""
     conexion = crear_conexion_mock(
-        [(1, 'C', 100000, None, None, 'A', None),
+        [(1, 'C', 100000, None, None, 'A', None, 1, False),
          (2, 200000, 100000.0, 100000, 100000, 1,
           datetime(2025, 1, 1, 12), datetime(2025, 1, 1, 13)),
          (2025, 1, 'enero', 2, 200000), (1,), (1,), (0, 2, 0)],
-        [[(1, 'A')], []])
+        [[(1, 'A', 0)], []])
     with patch('src.backend.analisis.canciones.gestionar_conexion',
                side_effect=[conexion, crear_conexion_mock([None], [])]):
         respuesta = cliente.get('/api/v1/canciones/1/estadisticas')

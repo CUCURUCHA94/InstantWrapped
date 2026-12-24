@@ -57,16 +57,20 @@ def listar_canciones(busqueda: Optional[str] = None,
             cursor.execute(
                 """
                 SELECT COUNT(*)::BIGINT
-                FROM analisis.dim_cancion
-                WHERE nombre ILIKE %s OR artista_principal ILIKE %s
+                FROM analisis.v_cancion_identidad vi
+                JOIN analisis.dim_cancion c
+                  ON c.id_cancion = vi.id_cancion_identidad
+                WHERE c.nombre ILIKE %s OR c.artista_principal ILIKE %s
                 """, (patron, patron))
             total = cursor.fetchone()[0]
             cursor.execute(
                 """
-                SELECT id_cancion, nombre, artista_principal
-                FROM analisis.dim_cancion
-                WHERE nombre ILIKE %s OR artista_principal ILIKE %s
-                ORDER BY nombre ASC, id_cancion ASC
+                SELECT c.id_cancion, c.nombre, c.artista_principal
+                FROM analisis.v_cancion_identidad vi
+                JOIN analisis.dim_cancion c
+                  ON c.id_cancion = vi.id_cancion_identidad
+                WHERE c.nombre ILIKE %s OR c.artista_principal ILIKE %s
+                ORDER BY c.nombre ASC, c.id_cancion ASC
                 LIMIT %s OFFSET %s
                 """, (patron, patron, limite, desplazamiento))
             filas = cursor.fetchall()

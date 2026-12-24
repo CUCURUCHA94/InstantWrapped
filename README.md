@@ -23,6 +23,13 @@ procesar historiales y revisar una exportación antes de compartirla.
 Las [decisiones de despliegue pendientes](docs/PENDIENTES_V1_6.md) se mantienen
 por separado.
 
+La API agrupa publicaciones de una misma grabación solo cuando convergen ISRC,
+título, créditos y duración; conserva cada publicación para sus estadísticas de
+álbum. Las fichas de artista muestran canciones principales y colaboraciones.
+La [guía privada de API](docs/API_PRIVADA.md) documenta sus métricas y permisos;
+la guía del [catálogo](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local)
+incluye el transporte del catálogo local.
+
 ## Beta web local
 
 1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las

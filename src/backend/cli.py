@@ -16,6 +16,9 @@ from src.backend.catalogo.automatico import (
     ErrorCatalogoBD, diagnosticar, enriquecer_automatico, estado_trabajos,
     reintentar,
 )
+from src.backend.catalogo.portabilidad_bd import (
+    exportar_catalogo, instalar_directorio,
+)
 from src.backend.catalogo.fuentes import FUENTES
 from src.backend.catalogo.identidades import consultar_cancion, vincular
 from src.backend.catalogo.paquetes import (
@@ -42,6 +45,8 @@ from src.backend.procesamiento import (
     estado_procesamiento, ejecutar_procesamiento, resumen_publicado, vigilar,
 )
 from src.backend.spotify.estado import obtener_diagnostico, reanudar_pausa
+from src.backend.spotify.spotify_exportar import exportar_cache, importar_cache
+from src.backend.spotify.spotify_guardado import aplicar_cache
 from config.settings import settings
 
 cli_logger = logger_personalizado('CLI', 'cli.log')
@@ -198,7 +203,8 @@ def comando_init_db(_args: argparse.Namespace) -> None:
     for nombre_sql in ('0_logs.sql', '2_analisis.sql', '1_raw.sql',
                        '4_spotify_cache.sql', '5_spotify_reanudacion.sql',
                        '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
-                       '8_procesamiento_local.sql'):
+                       '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
+                       '10_creditos_artista.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -230,6 +236,18 @@ def comando_spotify_reanudar_pausa(_args: argparse.Namespace) -> None:
     """Retira una pausa manual sin modificar las peticiones."""
     reanudar_pausa()
     print('Pausa manual retirada.')
+
+
+def comando_spotify_cache(args: argparse.Namespace) -> None:
+    """Exporta o importa la caché privada y aplica respuestas locales."""
+    if args.accion == 'exportar':
+        ruta = exportar_cache(args.destino)
+        print(f'Exportación privada de Spotify creada: {ruta}')
+        return
+    importadas = importar_cache(args.archivo, permitir_legacy=args.permitir_legacy)
+    aplicadas = aplicar_cache()
+    print(json.dumps({'registros_importados': importadas,
+                      'respuestas_aplicadas': aplicadas}, ensure_ascii=False))
 
 
 def comando_importar(args: argparse.Namespace) -> None:
@@ -461,6 +479,14 @@ def _consultar_ficha(args: argparse.Namespace) -> dict:
     return consultar_cancion(args.id_cancion)
 
 
+def _exportar_catalogo_db(args: argparse.Namespace) -> dict:
+    return exportar_catalogo(args.destino)
+
+
+def _instalar_catalogo_db(args: argparse.Namespace) -> dict:
+    return instalar_directorio(args.directorio)
+
+
 def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     """Registra las operaciones explícitas de catálogo de la CLI."""
     acciones = parser.add_subparsers(dest='accion', required=True)
@@ -530,6 +556,15 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     manual.add_argument('--id-cancion', type=_entero_positivo, required=True)
     manual.add_argument('--mbid', required=True)
     manual.set_defaults(operacion=lambda a: vincular(a.id_cancion, a.mbid))
+
+    exportar = acciones.add_parser(
+        'exportar', help='Exporta módulos CC0 activos a una carpeta nueva.')
+    exportar.add_argument('--destino', type=Path, required=True)
+    exportar.set_defaults(operacion=_exportar_catalogo_db)
+    importar = acciones.add_parser(
+        'instalar-carpeta', help='Instala una exportación completa validada.')
+    importar.add_argument('directorio', type=Path)
+    importar.set_defaults(operacion=_instalar_catalogo_db)
 
     remoto = acciones.add_parser(
         'obtener', help='Consulta por ID público en red solo si falta en local.')
@@ -621,8 +656,10 @@ def _configurar_procesamiento(parser: argparse.ArgumentParser) -> None:
 def comando_procesar(args: argparse.Namespace) -> None:
     """Ejecuta acciones locales sin exponer operaciones administrativas por HTTP."""
     if args.accion == 'preparar':
-        ejecutar_archivo_sql(settings.SQL_DIR / '8_procesamiento_local.sql')
-        print('Migración de procesamiento preparada.')
+        for nombre in ('8_procesamiento_local.sql', '9_identidad_grabacion.sql',
+                       '10_creditos_artista.sql'):
+            ejecutar_archivo_sql(settings.SQL_DIR / nombre)
+        print('Migraciones locales 8-10 preparadas.')
         return
     if args.accion == 'estado':
         datos = estado_procesamiento()
@@ -673,6 +710,16 @@ def construir_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         'spotify-reanudar-pausa',
         help='Retira una pausa manual tras revisar el acceso o la cuota.')
+    cache = subparsers.add_parser(
+        'spotify-cache', help='Transporta enriquecimiento de Spotify sin el historial.')
+    cache_acciones = cache.add_subparsers(dest='accion', required=True)
+    cache_exportar = cache_acciones.add_parser('exportar')
+    cache_exportar.add_argument('--destino', type=Path,
+        help='Carpeta privada de salida; por defecto data/spotify.')
+    cache_importar = cache_acciones.add_parser('importar')
+    cache_importar.add_argument('archivo', type=Path)
+    cache_importar.add_argument('--permitir-legacy', action='store_true',
+        help='Acepta filas v1 ausentes, sin permitir reemplazar datos recientes.')
 
     p_imp = subparsers.add_parser(
         'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
@@ -798,6 +845,7 @@ def main(argv: list[str] | None = None) -> int:
         'init-db': comando_init_db,
         'spotify-estado': comando_spotify_estado,
         'spotify-reanudar-pausa': comando_spotify_reanudar_pausa,
+        'spotify-cache': comando_spotify_cache,
         'importar': comando_importar,
         'transformar': comando_transformar,
         'pipeline': comando_pipeline,

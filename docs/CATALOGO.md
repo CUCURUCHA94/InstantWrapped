@@ -191,6 +191,27 @@ python -m src.backend.cli catalogo instalar modulo-v2.json
 
 La suma verifica integridad, pero no acredita autoría ni licencia. Esta entrega no aloja ni publica módulos. No compartas la base, los historiales, las respuestas privadas ni las fichas locales.
 
+### Exportar e importar el enriquecimiento local
+
+Una carpeta exportada reúne los módulos CC0 activos, las relaciones públicas
+entre grabaciones y ediciones, y las entidades públicas obtenidas por consultas
+locales. No incluye `catalogo.vinculo`, la cola de trabajos ni las respuestas
+privadas de Spotify: los vínculos se recalculan con las dimensiones de destino.
+Cada manifiesto y paquete se valida antes de abrir la transacción; si algún
+archivo no es válido, no se instala nada. Las repeticiones son idempotentes y
+las entidades de consulta más recientes que ya existan se conservan.
+
+```powershell
+python -m src.backend.cli catalogo exportar --destino .\data\catalogo-portatil
+python -m src.backend.cli catalogo instalar-carpeta .\data\catalogo-portatil
+python -m src.backend.cli catalogo enriquecer --solo-local
+```
+
+El destino de exportación debe ser una carpeta nueva. Mantén la carpeta fuera
+del repositorio: aunque el catálogo sea CC0, puede revelar qué entidades se
+consultaron. `--solo-local` vuelve a vincular canciones contra los módulos
+instalados sin contactar con proveedores externos.
+
 ## Fuentes y límites
 
 - [Licencia de MusicBrainz](https://musicbrainz.org/doc/About/Data_License) y [núcleo de la base](https://musicbrainz.org/doc/MusicBrainz_Database). Se excluyen etiquetas comunitarias, puntuaciones, anotaciones, portadas y otros datos fuera de la selección CC0. La [API](https://musicbrainz.org/doc/MusicBrainz_API) requiere identificación y [limita las solicitudes](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting) a una por segundo para uso público gratuito no comercial. Las instalaciones que compartan IP deben coordinarse.

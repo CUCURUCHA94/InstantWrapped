@@ -90,8 +90,8 @@ DO NOTHING;
 
 --| 6. POBLAR TABLAS PUENTE
 ------| Artista - Cancion
-INSERT INTO analisis.artista_cancion (id_cancion, id_artista)
-SELECT DISTINCT dc.id_cancion, da.id_artista
+INSERT INTO analisis.artista_cancion (id_cancion, id_artista, orden_credito)
+SELECT DISTINCT dc.id_cancion, da.id_artista, 0
 FROM raw.v_reproducciones_validas r
 JOIN analisis.dim_cancion dc ON dc.uri_original = r.spotify_track_uri
 JOIN analisis.dim_artista da ON da.nombre = TRIM(r.master_metadata_album_artist_name)

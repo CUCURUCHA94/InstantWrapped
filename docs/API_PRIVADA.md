@@ -67,6 +67,30 @@ permiso requerido recibe 403. La comprobación ocurre antes de consultar la base
 | `canciones:listar` | `/canciones` |
 | `canciones:estadisticas` | `/canciones/{id}/estadisticas` |
 
+## Métricas disponibles
+
+`/analisis/general` devuelve totales de reproducciones, canciones, artistas y
+álbumes, tiempo de escucha, promedios, máximos, actividad, rankings, momentos y
+patrones de escucha. `/analisis/temporal` añade la serie por día o mes, el mapa
+de calor por hora y día de semana, rankings del periodo y el detalle temporal
+cuando se filtra por canción o artista.
+
+Las fichas de artista informan reproducciones, tiempo, actividad, tops,
+patrones, cobertura del catálogo y recuentos de canciones principales y
+colaboraciones. Las fichas de canción incluyen reproducciones y tiempo,
+artistas participantes con su rol, publicaciones en álbumes y la cantidad y
+criterio de publicaciones equivalentes. Las métricas globales cuentan cada
+escucha una sola vez.
+
+Las seis estadísticas personales de v1.4 (`sesiones`, `albumes`, `tendencias`,
+`rankings`, `diversidad` y `recordes`) siguen disponibles por CLI según
+[`PERSONALES.md`](PERSONALES.md). No se exponen por HTTP porque cada consulta
+vuelve a recorrer la secuencia completa del historial, puede aceptar archivos
+privados de ediciones o jerarquías y no dispone de agregados materializados con
+límites de coste para una petición web. Sus resultados y archivos de estado
+permanecen locales. Los agregados de la API sí están limitados por rango y
+paginación.
+
 Con autenticación activa, `/docs`, `/redoc` y `/openapi.json` quedan deshabilitados.
 También se deshabilitan por defecto sin autenticación. Para consultarlos en
 desarrollo local, usa `API_DOCUMENTACION_LOCAL=true`,
@@ -129,7 +153,8 @@ ejemplo usa `takechi_reader` como nombre de un rol existente.
 GRANT USAGE ON SCHEMA analisis, cache_spotify TO takechi_reader;
 GRANT SELECT ON analisis.reproduccion, analisis.dim_cancion,
     analisis.dim_artista, analisis.dim_album, analisis.dim_contexto,
-    analisis.artista_cancion, cache_spotify.peticion TO takechi_reader;
+    analisis.artista_cancion, analisis.v_cancion_identidad,
+    cache_spotify.peticion TO takechi_reader;
 ```
 
 Revisa los permisos heredados y de `PUBLIC`. El rol de la API no necesita

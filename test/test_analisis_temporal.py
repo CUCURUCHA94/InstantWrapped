@@ -23,6 +23,7 @@ def test_obtener_estadisticas_temporales_con_datos(
             (12, 8),
             (15, 2, 1, 16),
             (50, 2500000),
+            (8, 0),
             ('Album A', 8, 500000),
             (10, 10, 5, 5),
         ],

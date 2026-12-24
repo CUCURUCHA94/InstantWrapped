@@ -256,18 +256,35 @@ def _aplicar_track(cursor: Any, spotify_id: Optional[str],
     ids_artistas: List[int] = []
     datos_artistas: List[Dict[str, Any]] = datos.get('artists') or []
     pares_artista_cancion: List[Tuple[int, int]] = []
-    for datos_artista in datos_artistas:
+    for orden_credito, datos_artista in enumerate(datos_artistas):
         if not isinstance(datos_artista, dict):
             continue
         id_artista: Optional[int] = _asegurar_artista(cursor, datos_artista)
         if id_artista is not None:
             ids_artistas.append(id_artista)
-            pares_artista_cancion.append((id_cancion, id_artista))
+            pares_artista_cancion.append(
+                (id_cancion, id_artista, orden_credito))
     if pares_artista_cancion:
+        ids_confirmados = sorted(set(ids_artistas))
+        cursor.execute("""
+            DELETE FROM analisis.artista_cancion
+            WHERE id_cancion = %s
+              AND origen = 'historial'
+              AND NOT (id_artista = ANY(%s::BIGINT[]))
+        """, (id_cancion, ids_confirmados))
+        cursor.execute("""
+            DELETE FROM analisis.artista_cancion
+            WHERE id_cancion = %s
+              AND origen = 'spotify_api'
+              AND NOT (id_artista = ANY(%s::BIGINT[]))
+        """, (id_cancion, ids_confirmados))
         cursor.executemany("""
-            INSERT INTO analisis.artista_cancion (id_cancion, id_artista)
-            VALUES (%s, %s)
-            ON CONFLICT DO NOTHING
+            INSERT INTO analisis.artista_cancion
+                (id_cancion, id_artista, orden_credito, origen)
+            VALUES (%s, %s, %s, 'spotify_api')
+            ON CONFLICT (id_cancion, id_artista) DO UPDATE SET
+                orden_credito = EXCLUDED.orden_credito,
+                origen = EXCLUDED.origen
         """, pares_artista_cancion)
 
     id_album = _guardar_album_track(cursor, id_cancion, datos.get('album') or {})

@@ -140,7 +140,21 @@ def test_cli_catalogo_local() -> None:
         ficha.assert_called_once_with(7)
     with patch.object(cli, 'ejecutar_archivo_sql') as ejecutar:
         assert cli.main(['init-db']) == 0
-        assert ejecutar.call_args.args[0].name == '8_procesamiento_local.sql'
+        assert [llamada.args[0].name for llamada in ejecutar.call_args_list][-3:] == [
+            '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
+            '10_creditos_artista.sql']
+
+
+def test_cli_exportacion_de_enriquecimiento(capsys) -> None:
+    with patch.object(cli, 'exportar_cache', return_value=Path('data/cache.jsonl')):
+        assert cli.main(['spotify-cache', 'exportar']) == 0
+    assert 'cache.jsonl' in capsys.readouterr().out
+    with patch.object(cli, 'importar_cache', return_value=3) as importar, \
+            patch.object(cli, 'aplicar_cache', return_value=2) as aplicar:
+        assert cli.main(['spotify-cache', 'importar', 'data/cache.jsonl']) == 0
+    importar.assert_called_once()
+    aplicar.assert_called_once_with()
+    assert '"respuestas_aplicadas": 2' in capsys.readouterr().out
 
 
 def test_cli_catalogo_pausa_y_error(capsys: pytest.CaptureFixture) -> None:

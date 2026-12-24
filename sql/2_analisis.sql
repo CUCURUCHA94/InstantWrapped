@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS analisis.dim_contexto (
 CREATE TABLE IF NOT EXISTS analisis.artista_cancion (
     id_cancion BIGINT NOT NULL,
     id_artista BIGINT NOT NULL,
+    orden_credito SMALLINT CHECK (orden_credito IS NULL OR orden_credito >= 0),
+    origen TEXT NOT NULL DEFAULT 'historial'
+        CHECK (origen IN ('historial', 'spotify_api')),
     PRIMARY KEY (id_cancion, id_artista),
     FOREIGN KEY (id_cancion) REFERENCES analisis.dim_cancion (id_cancion),
     FOREIGN KEY (id_artista) REFERENCES analisis.dim_artista (id_artista)

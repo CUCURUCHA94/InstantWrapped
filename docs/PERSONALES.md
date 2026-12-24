@@ -5,6 +5,12 @@ JSON y no consulta servicios externos. No modifica las estadísticas anteriores 
 requiere una migración. El catálogo abierto de las migraciones 6 y 7 es opcional:
 sin él se usan las identidades locales y se indica la falta de evidencia.
 
+Estos bloques permanecen disponibles solo por CLI. Cada uno reconstruye la
+secuencia del historial hasta su fecha de corte y algunos aceptan manifiestos
+privados de ediciones o jerarquías. La API ofrece resúmenes acotados y
+materializables; exponer estos cálculos síncronos sin una capa de trabajos y
+límites de coste puede bloquear consultas web con historiales grandes.
+
 ## Uso
 
 ```powershell

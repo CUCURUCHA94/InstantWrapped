@@ -13,12 +13,17 @@ import pytest
 
 from src.backend import conexdb
 from src.backend.analisis.artistas import _obtener_album_top
+from src.backend.analisis.artistas import _obtener_metricas_canciones
 from src.backend.analisis.canciones import _obtener_albumes_cancion
 from src.backend.analisis.general import _obtener_albumes_distintos
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 from src.backend.analisis.temporal import _obtener_album_top_artista_periodo, _obtener_totales
 from src.backend.spotify.spotify_guardado import _guardar_album_track
+from src.backend.catalogo.portabilidad_bd import exportar_catalogo, instalar_directorio
+from src.backend.catalogo.paquetes import crear_paquete, verificar_paquete
+from src.backend.catalogo.entidades import proyectar_musicbrainz
+from test.test_fuentes import grabacion
 
 pytestmark = pytest.mark.ejecucion_real
 RAIZ = Path(__file__).resolve().parents[1]
@@ -48,7 +53,8 @@ def postgres_personal(monkeypatch):
             if cursor.fetchall():
                 pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
             for nombre in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
-                           '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql'):
+                           '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
+                           '9_identidad_grabacion.sql', '10_creditos_artista.sql'):
                 cursor.execute((RAIZ / 'sql' / nombre).read_text(encoding='utf-8'))
             cursor.execute("""
                 INSERT INTO analisis.dim_cancion
@@ -62,7 +68,7 @@ def postgres_personal(monkeypatch):
                 RETURNING id_artista
             """)
             artista = cursor.fetchone()[0]
-            cursor.execute('INSERT INTO analisis.artista_cancion VALUES (%s, %s)',
+            cursor.execute('INSERT INTO analisis.artista_cancion (id_cancion, id_artista) VALUES (%s, %s)',
                            (cancion, artista))
             cursor.execute("""
                 INSERT INTO analisis.dim_album (nombre, spotify_uri, tipo_album)
@@ -160,6 +166,151 @@ def test_bloques_con_postgres_sintetico(tmp_path):
     nuevos = ejecutar_identidad('actualizar', ruta, zona='UTC')
     assert nuevos['logros_nuevos'] >= 1
     assert ejecutar_identidad('actualizar', ruta, zona='UTC')['logros_nuevos'] == 0
+
+
+@pytest.mark.usefixtures('postgres_personal')
+def test_identidad_grabacion_y_creditos_con_postgres():
+    """Agrupa una edición equivalente y conserva versiones y créditos."""
+    with closing(conexdb.crear_conexion()) as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("SELECT id_artista FROM analisis.dim_artista WHERE nombre = 'Artista A'")
+            artista_a = cursor.fetchone()[0]
+            cursor.execute("INSERT INTO analisis.dim_artista (nombre) VALUES ('Artista B') RETURNING id_artista")
+            artista_b = cursor.fetchone()[0]
+            filas = (
+                ('BBBBBBBBBBBBBBBBBBBBBB', 'Tema', 120000, 'ESAAA2600001'),
+                ('CCCCCCCCCCCCCCCCCCCCCC', 'Tema', 121000, 'ESAAA2600001'),
+                ('DDDDDDDDDDDDDDDDDDDDDD', 'Tema (En directo)', 120000, 'ESAAA2600001'),
+                ('EEEEEEEEEEEEEEEEEEEEEE', 'Tema', 120000, 'ESAAA2600001'),
+                ('FFFFFFFFFFFFFFFFFFFFFF', 'Tema', 130000, 'ESAAA2600001'),
+                ('GGGGGGGGGGGGGGGGGGGGGG', 'Tema', 120000, 'ESAAA2600002'),
+            )
+            ids = []
+            for uri, titulo, duracion, isrc in filas:
+                cursor.execute("""
+                    INSERT INTO analisis.dim_cancion
+                        (uri_original, nombre, duracion_ms, artista_principal, isrc)
+                    VALUES (%s, %s, %s, 'Artista A', %s) RETURNING id_cancion
+                """, ('spotify:track:' + uri, titulo, duracion, isrc))
+                ids.append(cursor.fetchone()[0])
+            for cancion in ids[:2]:
+                cursor.execute("""
+                    INSERT INTO analisis.artista_cancion
+                        (id_cancion, id_artista, orden_credito)
+                    VALUES (%s, %s, 0), (%s, %s, 1)
+                """, (cancion, artista_a, cancion, artista_b))
+            for cancion in ids[2:]:
+                artista = artista_b if cancion == ids[3] else artista_a
+                cursor.execute("""
+                    INSERT INTO analisis.artista_cancion
+                        (id_cancion, id_artista, orden_credito)
+                    VALUES (%s, %s, 0)
+                """, (cancion, artista))
+            cursor.execute("""
+                SELECT id_cancion_identidad, pistas_equivalentes
+                FROM analisis.v_cancion_identidad WHERE id_cancion = ANY(%s)
+                ORDER BY id_cancion
+            """, (ids,))
+            identidades = cursor.fetchall()
+            assert identidades[0] == identidades[1]
+            assert identidades[0][1] == 2
+            assert len({fila[0] for fila in identidades[2:]}) == 4
+
+            cursor.execute("""
+                INSERT INTO analisis.reproduccion (ts, hash_evento, id_cancion, ms_played)
+                VALUES ('2026-03-01 10:00', %s, %s, 100000),
+                       ('2026-03-01 10:10', %s, %s, 80000)
+            """, ('a' * 64, ids[0], 'b' * 64, ids[1]))
+            cursor.execute("""
+                SELECT COUNT(*), COUNT(DISTINCT vi.id_cancion_identidad), SUM(r.ms_played)
+                FROM analisis.reproduccion r
+                JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+                WHERE r.id_cancion = ANY(%s)
+            """, (ids[:2],))
+            assert cursor.fetchone() == (2, 1, 180000)
+            cursor.execute("""
+                SELECT COUNT(*), COUNT(DISTINCT vi.id_cancion_identidad)
+                FROM analisis.reproduccion r
+                JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+            """)
+            assert cursor.fetchone() == (5, 2)
+            assert _obtener_metricas_canciones(cursor, artista_a) == (2, 2, 0)
+            assert _obtener_metricas_canciones(cursor, artista_b) == (1, 0, 1)
+
+            for nombre, tipo in (('Single', 'single'), ('Álbum', 'album')):
+                cursor.execute("""
+                    INSERT INTO analisis.dim_album (nombre, tipo_album)
+                    VALUES (%s, %s) RETURNING id_album
+                """, (nombre, tipo))
+                album = cursor.fetchone()[0]
+                cursor.execute("INSERT INTO analisis.cancion_album VALUES (%s, %s)",
+                               (ids[0] if tipo == 'single' else ids[1], album))
+            cursor.execute("""
+                SELECT COUNT(DISTINCT id_album) FROM analisis.cancion_album
+                WHERE id_cancion = ANY(%s)
+            """, (ids[:2],))
+            assert cursor.fetchone()[0] == 2
+        conexion.commit()
+
+
+@pytest.mark.usefixtures('postgres_personal')
+def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
+    """Transporta módulos y relaciones públicas en una importación idempotente."""
+    modulo = verificar_paquete(crear_paquete('musicbrainz', 'portatil', 1,
+                                               [grabacion()]))
+    with closing(conexdb.crear_conexion()) as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("UPDATE catalogo.paquete SET activo = FALSE")
+            cursor.execute("""
+                INSERT INTO catalogo.paquete
+                    (fuente, modulo, version, licencia, fecha, sha256, cantidad, activo)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                RETURNING id_paquete
+            """, (modulo['fuente'], modulo['modulo'], modulo['version'],
+                  modulo['licencia'], modulo['fecha'], modulo['sha256'],
+                  modulo['cantidad']))
+            paquete = cursor.fetchone()[0]
+            ficha = modulo['registros'][0]
+            cursor.execute("""
+                INSERT INTO catalogo.registro (id_paquete, identificador, mbid, datos)
+                VALUES (%s, %s, %s::uuid, %s::jsonb)
+            """, (paquete, ficha.get('qid', ficha['mbid']), ficha['mbid'],
+                  json.dumps(ficha)))
+            cursor.execute("""
+                INSERT INTO catalogo.edicion_grabacion (grabacion, edicion, datos)
+                VALUES (%s::uuid, %s::uuid, %s::jsonb)
+            """, (GRABACION, EDICION, json.dumps({'fuente': 'prueba'})))
+            cursor.execute("""
+                INSERT INTO catalogo.entidad
+                    (fuente, tipo, mbid, modulo, version, identificador,
+                     datos, licencia, vigente)
+                VALUES ('musicbrainz', 'grabacion', %s::uuid, 'consulta', 3,
+                        %s, %s::jsonb, 'CC0-1.0', TRUE)
+            """, (GRABACION, GRABACION,
+                  json.dumps(proyectar_musicbrainz('grabacion', GRABACION,
+                                                    grabacion()))))
+        conexion.commit()
+
+    carpeta = tmp_path / 'catalogo'
+    salida = exportar_catalogo(carpeta)
+    assert salida['paquetes'] == 1
+    assert salida['relaciones'] == 1
+    assert salida['entidades_consulta'] == 1
+    with closing(conexdb.crear_conexion()) as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                DELETE FROM catalogo.entidad
+                WHERE fuente = 'musicbrainz' AND tipo = 'grabacion'
+                  AND mbid = %s::uuid AND modulo = 'consulta'
+            """, (GRABACION,))
+        conexion.commit()
+    instalado = instalar_directorio(carpeta)
+    assert instalado['relaciones_instaladas'] == 1
+    assert instalado['paquetes'][0]['estado'] == 'vigente'
+    assert instalado['entidades_consulta_instaladas'] == 1
+    repetido = instalar_directorio(carpeta)
+    assert repetido['entidades_consulta_instaladas'] == 0
+    assert repetido['entidades_consulta_conservadas'] == 1
 
     with closing(conexdb.crear_conexion()) as conexion:
         with conexion.cursor() as cursor:

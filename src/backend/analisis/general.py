@@ -15,13 +15,15 @@ def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int]:
     cursor.execute("""
         SELECT
             COUNT(*)::BIGINT AS total_reproducciones,
-            COUNT(DISTINCT r.id_cancion)::BIGINT AS canciones_distintas,
+            COUNT(DISTINCT vi.id_cancion_identidad)::BIGINT AS canciones_distintas,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
             COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
             COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos
         FROM analisis.reproduccion r
+        LEFT JOIN analisis.v_cancion_identidad vi
+          ON vi.id_cancion = r.id_cancion
     """)
     fila = cursor.fetchone()
     if fila:
@@ -57,9 +59,10 @@ def _obtener_tops(cursor, limite_top: int) -> Dict[str, List[Tuple[str, Any]]]:
         """
         SELECT c.nombre, COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
-        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_ms DESC, c.nombre ASC, c.id_cancion ASC
+        JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+        JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
+        GROUP BY vi.id_cancion_identidad, c.nombre
+        ORDER BY total_ms DESC, c.nombre ASC, vi.id_cancion_identidad ASC
         LIMIT %s
         """, (limite_top, ))
     top_canciones_tiempo = cursor.fetchall()
@@ -68,9 +71,11 @@ def _obtener_tops(cursor, limite_top: int) -> Dict[str, List[Tuple[str, Any]]]:
         """
         SELECT c.nombre, COUNT(*)::BIGINT AS total_rep
         FROM analisis.reproduccion r
-        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        GROUP BY c.id_cancion, c.nombre
-        ORDER BY total_rep DESC, COALESCE(SUM(r.ms_played), 0) DESC, c.nombre ASC, c.id_cancion ASC
+        JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+        JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
+        GROUP BY vi.id_cancion_identidad, c.nombre
+        ORDER BY total_rep DESC, COALESCE(SUM(r.ms_played), 0) DESC,
+                 c.nombre ASC, vi.id_cancion_identidad ASC
         LIMIT %s
         """, (limite_top, ))
     top_canciones_rep = cursor.fetchall()
@@ -207,4 +212,3 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
         'momentos': momentos,
         'patrones': patrones,
     }
-

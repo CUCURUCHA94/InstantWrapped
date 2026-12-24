@@ -6,11 +6,16 @@ from typing import Dict
 
 #----| Secuencia global antes de aplicar filtros de entidad o fecha
 SECUENCIA_SQL = """
-    SELECT r.id_reproduccion, r.ts, r.id_cancion, r.ms_played,
+    SELECT r.id_reproduccion, r.ts,
+           COALESCE(vi.id_cancion_identidad, r.id_cancion) AS id_cancion,
+           r.id_cancion AS id_cancion_original, r.ms_played,
            r.id_contexto,
-           LAG(r.id_cancion) OVER (ORDER BY r.ts, r.id_reproduccion)
+           LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))
+               OVER (ORDER BY r.ts, r.id_reproduccion)
                AS cancion_anterior
     FROM analisis.reproduccion r
+    LEFT JOIN analisis.v_cancion_identidad vi
+      ON vi.id_cancion = r.id_cancion
 """
 
 PATRONES_SQL = """

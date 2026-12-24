@@ -132,6 +132,29 @@ def test_cache_sin_destino_no_se_marca() -> None:
     assert not cola.filas['track:local']['aplicada']
 
 
+def test_cache_aplica_creditos_y_orden_de_artistas() -> None:
+    """La caché de pista guarda artista principal y colaborador."""
+    cursor = MagicMock()
+    cursor.fetchone.side_effect = [
+        (7,), (10, 'Artista A', 'spotify:artist:artistaA'),
+        (11, 'Artista B', 'spotify:artist:artistaB'),
+    ]
+    spotify_guardado._aplicar_track(cursor, 'pistaA', {
+        'id': 'pistaA', 'uri': 'spotify:track:pistaA', 'name': 'Tema',
+        'duration_ms': 120000, 'external_ids': {'isrc': 'ESAAA2600001'},
+        'artists': [
+            {'id': 'artistaA', 'uri': 'spotify:artist:artistaA', 'name': 'Artista A'},
+            {'id': 'artistaB', 'uri': 'spotify:artist:artistaB', 'name': 'Artista B'},
+        ],
+    })
+    sql_borrados = [llamada.args[0] for llamada in cursor.execute.call_args_list
+                    if 'DELETE FROM analisis.artista_cancion' in llamada.args[0]]
+    assert len(sql_borrados) == 2
+    sql, filas = cursor.executemany.call_args.args
+    assert 'orden_credito, origen' in sql
+    assert filas == [(7, 10, 0), (7, 11, 1)]
+
+
 @pytest.mark.parametrize('tipo,clave', [
     ('artist_albums', 'artist_albums:abc'), ('album_tracks', 'album_tracks:abc'),
 ])

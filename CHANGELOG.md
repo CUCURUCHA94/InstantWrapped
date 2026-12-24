@@ -1,17 +1,5 @@
 # Historial de cambios de InstantWrapped
 
-## v1.5.0 · En desarrollo
-
-- Los recuentos de álbumes incluyen solo lanzamientos marcados como `album` por
-  Spotify y contrastan el vínculo con la respuesta de pista en caché. Los tipos
-  desconocidos se omiten hasta disponer de metadatos.
-- La CLI explica las fechas inválidas y las guías muestran comandos ejecutables.
-- Perfiles musicales generales, anuales e históricos con indicadores y favoritos
-  calculados y declarados por separado.
-- Logros retroactivos con visibilidad gradual, recompensas persistentes y
-  personalización local.
-- Calendario, cápsula del tiempo y vistas locales de cartas con campos permitidos.
-  Consulta [la guía de identidad](docs/IDENTIDAD.md).
 
 ## v1.6.0
 
@@ -26,6 +14,15 @@
   publica agregados diarios incrementales. Incluye exportaciones portátiles
   versionadas con vistas previas y opciones de privacidad. Consulta la
   [guía de procesamiento](docs/PROCESAMIENTO_V1_6.md).
+- Las publicaciones de una misma grabación se agrupan con ISRC válido y
+  metadatos de título, créditos y duración compatibles, sin cambiar sus
+  relaciones de álbum ni el número de escuchas.
+- Las fichas de artista distinguen canciones principales y colaboraciones a
+  partir del orden de créditos de Spotify. El resumen global cuenta cada
+  reproducción una sola vez.
+- Se pueden transportar respuestas de Spotify privadas y catálogo CC0 público
+  entre entornos mediante comandos locales validados. La caché no se consulta
+  en Spotify durante la importación.
 
 ## Logros avanzados · En desarrollo
 

@@ -38,7 +38,7 @@ def test_obtener_estadisticas_cancion_con_datos(
     mock_conexion.return_value = _crear_conexion_mock(
         fetchone_resultados=[
             (1, 'Cancion Ejemplo', 200000, False, 3, 'Artista Principal',
-             'Album Ejemplo'),
+             'Album Ejemplo', 1, False),
             (10, 1800000, 180000.0, 200000, 30000, 4, '2026-01-01 10:00:00',
              '2026-01-05 20:00:00'),
             (2026, 1, 'Enero', 6, 1100000),
@@ -47,7 +47,7 @@ def test_obtener_estadisticas_cancion_con_datos(
             (1, 8, 0),
         ],
         fetchall_resultados=[
-            [(10, 'Artista Principal'), (11, 'Artista Colaborador')],
+            [(10, 'Artista Principal', 0), (11, 'Artista Colaborador', 1)],
             [(5, 'Album Ejemplo', 'album', '2025-11-01')],
         ],
     )
@@ -60,6 +60,7 @@ def test_obtener_estadisticas_cancion_con_datos(
     }
     assert resultado['cancion']['id'] == 1
     assert resultado['cancion']['nombre'] == 'Cancion Ejemplo'
+    assert resultado['cancion']['identidad']['publicaciones_equivalentes'] == 1
     assert resultado['artistas']['total_artistas'] == 2
     assert resultado['album']['pertenece_a_album'] is True
     assert resultado['totales']['reproducciones'] == 10

@@ -37,10 +37,10 @@ def test_coherencia_resumenes_y_serie():
          (1, 2, 0), (2, 2, 2, 2)],
         [[('A', 2, 120000, 1, 0), ('B', 1, 60000, 0, 1)]])
     cancion = crear_conexion_mock(
-        [(1, 'A', 60000, False, 1, 'X', 'Álbum'),
+        [(1, 'A', 60000, False, 1, 'X', 'Álbum', 1, False),
          (2, 120000, 60000.0, 60000, 60000, 2, None, None),
          (2025, 3, 'marzo', 2, 120000), (2,), (1,), (0, 2, 0)],
-        [[(1, 'X')], [(1, 'Álbum', 'album', None)]])
+        [[(1, 'X', 0)], [(1, 'Álbum', 'album', None)]])
     with patch('src.backend.analisis.general.gestionar_conexion',
                return_value=general), patch(
             'src.backend.analisis.temporal.gestionar_conexion',
@@ -79,7 +79,7 @@ def test_secuencia_y_desempates_compartidos():
     _obtener_reproducciones_en_bucle(cursor, 1)
     cancion = cursor.execute.call_args.args[0]
     for consulta in (artista, periodo, cancion):
-        assert 'LAG(r.id_cancion) OVER (ORDER BY r.ts, r.id_reproduccion)' in consulta
+        assert 'LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))' in consulta
     assert 'total_rep DESC, total_ms DESC, c.nombre ASC, ra.id_cancion ASC' in artista
     assert 'reproducciones DESC, tiempo_ms DESC, c.nombre ASC, f.id_cancion ASC' in periodo
     assert "s.ts < %s::DATE + INTERVAL '1 day'" in periodo

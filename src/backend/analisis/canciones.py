@@ -18,20 +18,24 @@ def _obtener_datos_cancion(
     cursor,
     id_cancion: int,
 ) -> Optional[Tuple[int, str, Optional[int], Optional[bool], Optional[int],
-                    Optional[str], Optional[str]]]:
+                    Optional[str], Optional[str], int, bool]]:
     """Obtiene los metadatos base de la canción en dim_cancion."""
     cursor.execute(
         """
         SELECT
-            c.id_cancion,
+            vi.id_cancion_identidad,
             c.nombre,
             c.duracion_ms,
             c.explicita,
             c.numero_pista,
             c.artista_principal,
-            c.nombre_album
-        FROM analisis.dim_cancion c
-        WHERE c.id_cancion = %s
+            c.nombre_album,
+            vi.pistas_equivalentes,
+            vi.agrupada_por_isrc
+        FROM analisis.v_cancion_identidad vi
+        JOIN analisis.dim_cancion c
+          ON c.id_cancion = vi.id_cancion_identidad
+        WHERE vi.id_cancion = %s
         """, (id_cancion, ))
     return cursor.fetchone()
 
@@ -54,7 +58,10 @@ def _obtener_totales_cancion(
             MAX(r.ts) AS ultima_escucha
         FROM analisis.reproduccion r
 
-        WHERE r.id_cancion = %s
+        WHERE r.id_cancion IN (
+            SELECT id_cancion FROM analisis.v_cancion_identidad
+            WHERE id_cancion_identidad = %s
+        )
         """, (id_cancion, ))
     fila = cursor.fetchone()
     return fila if fila else (0, 0, 0.0, 0, 0, 0, None, None)
@@ -63,15 +70,19 @@ def _obtener_totales_cancion(
 def _obtener_artistas_cancion(
     cursor,
     id_cancion: int,
-) -> List[Tuple[int, str]]:
+) -> List[Tuple[int, str, Optional[int]]]:
     """Obtiene los artistas asociados a la canción."""
     cursor.execute(
         """
-        SELECT a.id_artista, a.nombre
+        SELECT a.id_artista, a.nombre, MIN(ac.orden_credito)
         FROM analisis.artista_cancion ac
         JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
-        WHERE ac.id_cancion = %s
-        ORDER BY a.nombre ASC, a.id_artista ASC
+        WHERE ac.id_cancion IN (
+            SELECT id_cancion FROM analisis.v_cancion_identidad
+            WHERE id_cancion_identidad = %s
+        )
+        GROUP BY a.id_artista, a.nombre
+        ORDER BY MIN(ac.orden_credito) NULLS LAST, a.nombre ASC, a.id_artista ASC
         """, (id_cancion, ))
     return cursor.fetchall()
 
@@ -86,7 +97,10 @@ def _obtener_albumes_cancion(
         SELECT al.id_album, """ + ALBUM_NOMBRE_SQL + """, 'album', """ + ALBUM_FECHA_SQL + """
         FROM analisis.dim_cancion c
         """ + ALBUM_SPOTIFY_JOIN_SQL + """
-        WHERE c.id_cancion = %s AND """ + ALBUM_SPOTIFY_SQL + """
+        WHERE c.id_cancion IN (
+            SELECT id_cancion FROM analisis.v_cancion_identidad
+            WHERE id_cancion_identidad = %s
+        ) AND """ + ALBUM_SPOTIFY_SQL + """
         ORDER BY 2 ASC, al.id_album ASC
         """, (id_cancion, ))
     return cursor.fetchall()
@@ -107,9 +121,16 @@ def _obtener_mes_mas_escuchado(
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
         FROM analisis.reproduccion r
 
-        WHERE r.id_cancion = %s
-        GROUP BY EXTRACT(YEAR FROM r.ts)::INT, EXTRACT(MONTH FROM r.ts)::INT, TO_CHAR(r.ts, 'TMMonth')
-        ORDER BY total_rep DESC, total_ms DESC, EXTRACT(YEAR FROM r.ts)::INT ASC, EXTRACT(MONTH FROM r.ts)::INT ASC
+        WHERE r.id_cancion IN (
+            SELECT id_cancion FROM analisis.v_cancion_identidad
+            WHERE id_cancion_identidad = %s
+        )
+        GROUP BY EXTRACT(YEAR FROM r.ts)::INT,
+                 EXTRACT(MONTH FROM r.ts)::INT,
+                 TO_CHAR(r.ts, 'TMMonth')
+        ORDER BY total_rep DESC, total_ms DESC,
+                 EXTRACT(YEAR FROM r.ts)::INT ASC,
+                 EXTRACT(MONTH FROM r.ts)::INT ASC
         LIMIT 1
         """, (id_cancion, ))
     fila = cursor.fetchone()
@@ -123,7 +144,10 @@ def _obtener_racha_dias(cursor, id_cancion: int) -> int:
         WITH dias AS (
             SELECT DISTINCT r.ts::DATE AS fecha
             FROM analisis.reproduccion r
-            WHERE r.id_cancion = %s
+            WHERE r.id_cancion IN (
+                SELECT id_cancion FROM analisis.v_cancion_identidad
+                WHERE id_cancion_identidad = %s
+            )
         ),
         grupos AS (
             SELECT
@@ -173,7 +197,10 @@ def _obtener_comportamiento_escucha(
             COALESCE(SUM(CASE WHEN ctx.incognito THEN 1 ELSE 0 END), 0)::BIGINT
         FROM analisis.reproduccion r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-        WHERE r.id_cancion = %s
+        WHERE r.id_cancion IN (
+            SELECT id_cancion FROM analisis.v_cancion_identidad
+            WHERE id_cancion_identidad = %s
+        )
         """, (id_cancion, ))
     fila = cursor.fetchone()
     return fila if fila else (0, 0, 0)
@@ -202,18 +229,18 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
                     '[CANCIONES] --> cancion no encontrada: %s', id_cancion)
                 return {}
 
-            totales = _obtener_totales_cancion(cursor, id_cancion)
-            artistas = _obtener_artistas_cancion(cursor, id_cancion)
-            albumes = _obtener_albumes_cancion(cursor, id_cancion)
-            mes_top = _obtener_mes_mas_escuchado(cursor, id_cancion)
-            racha_dias = _obtener_racha_dias(cursor, id_cancion)
+            totales = _obtener_totales_cancion(cursor, datos[0])
+            artistas = _obtener_artistas_cancion(cursor, datos[0])
+            albumes = _obtener_albumes_cancion(cursor, datos[0])
+            mes_top = _obtener_mes_mas_escuchado(cursor, datos[0])
+            racha_dias = _obtener_racha_dias(cursor, datos[0])
             veces_en_bucle = _obtener_reproducciones_en_bucle(
-                cursor, id_cancion)
-            patrones = _obtener_comportamiento_escucha(cursor, id_cancion)
+                cursor, datos[0])
+            patrones = _obtener_comportamiento_escucha(cursor, datos[0])
 
     #Desempaquetado y calculos derivados fuera de la conexion
     (cid, nombre, duracion_ms, explicita, numero_pista, artista_principal,
-        nombre_album) = datos
+        nombre_album) = datos[:7]
     (total_rep, tiempo_total_ms, promedio_ms, max_ms, min_ms, dias_distintos,
         primera_escucha, ultima_escucha) = totales
     anio_top, mes_num_top, nombre_mes_top, rep_mes_top, ms_mes_top = mes_top
@@ -235,13 +262,19 @@ def obtener_estadisticas_cancion(id_cancion: int) -> Dict[str, Any]:
             'explicita': explicita,
             'numero_pista': numero_pista,
             'artista_principal': artista_principal,
+            'identidad': {
+                'publicaciones_equivalentes': datos[7],
+                'criterio': ('ISRC y metadatos compatibles' if datos[8]
+                             else 'pista individual'),
+            },
         },
         'artistas': {
             'total_artistas': len(artistas),
             'lista': [{
                 'id': aid,
-                'nombre': anom
-            } for aid, anom in artistas],
+                'nombre': anom,
+                'principal': orden == 0,
+            } for aid, anom, orden in artistas],
         },
         'album': {
             'pertenece_a_album': pertenece_a_album,
