@@ -15,6 +15,7 @@ from src.backend import conexdb
 from src.backend.analisis.artistas import _obtener_album_top
 from src.backend.analisis.artistas import _obtener_metricas_canciones
 from src.backend.analisis.canciones import _obtener_albumes_cancion
+from src.backend.analisis.catalogos import listar_canciones
 from src.backend.analisis.general import _obtener_albumes_distintos
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
@@ -54,7 +55,7 @@ def postgres_personal(monkeypatch):
                 pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
             for nombre in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
-                           '9_identidad_grabacion.sql', '10_creditos_artista.sql'):
+                           '9_identidad_grabacion.sql'):
                 cursor.execute((RAIZ / 'sql' / nombre).read_text(encoding='utf-8'))
             cursor.execute("""
                 INSERT INTO analisis.dim_cancion
@@ -134,6 +135,11 @@ def postgres_personal(monkeypatch):
                         (ts, hash_evento, id_cancion, id_contexto, ms_played)
                     VALUES (%s::timestamptz AT TIME ZONE 'UTC', %s, %s, %s, %s)
                 """, (instante, huella, cancion, contexto, ms))
+            # La migración debe reconocer el crédito principal del historial anterior.
+            cursor.execute((RAIZ / 'sql' / '10_creditos_artista.sql').read_text(encoding='utf-8'))
+            cursor.execute('SELECT orden_credito FROM analisis.artista_cancion '
+                           'WHERE id_cancion = %s AND id_artista = %s', (cancion, artista))
+            assert cursor.fetchone() == (0,)
         conexion.commit()
     monkeypatch.setattr(conexdb, 'crear_conexion',
                         lambda: psycopg2.connect(dsn, connect_timeout=3))
@@ -252,6 +258,13 @@ def test_identidad_grabacion_y_creditos_con_postgres():
             assert cursor.fetchone()[0] == 2
         conexion.commit()
 
+    # Una sola fila por grabación al buscar y paginar, también si hubo dos lanzamientos.
+    pagina = listar_canciones('Tema', limite=3)
+    resto = listar_canciones('Tema', limite=3, desplazamiento=3)
+    resultados = pagina['items'] + resto['items']
+    assert pagina['total'] == resto['total'] == len(resultados) == 5
+    assert {item['id'] for item in resultados} == {ids[0], *ids[2:]}
+
 
 @pytest.mark.usefixtures('postgres_personal')
 def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
@@ -279,16 +292,15 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
             cursor.execute("""
                 INSERT INTO catalogo.edicion_grabacion (grabacion, edicion, datos)
                 VALUES (%s::uuid, %s::uuid, %s::jsonb)
-            """, (GRABACION, EDICION, json.dumps({'fuente': 'prueba'})))
+            """, (ficha['mbid'], EDICION, json.dumps({'fuente': 'prueba'})))
+            edicion = proyectar_musicbrainz('edicion', EDICION, {'id': EDICION, 'title': 'Sol'})
             cursor.execute("""
                 INSERT INTO catalogo.entidad
                     (fuente, tipo, mbid, modulo, version, identificador,
                      datos, licencia, vigente)
-                VALUES ('musicbrainz', 'grabacion', %s::uuid, 'consulta', 3,
+                VALUES ('musicbrainz', 'edicion', %s::uuid, 'consulta', 3,
                         %s, %s::jsonb, 'CC0-1.0', TRUE)
-            """, (GRABACION, GRABACION,
-                  json.dumps(proyectar_musicbrainz('grabacion', GRABACION,
-                                                    grabacion()))))
+            """, (EDICION, EDICION, json.dumps(edicion)))
         conexion.commit()
 
     carpeta = tmp_path / 'catalogo'
@@ -300,9 +312,9 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
         with conexion.cursor() as cursor:
             cursor.execute("""
                 DELETE FROM catalogo.entidad
-                WHERE fuente = 'musicbrainz' AND tipo = 'grabacion'
+                WHERE fuente = 'musicbrainz' AND tipo = 'edicion'
                   AND mbid = %s::uuid AND modulo = 'consulta'
-            """, (GRABACION,))
+            """, (EDICION,))
         conexion.commit()
     instalado = instalar_directorio(carpeta)
     assert instalado['relaciones_instaladas'] == 1

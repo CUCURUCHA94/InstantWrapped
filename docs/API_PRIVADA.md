@@ -82,14 +82,45 @@ artistas participantes con su rol, publicaciones en álbumes y la cantidad y
 criterio de publicaciones equivalentes. Las métricas globales cuentan cada
 escucha una sola vez.
 
-Las seis estadísticas personales de v1.4 (`sesiones`, `albumes`, `tendencias`,
-`rankings`, `diversidad` y `recordes`) siguen disponibles por CLI según
-[`PERSONALES.md`](PERSONALES.md). No se exponen por HTTP porque cada consulta
-vuelve a recorrer la secuencia completa del historial, puede aceptar archivos
-privados de ediciones o jerarquías y no dispone de agregados materializados con
-límites de coste para una petición web. Sus resultados y archivos de estado
-permanecen locales. Los agregados de la API sí están limitados por rango y
-paginación.
+### Mi Wrapped
+
+Con clientes de API configurados e `IW_PANEL_WEB=true`, `GET /api/v1/analisis/general`
+puede incluir el campo opcional `panel`. Comparte el permiso `analisis:general`.
+**Todos los lectores del resumen podrán ver el informe**, incluso los visitantes
+de una pasarela pública que use el token del servicio. Actívalo solo si ese grupo
+está autorizado. El Compose privado lo desactiva por defecto. El local lo activa.
+
+1. En un entorno de procesamiento con el historial completo y el catálogo, ejecuta
+   `python -m src.backend.generar_panel`. Reemplaza de forma atómica el archivo
+   privado `data/panel/musica-v1.json`. La cuenta web no necesita acceso a `raw`.
+2. Si el servidor usa otra máquina, transfiere el archivo por un canal privado
+   al mismo directorio bajo el volumen `data`. Nunca lo copies al sitio estático.
+3. En una instalación privada, habilita la variable y recrea la API. Despliega
+   también la versión de TakeChi que admite el panel. Caddy conserva las rutas.
+4. Genera el informe de nuevo tras actualizar el historial o sus metadatos.
+   La API descarta el archivo si supera 1 500 000 bytes, falla el contrato
+   `PanelMusical` o su total difiere del resumen. Un total idéntico no garantiza
+   que se trate de la misma biblioteca. Usa siempre la misma fuente de datos.
+
+La versión 1 incluye periodo, zona, fecha de generación, perfil, destacados,
+calendario y secciones con series. Las filas tienen nombre, valor, unidad,
+detalles y una referencia anterior opcional. Hay clasificaciones acotadas,
+comparaciones de 7, 30, 90 y 365 días, sesiones, álbumes, colaboraciones,
+diversidad, récords, logros y actividad mensual. Las fechas del resumen y
+`limite_top` no modifican este informe. Las clasificaciones usan hasta 15
+resultados por defecto, 8 en tendencias y 50 en álbumes. El calendario conserva
+hasta 3660 días con actividad y los resúmenes hasta 100 meses.
+
+El informe usa las reglas de [estadísticas personales](PERSONALES.md) y el
+catálogo enriquecido. Por ello, los artistas acreditados y las escuchas válidas
+pueden diferir de los totales del resumen. En **Perfil → Cobertura del catálogo**
+se cuentan publicaciones individuales para medir cuántas disponen de créditos,
+datos de Spotify o vínculos con MusicBrainz. Los logros se recalculan a partir del
+historial, sin cargar preferencias, archivos privados, ediciones manuales ni
+logros personalizados. Los parámetros de recalibración, diagnósticos internos
+y eventos individuales permanecen en la CLI.
+
+### Acceso a la documentación
 
 Con autenticación activa, `/docs`, `/redoc` y `/openapi.json` quedan deshabilitados.
 También se deshabilitan por defecto sin autenticación. Para consultarlos en

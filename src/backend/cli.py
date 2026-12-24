@@ -633,7 +633,7 @@ def comando_identidad(args: argparse.Namespace) -> None:
 def _configurar_procesamiento(parser: argparse.ArgumentParser) -> None:
     """Registra el procesamiento local y sus controles manuales."""
     acciones = parser.add_subparsers(dest='accion', required=True)
-    acciones.add_parser('preparar', help='Aplica la migración aditiva 8.')
+    acciones.add_parser('preparar', help='Aplica las migraciones 8, 9 y 10.')
     acciones.add_parser('estado', help='Muestra publicación y archivos pendientes o fallidos.')
     resumen = acciones.add_parser('resumen', help='Lee los días de la última publicación.')
     resumen.add_argument('--desde', type=_fecha_iso)

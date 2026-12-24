@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel
+from src.backend.panel_web import PanelMusical
 
 
 class ResumenGeneral(BaseModel):
@@ -15,6 +16,7 @@ class ResumenGeneral(BaseModel):
     tops: dict[str, Any]
     momentos: dict[str, Any]
     patrones: dict[str, Any]
+    panel: PanelMusical | None = None
 
 
 class RangoDisponible(BaseModel):

@@ -87,6 +87,7 @@ class Settings:
 
     #----| API web
     API_HOST: str = _obtener_variable('API_HOST', '127.0.0.1')
+    IW_PANEL_WEB: bool = _obtener_booleano('IW_PANEL_WEB')
     API_PORT: int = int(_obtener_variable('API_PORT', '8000'))
     API_CLIENTES_JSON: str = _obtener_variable('API_CLIENTES_JSON', '')
     API_AUTH_REQUERIDA: bool = _obtener_booleano(

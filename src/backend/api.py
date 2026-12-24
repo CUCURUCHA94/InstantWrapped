@@ -22,6 +22,7 @@ from src.backend.contratos_api import (
 )
 from src.backend.logs import logger_personalizado
 from src.backend.limites_api import limites_api
+from src.backend.panel_web import leer_panel
 from src.backend.seguridad_api import CLIENTES_API, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -86,8 +87,15 @@ def health() -> Dict[str, str]:
 def analisis_general(
         limite_top: int = Query(default=5, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve el resumen general calculado por InstantWrapped."""
-    return _consultar_bd(
-        lambda: obtener_estadisticas_generales(limite_top=limite_top))
+    def resumen():
+        datos = obtener_estadisticas_generales(limite_top=limite_top)
+        if settings.IW_PANEL_WEB and CLIENTES_API:
+            panel = leer_panel(datos['totales']['reproducciones'])
+            if panel:
+                datos['panel'] = panel
+        return datos
+
+    return _consultar_bd(resumen)
 
 
 #----| Analisis por intervalo y tendencias temporales

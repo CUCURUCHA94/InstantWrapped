@@ -30,6 +30,21 @@ La [guía privada de API](docs/API_PRIVADA.md) documenta sus métricas y permiso
 la guía del [catálogo](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local)
 incluye el transporte del catálogo local.
 
+## Mi Wrapped en TakeChi
+
+La pestaña **Mi Wrapped** se activa con un [informe personal válido](docs/API_PRIVADA.md#mi-wrapped).
+En este entorno, con la API local en marcha y el historial completo en `test`,
+ejecuta lo siguiente desde PowerShell para prepararlo o regenerarlo.
+
+```powershell
+docker exec -e DB_NAME=test instantwrapped-api-1 python -m src.backend.generar_panel
+```
+
+En TakeChi abre **Explorar datos → Mi Wrapped**. **Actualizar** vuelve a leer
+el informe generado. La copia de estadísticas `instantwrapped_local` y el informe
+se actualizan por separado. Tras cambiar de historial comprueba que la copia de
+estadísticas corresponde al mismo periodo y origen.
+
 ## Beta web local
 
 1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las
@@ -62,6 +77,38 @@ instancia para otras personas, configura `API_HOST`, `API_PORT` y
 token de salud siguiendo la [guía de acceso privado](docs/API_PRIVADA.md).
 El modo sin autenticación sigue disponible para migraciones locales. CORS no
 protege la API.
+
+## Desarrollo con una copia local de las estadísticas
+
+La extensión `docker-compose.local.yml` usa la red `IW_DB_NETWORK`, el host
+`IW_DB_HOST` y las credenciales `DB_USER` y `DB_PASSWORD`. Dentro de Docker,
+`IW_LOCAL_DB_PORT` vale 5432 e `IW_LOCAL_DB_NAME` vale `instantwrapped_local`
+por defecto. Estos ajustes son exclusivos del Compose local. La CLI de Windows
+sigue usando `DB_NAME`, `DB_HOST` y `DB_PORT`.
+
+La base de desarrollo es una copia puntual de `analisis` y `cache_spotify`
+con la estructura de `logs`. Sirve para explorar la web. Las importaciones
+posteriores en la base original no se sincronizan con la copia.
+Para arrancar con PostgreSQL en marcha, ejecuta `npm run dev:local` desde
+la carpeta hermana TakeChi o inicia solo la API desde aquí:
+
+```powershell
+docker compose -p instantwrapped -f docker-compose.yml -f docker-compose.local.yml up -d --wait api
+```
+
+La API escucha en `127.0.0.1:8000` y recarga cambios de Python en `src` y
+`config`. Añade `--build` si cambian las dependencias. Los archivos SQL
+se montan sin ejecutarse automáticamente. Para detener solo esta API:
+
+```powershell
+docker compose -p instantwrapped -f docker-compose.yml -f docker-compose.local.yml stop api
+```
+
+Si preparas otra copia, aplica en ella las migraciones 8 a 10 con
+`python -m src.backend.cli procesar preparar` y actualiza las estadísticas
+de PostgreSQL con `ANALYZE`. El estado de salud solo comprueba la conexión.
+Si el panel devuelve 503, revisa `logs/db.log`. Un error `UndefinedTable`
+puede indicar que falta la vista `analisis.v_cancion_identidad`.
 
 ## API con Docker
 

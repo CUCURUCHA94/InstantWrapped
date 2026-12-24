@@ -41,7 +41,8 @@ def _base_v16(monkeypatch):
             if cursor.fetchall():
                 pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
             for archivo in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
-                            '8_procesamiento_local.sql'):
+                            '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
+                            '10_creditos_artista.sql'):
                 cursor.execute((RAIZ / 'sql' / archivo).read_text(encoding='utf-8'))
         conexion.commit()
     monkeypatch.setattr(conexdb, 'crear_conexion', lambda: psycopg2.connect(dsn, connect_timeout=3))

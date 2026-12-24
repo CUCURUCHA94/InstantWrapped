@@ -54,22 +54,18 @@ def listar_canciones(busqueda: Optional[str] = None,
     patron = f'%{(busqueda or "").strip()}%'
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT COUNT(*)::BIGINT
+            # La vista tiene una fila por publicación. Cuenta y pagina solo
+            # la pista representativa que devuelve la ficha de cada grabación.
+            catalogo = """
                 FROM analisis.v_cancion_identidad vi
-                JOIN analisis.dim_cancion c
-                  ON c.id_cancion = vi.id_cancion_identidad
-                WHERE c.nombre ILIKE %s OR c.artista_principal ILIKE %s
-                """, (patron, patron))
+                JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
+                WHERE vi.id_cancion = vi.id_cancion_identidad
+                  AND (c.nombre ILIKE %s OR c.artista_principal ILIKE %s)
+            """
+            cursor.execute("SELECT COUNT(*)::BIGINT " + catalogo, (patron, patron))
             total = cursor.fetchone()[0]
             cursor.execute(
-                """
-                SELECT c.id_cancion, c.nombre, c.artista_principal
-                FROM analisis.v_cancion_identidad vi
-                JOIN analisis.dim_cancion c
-                  ON c.id_cancion = vi.id_cancion_identidad
-                WHERE c.nombre ILIKE %s OR c.artista_principal ILIKE %s
+                "SELECT c.id_cancion, c.nombre, c.artista_principal " + catalogo + """
                 ORDER BY c.nombre ASC, c.id_cancion ASC
                 LIMIT %s OFFSET %s
                 """, (patron, patron, limite, desplazamiento))

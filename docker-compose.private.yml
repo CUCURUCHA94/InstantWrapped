@@ -23,6 +23,7 @@ services:
       API_TIMEOUT_SQL_MS: ${API_TIMEOUT_SQL_MS:-10000}
       IW_ZONA: ${IW_ZONA:-Europe/Madrid}
       IW_ZONA_ORIGEN: ${IW_ZONA_ORIGEN:-UTC}
+      IW_PANEL_WEB: ${IW_PANEL_WEB:-false}
       ENVIRONMENT: production
     networks:
       default: {}
