@@ -1,5 +1,6 @@
 """Realiza las consultas para un análisis general de los datos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+from datetime import date
 from typing import Any, Dict, List, Tuple
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.album_spotify import ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL
@@ -10,7 +11,7 @@ from src.backend.analisis.metricas import (
 
 
 #----| Subconsultas auxiliares para aislar variables locales
-def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int]:
+def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int, int, date | None, date | None]:
     """Calcula los totales y tiempos globales de reproducción."""
     cursor.execute("""
         SELECT
@@ -20,7 +21,9 @@ def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int]:
             COALESCE(AVG(r.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
             COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
-            COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos
+            COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos,
+            MIN(r.ts)::DATE AS desde,
+            MAX(r.ts)::DATE AS hasta
         FROM analisis.reproduccion r
         LEFT JOIN analisis.v_cancion_identidad vi
           ON vi.id_cancion = r.id_cancion
@@ -28,7 +31,7 @@ def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int]:
     fila = cursor.fetchone()
     if fila:
         return fila
-    return (0, 0, 0, 0.0, 0, 0)
+    return (0, 0, 0, 0.0, 0, 0, 0, None, None)
 
 
 def _obtener_artistas_distintos(cursor) -> int:
@@ -185,6 +188,8 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
             valores = _obtener_totales(cursor)
             total_repro, canciones_dist, tiempo_total_ms, prom_ms, max_ms, min_ms = valores[:6]
             dias = valores[6] if len(valores) > 6 else 0
+            desde = valores[7] if len(valores) > 7 else None
+            hasta = valores[8] if len(valores) > 8 else None
             artistas_dist = _obtener_artistas_distintos(cursor)
             albumes_dist = _obtener_albumes_distintos(cursor)
             tops = _obtener_tops(cursor, limite_top)
@@ -194,6 +199,7 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
     porcentaje_bucle = porcentaje_repeticion(total_repro, canciones_dist)
 
     return {
+        'rango_disponible': {'desde': desde, 'hasta': hasta},
         'totales': {
             'reproducciones': total_repro,
             'canciones_distintas': canciones_dist,

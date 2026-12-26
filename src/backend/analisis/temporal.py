@@ -27,12 +27,13 @@ def _obtener_rango_disponible(
 
 
 def _filtro_reproducciones(
-        filtros: Tuple[Optional[int], Optional[int]]
+        filtros: Tuple[Optional[int], ...]
         ) -> Tuple[str, Tuple[int, ...]]:
-    """Construye el filtro exclusivo por artista o canción."""
-    id_artista, id_cancion = filtros
-    if id_artista is not None and id_cancion is not None:
-        raise ValueError('Indica un artista o una canción, no ambos.')
+    """Construye el único filtro opcional por artista, canción o álbum."""
+    id_artista, id_cancion = filtros[:2]
+    id_album = filtros[2] if len(filtros) > 2 else None
+    if sum(value is not None for value in (id_artista, id_cancion, id_album)) > 1:
+        raise ValueError('Indica un artista, canción o álbum, no más de uno.')
     if id_cancion is not None:
         return ''' AND r.id_cancion IN (
             SELECT vi.id_cancion FROM analisis.v_cancion_identidad vi
@@ -50,12 +51,23 @@ def _filtro_reproducciones(
                   AND ac.id_artista = %s
             )
         """, (id_artista,)
+    if id_album is not None:
+        return """
+            AND EXISTS (
+                SELECT 1
+                FROM analisis.dim_cancion c
+                """ + ALBUM_SPOTIFY_JOIN_SQL + """
+                WHERE c.id_cancion = r.id_cancion
+                  AND al.id_album = %s
+                  AND """ + ALBUM_SPOTIFY_SQL + """
+            )
+        """, (id_album,)
     return '', ()
 
 
 #----| Totales de reproducciones y tiempo para el periodo seleccionado
 def _obtener_totales(cursor, desde: date, hasta: date,
-                     filtros: Tuple[Optional[int], Optional[int]]
+                     filtros: Tuple[Optional[int], ...]
                      ) -> Tuple[int, int, int, int, int, float, int, int]:
     """Calcula totales de reproducciones y tiempo dentro del intervalo."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -124,7 +136,7 @@ def _formatear_totales_temporales(
 
 #----| Momentos de escucha durante el intervalo
 def _obtener_momentos(cursor, desde: date, hasta: date,
-                      filtros: Tuple[Optional[int], Optional[int]]
+                      filtros: Tuple[Optional[int], ...]
                       ) -> Dict[str, Any]:
     """Calcula horas, días y meses con más reproducciones en el intervalo."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -195,7 +207,7 @@ def _obtener_momentos(cursor, desde: date, hasta: date,
 
 #----| Patrones y plataformas de reproduccion durante el intervalo
 def _obtener_patrones(cursor, desde: date, hasta: date,
-                      filtros: Tuple[Optional[int], Optional[int]]
+                      filtros: Tuple[Optional[int], ...]
                       ) -> Dict[str, Any]:
     """Cuenta shuffle, saltos, incógnito y plataformas."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -618,7 +630,7 @@ def _obtener_resumen_cancion_periodo(
 #----| Serie con reproducciones y tiempo por dia o mes
 def _obtener_serie(
         cursor, desde: date, hasta: date, granularidad: str,
-        filtros: Tuple[Optional[int], Optional[int]]
+        filtros: Tuple[Optional[int], ...]
         ) -> List[Tuple[str, int, int]]:
     """Agrupa el historial y conserva periodos sin reproducciones."""
     campo_fecha = 'day' if granularidad == 'dia' else 'month'
@@ -655,7 +667,7 @@ def _obtener_serie(
 #----| Ranking de canciones dentro del periodo
 def _obtener_tops_canciones(
         cursor, desde: date, hasta: date,
-        filtros: Tuple[Optional[int], Optional[int]], limite: int
+        filtros: Tuple[Optional[int], ...], limite: int
         ) -> Dict[str, List[Tuple[str, int]]]:
     """Calcula tops de canciones por reproducciones y tiempo."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -699,7 +711,7 @@ def _obtener_tops_canciones(
 #----| Ranking de artistas dentro del periodo
 def _obtener_tops_artistas(
         cursor, desde: date, hasta: date, limite: int,
-        filtros: Tuple[Optional[int], Optional[int]]
+        filtros: Tuple[Optional[int], ...]
         ) -> Dict[str, List[Tuple[str, int]]]:
     """Calcula los tops de artistas respetando el filtro seleccionado."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -739,10 +751,43 @@ def _obtener_tops_artistas(
     }
 
 
+def _obtener_tops_albumes(
+        cursor, desde: date, hasta: date,
+        filtros: Tuple[Optional[int], ...], limite: int
+        ) -> Dict[str, List[Tuple[str, int]]]:
+    """Calcula rankings de álbumes usando solo relaciones Spotify confirmadas."""
+    filtro, parametros_filtro = _filtro_reproducciones(filtros)
+    parametros = (desde, hasta, *parametros_filtro, limite)
+    consulta = """
+        FROM analisis.reproduccion r
+        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
+        """ + ALBUM_SPOTIFY_JOIN_SQL + """
+        WHERE r.ts >= %s::DATE
+          AND r.ts < %s::DATE + INTERVAL '1 day'
+          AND """ + ALBUM_SPOTIFY_SQL + filtro
+    cursor.execute(
+        "SELECT MAX(" + ALBUM_NOMBRE_SQL + "), COUNT(*)::BIGINT " + consulta + """
+        GROUP BY al.id_album
+        ORDER BY COUNT(*) DESC, SUM(r.ms_played) DESC,
+                 MAX(""" + ALBUM_NOMBRE_SQL + """) ASC, al.id_album ASC
+        LIMIT %s
+        """, parametros)
+    por_reproducciones = cursor.fetchall()
+    cursor.execute(
+        "SELECT MAX(" + ALBUM_NOMBRE_SQL + "), COALESCE(SUM(r.ms_played), 0)::BIGINT " + consulta + """
+        GROUP BY al.id_album
+        ORDER BY SUM(r.ms_played) DESC,
+                 MAX(""" + ALBUM_NOMBRE_SQL + """) ASC, al.id_album ASC
+        LIMIT %s
+        """, parametros)
+    por_tiempo = cursor.fetchall()
+    return {'reproducciones': por_reproducciones, 'tiempo_ms': por_tiempo}
+
+
 #----| Reproducciones agrupadas por dia de semana y hora
 def _obtener_mapa_calor(
         cursor, desde: date, hasta: date,
-        filtros: Tuple[Optional[int], Optional[int]]
+        filtros: Tuple[Optional[int], ...]
         ) -> List[Tuple[int, int, int]]:
     """Devuelve los conteos de las 168 combinaciones posibles."""
     filtro, parametros_filtro = _filtro_reproducciones(filtros)
@@ -781,7 +826,7 @@ def _actividad_periodo(tiempo_ms: int, dias: int, serie: List[Tuple]) -> Dict:
 #----| Agrega resultados de consultas para un mismo periodo
 def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
                               granularidad: str,
-                              filtros: Tuple[Optional[int], Optional[int]],
+                              filtros: Tuple[Optional[int], ...],
                               limite_top: int) -> Dict[str, Any]:
     """Calcula totales, series, rankings y mapa de calor."""
     valores = _obtener_totales(cursor, rango[0], rango[1], filtros)
@@ -793,6 +838,8 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
         cursor, rango[0], rango[1], filtros, limite_top)
     tops_artistas = _obtener_tops_artistas(
         cursor, rango[0], rango[1], limite_top, filtros)
+    tops_albumes = _obtener_tops_albumes(
+        cursor, rango[0], rango[1], filtros, limite_top)
     mapa_calor = _obtener_mapa_calor(
         cursor, rango[0], rango[1], filtros)
     momentos = _obtener_momentos(
@@ -813,6 +860,8 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
             'canciones_tiempo_ms': tops_canciones['tiempo_ms'],
             'artistas_reproducciones': tops_artistas['reproducciones'],
             'artistas_tiempo_ms': tops_artistas['tiempo_ms'],
+            'albumes_reproducciones': tops_albumes['reproducciones'],
+            'albumes_tiempo_ms': tops_albumes['tiempo_ms'],
         },
         'momentos': momentos,
         'patrones': patrones,
@@ -843,16 +892,17 @@ def obtener_estadisticas_temporales(
         granularidad: str = 'mes',
         id_artista: Optional[int] = None,
         id_cancion: Optional[int] = None,
+        id_album: Optional[int] = None,
         limite_top: int = 10) -> Dict[str, Any]:
     """Agrupa reproducciones por periodo, rankings y franjas horarias."""
-    if limite_top < 1 or any(i is not None and i < 1 for i in (id_artista, id_cancion)):
+    if limite_top < 1 or any(i is not None and i < 1 for i in (id_artista, id_cancion, id_album)):
         raise ValueError('Los identificadores y límites deben ser positivos.')
     if granularidad not in ('dia', 'mes'):
         raise ValueError('La granularidad debe ser dia o mes.')
     if desde is not None and hasta is not None and desde > hasta:
         raise ValueError('La fecha inicial debe ser anterior a la fecha final.')
-    if id_artista is not None and id_cancion is not None:
-        raise ValueError('Indica un artista o una canción, no ambos.')
+    if sum(i is not None for i in (id_artista, id_cancion, id_album)) > 1:
+        raise ValueError('Indica un artista, canción o álbum, no más de uno.')
 
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
@@ -886,6 +936,8 @@ def obtener_estadisticas_temporales(
                         'canciones_tiempo_ms': [],
                         'artistas_reproducciones': [],
                         'artistas_tiempo_ms': [],
+                        'albumes_reproducciones': [],
+                        'albumes_tiempo_ms': [],
                     },
                     'momentos': {
                         'hora_mas_escuchada': None,
@@ -914,7 +966,7 @@ def obtener_estadisticas_temporales(
                 cursor,
                 (fecha_desde, fecha_hasta),
                 granularidad,
-                (id_artista, id_cancion),
+                (id_artista, id_cancion, id_album),
                 limite_top,
             )
 

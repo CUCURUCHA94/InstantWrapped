@@ -14,6 +14,7 @@ from config.settings import settings
 PERMISOS_API = frozenset({
     'health', 'analisis:general', 'analisis:temporal', 'artistas:listar',
     'artistas:estadisticas', 'canciones:listar', 'canciones:estadisticas',
+    'albumes:listar', 'albumes:estadisticas',
 })
 esquema_bearer = HTTPBearer(auto_error=False)
 

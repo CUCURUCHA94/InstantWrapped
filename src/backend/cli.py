@@ -649,18 +649,20 @@ def _configurar_procesamiento(parser: argparse.ArgumentParser) -> None:
         if accion == 'ejecutar':
             ejecutar.add_argument('--reconstruir', action='store_true',
                                   help='Regenera solo los datos derivados.')
+            ejecutar.add_argument('--panel', action='store_true',
+                                  help='Actualiza Mi Wrapped tras una publicación correcta.')
         else:
             ejecutar.add_argument('--intervalo', type=_entero_positivo, default=30)
 
 
-def comando_procesar(args: argparse.Namespace) -> None:
+def comando_procesar(args: argparse.Namespace) -> int:
     """Ejecuta acciones locales sin exponer operaciones administrativas por HTTP."""
     if args.accion == 'preparar':
         for nombre in ('8_procesamiento_local.sql', '9_identidad_grabacion.sql',
                        '10_creditos_artista.sql'):
             ejecutar_archivo_sql(settings.SQL_DIR / nombre)
         print('Migraciones locales 8-10 preparadas.')
-        return
+        return 0
     if args.accion == 'estado':
         datos = estado_procesamiento()
     elif args.accion == 'resumen':
@@ -670,9 +672,46 @@ def comando_procesar(args: argparse.Namespace) -> None:
                     'estabilidad': args.estabilidad, 'lote': args.lote}
         if args.accion == 'vigilar':
             vigilar(args.entrada, args.intervalo, **opciones)
-            return
+            return 0
         datos = ejecutar_procesamiento(args.entrada, reconstruir=args.reconstruir, **opciones)
+        if getattr(args, 'panel', False):
+            from src.backend.panel_web import inspeccionar_panel
+            estado = inspeccionar_panel(obtener_estadisticas_generales(limite_top=1))
+            if estado.get('estado') != 'listo' or estado.get('verificacion') != 'comprobada':
+                try:
+                    from src.backend.generar_panel import publicar
+                    publicar()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    print(json.dumps({
+                        'estado': 'publicacion_ok_panel_pendiente',
+                        'procesamiento': datos,
+                        'panel': 'No se pudo actualizar; reintenta con «panel generar».',
+                    }, ensure_ascii=False, default=str))
+                    return 1
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
+def _configurar_panel(parser: argparse.ArgumentParser) -> None:
+    """Registra el estado y la generación local de Mi Wrapped."""
+    acciones = parser.add_subparsers(dest='accion', required=True)
+    acciones.add_parser('estado', help='Comprueba la vigencia sin mostrar el informe.')
+    acciones.add_parser('generar', help='Genera el informe desde la base ya procesada.')
+
+
+def comando_panel(args: argparse.Namespace) -> int:
+    """Consulta o prepara el informe privado desde el origen local activo."""
+    if args.accion == 'generar':
+        from src.backend.generar_panel import publicar
+        publicar()
+        return 0
+    from src.backend.panel_web import inspeccionar_panel
+    try:
+        resumen = obtener_estadisticas_generales(limite_top=1)
+    except Exception:  # pylint: disable=broad-exception-caught
+        resumen = None
+    print(json.dumps(inspeccionar_panel(resumen), ensure_ascii=False, indent=2, default=str))
+    return 0
 
 
 def _configurar_exportacion(parser: argparse.ArgumentParser) -> None:
@@ -806,6 +845,8 @@ def construir_parser() -> argparse.ArgumentParser:
                       help='Ignora el punto de reanudación y recalcula todo.')
     _configurar_identidad(subparsers.add_parser(
         'identidad', help='Consulta perfiles, logros y recuerdos personales.'))
+    _configurar_panel(subparsers.add_parser(
+        'panel', help='Comprueba o genera Mi Wrapped sin importar historial.'))
     _configurar_procesamiento(subparsers.add_parser(
         'procesar', help='Importa y publica resultados locales de forma recuperable.'))
     _configurar_exportacion(subparsers.add_parser(
@@ -857,6 +898,7 @@ def main(argv: list[str] | None = None) -> int:
         'calidad': comando_calidad,
         'personales': comando_personales,
         'identidad': comando_identidad,
+        'panel': comando_panel,
         'procesar': comando_procesar,
         'exportar': comando_exportar,
     }
@@ -865,8 +907,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.comando == 'catalogo':
             return comando_catalogo(args)
         funcion = despacho[args.comando]
-        funcion(args)
-        return 0
+        resultado = funcion(args)
+        return resultado if isinstance(resultado, int) else 0
     except KeyboardInterrupt:
         if args.comando == 'procesar':
             print('Procesamiento detenido. Los archivos originales se conservan.', file=sys.stderr)

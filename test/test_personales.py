@@ -14,6 +14,7 @@ from src.backend.analisis.diversidad_personal import (
 )
 from src.backend.analisis.estado_personal import leer_estado
 from src.backend.analisis.identidades_personales import describir_canciones
+from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
 from src.backend.analisis import personales
 from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
@@ -72,6 +73,110 @@ def test_secuencia_filtra_sin_unir_pistas_intermedias():
     assert calidad['breves'] == 1
     assert (calidad['nulos'], calidad['negativos'], calidad['ceros']) == (1, 1, 1)
     assert eventos[4].completo is True
+
+
+def test_bucle_conserva_limite_de_pausa_y_solapamiento():
+    """Sesenta segundos y el solapamiento cuentan; sesenta y uno no."""
+    eventos = [
+        _evento(1, '2025-01-01T10:00:00+00:00', ms=30000),
+        _evento(2, '2025-01-01T10:01:30+00:00', ms=30000),
+        _evento(3, '2025-01-01T10:03:01+00:00', ms=30000),
+        _evento(4, '2025-01-01T10:03:31+00:00', ms=30000),
+    ]
+    preparar(eventos, _canciones())
+    assert [e.pausa_ms for e in eventos] == [None, 60000, 61000, 0]
+    assert [e.bucle for e in eventos] == [False, True, False, True]
+
+
+def test_bucle_exige_misma_grabacion_consecutiva():
+    """A-B-A no es un bucle; después una repetición contigua de A sí lo es."""
+    eventos = [
+        _evento(1, '2025-01-01T10:00:00+00:00', 1, 30000),
+        _evento(2, '2025-01-01T10:01:00+00:00', 2, 15000),
+        _evento(3, '2025-01-01T10:02:00+00:00', 1, 30000),
+        _evento(4, '2025-01-01T10:03:00+00:00', 1, 30000),
+    ]
+    preparar(eventos, _canciones())
+    assert [e.bucle for e in eventos] == [False, False, False, True]
+
+
+def test_record_de_sesiones_ordena_todo_el_historial_por_tiempo_musical():
+    """El Top 5 puede incluir una sesión antigua y suma música, no las pausas."""
+    from datetime import timedelta
+    inicio = datetime.fromisoformat('2025-01-01T00:00:00+00:00')
+    eventos = [_evento(i, (inicio + timedelta(minutes=4 * (i - 1))).isoformat(), ms=60000)
+               for i in range(1, 5)]
+    siguiente = inicio + timedelta(minutes=22)
+    eventos.extend(_evento(i, (siguiente + timedelta(minutes=10 * (i - 5))).isoformat(), ms=30000)
+                   for i in range(5, 23))
+    preparar(eventos, _canciones())
+    salida = obtener_records(eventos, eventos, describir_canciones(_canciones()), ZONA, 5)
+    sesiones = salida['sesiones_por_tiempo']
+    assert len(sesiones) == 5
+    assert sesiones[0]['tiempo_ms'] == 240000
+    assert sesiones[0]['escuchas'] == 4
+    assert sesiones[0]['inicio'].date() == date(2025, 1, 1)
+
+
+def test_perfil_anual_exige_cobertura_previa_y_conserva_muestra_pequena():
+    """Exploración usa su mínimo de historial y los indicadores parciales siguen visibles."""
+    canciones = _canciones()
+    eventos = [
+        *[_evento(i, f'2024-10-0{day}T10:00:00+00:00', ms=30000)
+          for i, day in enumerate((3, 4, 5, 5, 5), 1)],
+        _evento(6, '2025-01-02T10:00:00+00:00', ms=30000),
+        _evento(7, '2025-01-03T10:00:00+00:00', ms=30000),
+        _evento(8, '2025-01-04T10:00:00+00:00', ms=30000),
+    ]
+    preparar(eventos, canciones)
+    perfiles = construir_perfiles_anuales_web(
+        eventos, describir_canciones(canciones), ZONA, date(2025, 1, 4))
+    perfil = perfiles[-1]
+    assert perfil['evidencia']['escuchas_previas'] == 5
+    assert perfil['evidencia']['dias_previos'] == 3
+    assert 'exploracion' in perfil['disponibles']
+    assert perfil['perfil'] == 'Perfil en formación'
+    assert perfil['indicadores']['fidelidad'] is not None
+
+    pocos_previos = eventos[3:]
+    preparar(pocos_previos, canciones)
+    parcial = construir_perfiles_anuales_web(
+        pocos_previos, describir_canciones(canciones), ZONA, date(2025, 1, 4))[-1]
+    assert 'exploracion' not in parcial['disponibles']
+    assert parcial['indicadores']['exploracion'] is None
+    assert 'nostalgia' not in parcial['disponibles']
+    assert any('90 días previos' in aviso for aviso in parcial['avisos'])
+
+
+def test_perfil_anual_normaliza_umbral_y_desempata_por_clave(monkeypatch):
+    """Elige dos rasgos elegibles por distancia normalizada, con orden estable."""
+    from src.backend.analisis import perfil_personal
+    evento = _evento(1, '2024-01-01T10:00:00+00:00')
+    preparar([evento], _canciones())
+    medidas = {
+        'indicadores': {'exploracion': .55, 'fidelidad': .325, 'diversidad': .90,
+                        'nostalgia': .375, 'constancia': .95, 'repeticion': .05},
+        'evidencia': {'escuchas_validas': 5, 'dias_activos': 3, 'dias_observables': 365,
+                      'artistas': 2},
+        'suficiente': True,
+    }
+    monkeypatch.setattr(perfil_personal, 'calcular_indicadores', lambda *args: medidas)
+    resultado = perfil_personal.construir_perfiles_anuales_web(
+        [evento], {}, ZONA, date(2025, 1, 2))[-1]
+    assert resultado['perfil'] == 'Constante'
+    assert resultado['secundario'] == 'Ecléctico'
+
+    medidas['indicadores'] = {'exploracion': 0.0, 'fidelidad': .15, 'diversidad': 0.0,
+                              'nostalgia': 0.0, 'constancia': 0.0, 'repeticion': 0.0}
+    umbral = perfil_personal.construir_perfiles_anuales_web(
+        [evento], {}, ZONA, date(2025, 1, 2))[-1]
+    assert umbral['perfil'] == 'Fiel'
+
+    medidas['indicadores'] = {key: 0.0 for key in medidas['indicadores']}
+    sin_rasgo = perfil_personal.construir_perfiles_anuales_web(
+        [evento], {}, ZONA, date(2025, 1, 2))[-1]
+    assert sin_rasgo['perfil'] == 'Sin un rasgo dominante'
+    assert len(sin_rasgo['hechos']) == 2
 
 
 def test_pausas_y_horario_de_verano():
@@ -144,6 +249,29 @@ def test_rankings_diversidad_y_datos_ausentes():
     assert diversidad['diversidad']['paises_origen']['cobertura'] == 1
     assert diversidad['pasaporte'][0]['artistas'] == 1
     assert diversidad['diversidad']['idiomas_obra']['desconocidos'] == 2
+
+
+def test_las_tres_clasificaciones_de_favoritos_admiten_cien_resultados():
+    """El límite de la web cubre Escuchas, Tiempo y Afinidad sin cambiar el top común."""
+    from dataclasses import replace
+    descripciones = {
+        i: {
+            'cancion': {'id': i, 'nombre': f'Canción {i}', 'duracion_ms': 120000},
+            'artistas': [{'id': i, 'nombre': f'Artista {i}'}],
+            'album': {'id': i, 'nombre': f'Álbum {i}'},
+        }
+        for i in range(1, 106)
+    }
+    eventos = [replace(_evento(i, f'2025-01-{(i - 1) % 28 + 1:02d}T10:00:00+00:00', i,
+                              30000 + i), valido=True, completo=True)
+               for i in range(1, 106)]
+    rankings = obtener_rankings(eventos, descripciones, ZONA, 28, 5,
+                                limite_favoritos=100)['rankings']
+    for categoria in ('artistas', 'canciones', 'albumes'):
+        assert len(rankings[categoria]['favoritos_estimados']) == 100
+        assert len(rankings[categoria]['por_reproducciones']) == 100
+        assert len(rankings[categoria]['por_tiempo']) == 100
+        assert rankings[categoria]['diagnostico_pesos']['candidatos'] == 105
 
 
 def test_tendencias_no_usan_futuro_y_distinguen_desde_cero():

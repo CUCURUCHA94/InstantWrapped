@@ -2,12 +2,14 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Terceros
 from datetime import date, datetime
+import hashlib
 from unittest.mock import MagicMock, patch
 import psycopg2
 from fastapi.testclient import TestClient
 import pytest
 #--| Mis imports
 from src.backend import api as modulo_api
+from src.backend import seguridad_api
 from src.backend.api import app
 
 cliente = TestClient(app)
@@ -30,6 +32,30 @@ def test_api_analisis_general(monkeypatch: pytest.MonkeyPatch) -> None:
     assert respuesta.status_code == 200
     assert respuesta.json() == {'totales': {'reproducciones': 12}}
     assert llamadas == [8]
+
+
+def test_api_general_informa_estado_seguro_de_panel_ausente(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """La web recibe una causa breve y segura para ofrecer reintento."""
+    token = 'token-sintetico-panel-ausente'
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    clientes = {digest: frozenset({'analisis:general'})}
+    monkeypatch.setattr(modulo_api.settings, 'IW_PANEL_WEB', True)
+    monkeypatch.setattr(modulo_api, 'CLIENTES_API', clientes)
+    monkeypatch.setattr(seguridad_api, 'CLIENTES_API', clientes)
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_generales', lambda **_: {
+        'totales': {'reproducciones': 12},
+    })
+    monkeypatch.setattr(modulo_api, 'inspeccionar_panel', lambda _: {
+        'estado': 'ausente', 'motivo': 'No existe un informe preparado.',
+    })
+    headers = {'Authorization': 'Bearer ' + token}
+    respuesta = cliente.get('/api/v1/analisis/general', headers=headers)
+    assert respuesta.status_code == 200
+    assert respuesta.json()['panel_estado'] == {
+        'estado': 'ausente', 'motivo': 'No existe un informe preparado.',
+    }
+    assert 'origen_hash' not in respuesta.text and 'catalogo_hash' not in respuesta.text
 
 
 #----| Comprueba el origen de desarrollo permitido por CORS
@@ -109,6 +135,72 @@ def test_api_analisis_temporal_filtra_por_cancion(
         id_cancion=8,
         limite_top=10,
     )
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_analisis_temporal_filtra_por_album(
+        mock_estadisticas: MagicMock) -> None:
+    """Pasa el identificador de álbum como único filtro temporal."""
+    mock_estadisticas.return_value = {'rango': {'desde': date(2025, 1, 1)}}
+    respuesta = cliente.get(
+        '/api/v1/analisis/temporal?desde=2025-01-01&hasta=2025-01-31&id_album=42')
+    assert respuesta.status_code == 200
+    mock_estadisticas.assert_called_once_with(
+        desde=date(2025, 1, 1), hasta=date(2025, 1, 31), granularidad='mes',
+        id_artista=None, id_cancion=None, limite_top=10, id_album=42)
+
+
+def test_tendencias_historicas_exigen_panel_y_cliente_privado(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """El endpoint privado no responde cuando Mi Wrapped o la autenticación están desactivados."""
+    monkeypatch.setattr(modulo_api.settings, 'IW_PANEL_WEB', False)
+    monkeypatch.setattr(modulo_api, 'CLIENTES_API', {})
+    respuesta = cliente.get(
+        '/api/v1/analisis/tendencias?categoria=artistas&dias=7&hasta=2026-01-08')
+    assert respuesta.status_code == 404
+
+
+def test_tendencias_historicas_validan_query_y_proyectan_datos_sinteticos(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Solo proyecta comparaciones agregadas con parámetros únicos y autorizados."""
+    from config.settings import settings
+    token = 'token-sintetico-tendencias'
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    clientes = {digest: frozenset({'analisis:general'})}
+    monkeypatch.setattr(settings, 'IW_PANEL_WEB', True)
+    monkeypatch.setattr(modulo_api, 'CLIENTES_API', clientes)
+    monkeypatch.setattr(seguridad_api, 'CLIENTES_API', clientes)
+    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_generales', lambda **_: {
+        'totales': {'reproducciones': 20}, 'tiempos_ms': {'total': 120000},
+        'rango_disponible': {'desde': date(2025, 1, 1), 'hasta': date(2026, 1, 8)},
+    })
+    monkeypatch.setattr(modulo_api, 'leer_panel', lambda _: {'version': 1})
+    esperado = {
+        'categoria': 'artistas', 'dias': 7, 'hasta': date(2026, 1, 8),
+        'periodo_actual': {'desde': date(2026, 1, 2), 'hasta': date(2026, 1, 8)},
+        'periodo_anterior': {'desde': date(2025, 12, 26), 'hasta': date(2026, 1, 1)},
+        'cobertura': {'completa': True, 'desde_disponible': date(2025, 1, 1),
+                      'hasta_disponible': date(2026, 1, 8)},
+        'subidas': [{'nombre': 'Artista', 'antes': 0, 'despues': 4, 'variacion': 4}],
+        'bajadas': [],
+    }
+    monkeypatch.setattr(modulo_api, 'obtener_tendencias_historicas', lambda *args: esperado)
+    headers = {'Authorization': 'Bearer ' + token}
+    base = '/api/v1/analisis/tendencias?categoria=artistas&dias=7&hasta=2026-01-08'
+    respuesta = cliente.get(base, headers=headers)
+    assert respuesta.status_code == 200
+    assert respuesta.json()['subidas'][0]['variacion'] == 4
+    assert cliente.get(base + '&categoria=canciones', headers=headers).status_code == 422
+    assert cliente.get(base + '&privado=1', headers=headers).status_code == 422
+
+
+@patch('src.backend.api.obtener_estadisticas_temporales')
+def test_api_rechaza_mas_de_un_filtro_temporal(
+        mock_estadisticas: MagicMock) -> None:
+    """No combina filtros de álbum con artista o canción."""
+    respuesta = cliente.get('/api/v1/analisis/temporal?id_album=42&id_cancion=7')
+    assert respuesta.status_code == 422
+    mock_estadisticas.assert_not_called()
 
 
 @patch('src.backend.api.obtener_estadisticas_temporales')

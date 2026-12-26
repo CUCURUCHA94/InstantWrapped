@@ -1,5 +1,20 @@
 # Historial de cambios de InstantWrapped
 
+## v1.7.1 · Explorar datos y perfil anual
+
+- TakeChi puede consultar álbumes confirmados por Spotify, ver sus estadísticas
+  y filtrar la actividad temporal por un único artista, canción o álbum.
+- Mi Wrapped organiza perfil, favoritos, tendencias, calendario y logros. Añade
+  perfiles por año con cobertura explícita y conserva la lectura de informes
+  v1 anteriores que no contienen esos perfiles.
+- Los favoritos muestran sus nueve rankings con una lista de hasta 100
+  candidatos; las tendencias comparan subidas y bajadas en ventanas de 7, 30,
+  90 y 365 días. Los récords personales incluyen sesiones ordenadas por tiempo
+  de escucha de todo el historial.
+- Las nuevas rutas siguen siendo GET, respetan los permisos y proxies Caddy
+  existentes, y no cambian el formato de exportación portátil ni la versión de
+  la API.
+
 
 ## v1.6.0
 

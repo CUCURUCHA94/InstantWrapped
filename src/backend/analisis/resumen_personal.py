@@ -1,7 +1,7 @@
 """Agrega favoritos, tendencias y récords a partir de escuchas clasificadas"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from math import sqrt
 from zoneinfo import ZoneInfo
 
@@ -129,8 +129,12 @@ def _diagnosticar_pesos(filas: list[dict], limite: int) -> dict:
 
 
 def obtener_rankings(eventos: list[Escucha], descripciones: dict,
-                     zona: ZoneInfo, dias_periodo: int, limite: int) -> dict:
+                     zona: ZoneInfo, dias_periodo: int, limite: int,
+                     limite_favoritos: int | None = None) -> dict:
     """Ordena cifras tradicionales y estimaciones provisionales por separado."""
+    limite_favoritos = limite if limite_favoritos is None else limite_favoritos
+    if limite < 1 or limite_favoritos < 1:
+        raise ValueError('Los límites deben ser positivos.')
     resultado = {}
     for tipo in ('canciones', 'artistas', 'albumes'):
         grupos = list(resumir(eventos, descripciones, tipo, zona).values())
@@ -143,10 +147,10 @@ def obtener_rankings(eventos: list[Escucha], descripciones: dict,
             filas.append(fila)
         resultado[tipo] = {
             'por_reproducciones': sorted((f for f in filas if f['reproducciones']),
-                key=lambda f: (-f['reproducciones'], -f['tiempo_ms'], f['id']))[:limite],
-            'por_tiempo': sorted(filas, key=lambda f: (-f['tiempo_ms'], f['id']))[:limite],
+                key=lambda f: (-f['reproducciones'], -f['tiempo_ms'], f['id']))[:limite_favoritos],
+            'por_tiempo': sorted(filas, key=lambda f: (-f['tiempo_ms'], f['id']))[:limite_favoritos],
             'favoritos_estimados': sorted((f for f in filas if f['estimacion'] is not None),
-                key=lambda f: (-f['estimacion'], -f['reproducciones'], f['id']))[:limite],
+                key=lambda f: (-f['estimacion'], -f['reproducciones'], f['id']))[:limite_favoritos],
             'diagnostico_pesos': _diagnosticar_pesos(filas, limite),
         }
     return {'pesos_provisionales': PESOS, 'rankings': resultado}
@@ -170,8 +174,11 @@ def _comparar(actual: dict, previo: dict) -> list[dict]:
 
 def obtener_tendencias(historia: list[Escucha], seleccion: list[Escucha],
                        descripciones: dict, zona: ZoneInfo, hasta: date,
-                       limite: int) -> dict:
+                       limite: int, limite_etapas: int | None = None) -> dict:
     """Compara ventanas equivalentes y detecta etapas y retornos observados."""
+    limite_etapas = limite if limite_etapas is None else limite_etapas
+    if limite < 1 or limite_etapas < 1:
+        raise ValueError('Los límites deben ser positivos.')
     historia = [e for e in historia if fecha_local(e, zona) <= hasta]
     ventanas = {}
     primera = min((fecha_local(e, zona) for e in historia if e.valido), default=None)
@@ -251,7 +258,12 @@ def obtener_tendencias(historia: list[Escucha], seleccion: list[Escucha],
                 'meses': len(p)} for p in episodios if len(p) >= 3],
             'retornos': retornos})
     etapas.sort(key=lambda f: (-f['reproducciones'], f['tipo'], f['id']))
+    por_tipo = {
+        tipo: [x for x in etapas if x['tipo'] == tipo][:limite_etapas]
+        for tipo in ('artistas', 'canciones', 'albumes')
+    }
     return {'ventanas': ventanas, 'etapas_historicas': etapas[:limite],
+            'etapas_historicas_por_tipo': por_tipo,
             'criterio_dominancia_provisional': '20 % del mes, 3 días y 3 meses seguidos',
             'seleccion_validas': sum(e.valido for e in seleccion)}
 
@@ -283,9 +295,11 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
             rachas.append({'id': g['id'], 'nombre': g['nombre'], 'desde': inicio,
                 'hasta': anterior, 'dias': (anterior - inicio).days + 1})
     grupos = defaultdict(list)
+    sesiones = defaultdict(list)
     for e in historia:
         if e.ms and e.ms > 0:
             grupos[e.maraton].append(e)
+            sesiones[e.sesion].append(e)
     maratones = []
     ultimo_grupo = max(grupos, default=None)
     for grupo in grupos.values():
@@ -297,6 +311,14 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
             'cierre_observado': grupo[-1].maraton != ultimo_grupo})
     bucles = [e for e in seleccion if e.bucle]
     bucles_dia = Counter(fecha_local(e, zona) for e in bucles)
+    sesiones_tiempo = []
+    for grupo in sesiones.values():
+        if not any(e.id in elegidos for e in grupo):
+            continue
+        inicio = (grupo[0].instante.astimezone(timezone.utc)
+                  - timedelta(milliseconds=grupo[0].ms)).astimezone(zona)
+        sesiones_tiempo.append({'inicio': inicio, 'fin': grupo[-1].instante.astimezone(zona),
+            'tiempo_ms': sum(e.ms for e in grupo), 'escuchas': len(grupo)})
     return {'alcance': 'máximos observados en el historial disponible',
             'dias_por_tiempo': sorted(jornadas, key=lambda f: (-f['tiempo_ms'],
                 f['fecha']))[:limite],
@@ -306,6 +328,8 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
                 f['desde'], f['id']))[:limite],
             'maratones_por_tiempo': sorted(maratones,
                 key=lambda f: (-f['tiempo_ms'], f['desde']))[:limite],
+            'sesiones_por_tiempo': sorted(sesiones_tiempo,
+                key=lambda f: (-f['tiempo_ms'], f['inicio']))[:limite],
             'dias_por_bucles': [{'fecha': d, 'bucles': n} for d, n in
                 sorted(bucles_dia.items(), key=lambda x: (-x[1], x[0]))[:limite]],
             'primera_fecha_disponible': min(dias, default=None),

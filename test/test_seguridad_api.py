@@ -77,10 +77,13 @@ def test_cargar_clientes_rechaza_configuracion_invalida(configuracion: str) -> N
     ('/api/v1/analisis/temporal', 'analisis:temporal', 'obtener_estadisticas_temporales'),
     ('/api/v1/artistas', 'artistas:listar', 'listar_artistas'),
     ('/api/v1/canciones', 'canciones:listar', 'listar_canciones'),
+    ('/api/v1/albumes', 'albumes:listar', 'listar_albumes'),
     ('/api/v1/artistas/1/estadisticas', 'artistas:estadisticas',
      'obtener_estadisticas_artistas'),
     ('/api/v1/canciones/1/estadisticas', 'canciones:estadisticas',
      'obtener_estadisticas_cancion'),
+    ('/api/v1/albumes/1/estadisticas', 'albumes:estadisticas',
+     'obtener_estadisticas_album'),
 ])
 def test_permisos_por_ruta(monkeypatch: pytest.MonkeyPatch, ruta: str,
                           permiso: str, consulta: str) -> None:
@@ -133,17 +136,22 @@ def test_cors_no_sustituye_autenticacion(monkeypatch: pytest.MonkeyPatch) -> Non
 @pytest.mark.parametrize('ruta', [
     '/api/v1/artistas?desplazamiento=9223372036854775808',
     '/api/v1/canciones?desplazamiento=9223372036854775808',
+    '/api/v1/albumes?desplazamiento=9223372036854775808',
     '/api/v1/artistas/9223372036854775808/estadisticas',
     '/api/v1/canciones/9223372036854775808/estadisticas',
+    '/api/v1/albumes/9223372036854775808/estadisticas',
     '/api/v1/analisis/temporal?id_artista=9223372036854775808',
     '/api/v1/analisis/temporal?id_cancion=9223372036854775808',
+    '/api/v1/analisis/temporal?id_album=9223372036854775808',
 ])
 def test_rechaza_enteros_fuera_de_bigint(monkeypatch: pytest.MonkeyPatch,
                                          ruta: str) -> None:
     """Rechaza valores imposibles antes de ejecutar consultas."""
     consulta = MagicMock()
     for nombre in ('listar_artistas', 'listar_canciones',
+                   'listar_albumes',
                    'obtener_estadisticas_artistas', 'obtener_estadisticas_cancion',
+                   'obtener_estadisticas_album',
                    'obtener_estadisticas_temporales'):
         monkeypatch.setattr(api, nombre, consulta)
     assert cliente.get(ruta).status_code == 422

@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 #--| Mis imports
 from src.backend.api import app
 from src.backend.contratos_api import (
-    EstadisticasArtista, EstadisticasCancion, PaginaArtistas, PaginaCanciones,
+    EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes,
+    PaginaArtistas, PaginaCanciones,
     ResumenGeneral, ResumenTemporal,
 )
 from test.helpers import crear_conexion_mock
@@ -86,6 +87,24 @@ def test_contrato_catalogos() -> None:
     PaginaArtistas.model_validate(respuesta_artistas.json())
     PaginaCanciones.model_validate(respuesta_canciones.json())
     assert respuesta_artistas.status_code == respuesta_canciones.status_code == 200
+
+
+def test_contrato_albumes_confirmados() -> None:
+    """El catálogo y la ficha de álbum exponen sus modelos sin cambiar el API v1."""
+    pagina = {'items': [{'id': 42, 'nombre': 'Álbum A', 'tipo': 'album',
+        'fecha_lanzamiento': '2020-01-02', 'artistas': ['Artista A'],
+        'desambiguacion': 'Artista A · album · 2020-01-02'}],
+        'total': 1, 'limite': 50, 'desplazamiento': 0}
+    detalle = {'album': {'id': 42, 'nombre': 'Álbum A', 'tipo': 'album',
+        'fecha_lanzamiento': '2020-01-02', 'artistas': ['Artista A']},
+        'totales': {}, 'tiempos_ms': {}, 'mes_mas_escuchado': {}, 'tops': {}, 'patrones': {}}
+    with patch('src.backend.api.listar_albumes', return_value=pagina), \
+            patch('src.backend.api.obtener_estadisticas_album', return_value=detalle):
+        respuesta = cliente.get('/api/v1/albumes')
+        estadisticas = cliente.get('/api/v1/albumes/42/estadisticas')
+    assert respuesta.status_code == estadisticas.status_code == 200
+    PaginaAlbumes.model_validate(respuesta.json())
+    EstadisticasAlbum.model_validate(estadisticas.json())
 
 
 #----| Estadísticas individuales

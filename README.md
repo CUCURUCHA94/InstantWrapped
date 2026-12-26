@@ -16,7 +16,9 @@ La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros 
 
 ## Procesamiento local y exportación
 
-La versión 1.6 incorpora procesamiento recuperable, agregados diarios y archivos
+La versión 1.7.1 incorpora Mi Wrapped con perfiles anuales, favoritos, tendencias,
+calendario y logros, además de consultas de álbumes desde TakeChi. Conserva el
+procesamiento recuperable, los agregados diarios y los archivos
 portátiles con distintos niveles de detalle. Consulta la
 [guía de procesamiento](docs/PROCESAMIENTO_V1_6.md) para preparar la migración,
 procesar historiales y revisar una exportación antes de compartirla.
@@ -142,8 +144,10 @@ Rutas de analisis:
 - `GET /api/v1/health`
 - `GET /api/v1/analisis/general`
 - `GET /api/v1/analisis/temporal`
+- `GET /api/v1/analisis/tendencias`
 - `GET /api/v1/artistas` y `GET /api/v1/artistas/{id}/estadisticas`
 - `GET /api/v1/canciones` y `GET /api/v1/canciones/{id}/estadisticas`
+- `GET /api/v1/albumes` y `GET /api/v1/albumes/{id}/estadisticas`
 
 Los catalogos aceptan `buscar`, `limite` y `desplazamiento`; los rankings
 aceptan `limite_top`. El analisis temporal acepta `desde`, `hasta`,

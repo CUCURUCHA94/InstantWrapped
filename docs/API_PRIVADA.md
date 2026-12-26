@@ -60,12 +60,14 @@ permiso requerido recibe 403. La comprobación ocurre antes de consultar la base
 | Permiso | Ruta bajo `/api/v1` |
 | --- | --- |
 | `health` | `/health` |
-| `analisis:general` | `/analisis/general` |
+| `analisis:general` | `/analisis/general` y `/analisis/tendencias` |
 | `analisis:temporal` | `/analisis/temporal` |
 | `artistas:listar` | `/artistas` |
 | `artistas:estadisticas` | `/artistas/{id}/estadisticas` |
 | `canciones:listar` | `/canciones` |
 | `canciones:estadisticas` | `/canciones/{id}/estadisticas` |
+| `albumes:listar` | `/albumes` |
+| `albumes:estadisticas` | `/albumes/{id}/estadisticas` |
 
 ## Métricas disponibles
 
@@ -73,7 +75,9 @@ permiso requerido recibe 403. La comprobación ocurre antes de consultar la base
 álbumes, tiempo de escucha, promedios, máximos, actividad, rankings, momentos y
 patrones de escucha. `/analisis/temporal` añade la serie por día o mes, el mapa
 de calor por hora y día de semana, rankings del periodo y el detalle temporal
-cuando se filtra por canción o artista.
+cuando se filtra por canción, artista o álbum. El filtro acepta solo uno de
+esos identificadores. El catálogo y las fichas de álbum usan únicamente
+relaciones confirmadas por Spotify.
 
 Las fichas de artista informan reproducciones, tiempo, actividad, tops,
 patrones, cobertura del catálogo y recuentos de canciones principales y
@@ -98,18 +102,51 @@ está autorizado. El Compose privado lo desactiva por defecto. El local lo activ
 3. En una instalación privada, habilita la variable y recrea la API. Despliega
    también la versión de TakeChi que admite el panel. Caddy conserva las rutas.
 4. Genera el informe de nuevo tras actualizar el historial o sus metadatos.
-   La API descarta el archivo si supera 1 500 000 bytes, falla el contrato
-   `PanelMusical` o su total difiere del resumen. Un total idéntico no garantiza
-   que se trate de la misma biblioteca. Usa siempre la misma fuente de datos.
+   La API lo descarta si supera 1 500 000 bytes, falla el contrato
+   `PanelMusical`, cambia el total, el tiempo, el rango, la base o la huella del
+   catálogo. Los campos internos de origen y catálogo no se incluyen en la
+   respuesta web. Si falta o caduca, `/analisis/general` devuelve `panel_estado`
+   con un motivo breve para que TakeChi muestre el reintento.
 
-La versión 1 incluye periodo, zona, fecha de generación, perfil, destacados,
-calendario y secciones con series. Las filas tienen nombre, valor, unidad,
-detalles y una referencia anterior opcional. Hay clasificaciones acotadas,
-comparaciones de 7, 30, 90 y 365 días, sesiones, álbumes, colaboraciones,
-diversidad, récords, logros y actividad mensual. Las fechas del resumen y
-`limite_top` no modifican este informe. Las clasificaciones usan hasta 15
-resultados por defecto, 8 en tendencias y 50 en álbumes. El calendario conserva
-hasta 3660 días con actividad y los resúmenes hasta 100 meses.
+Para revisar o generar el informe sin consultar eventos desde la web:
+
+```sh
+python -m src.backend.cli panel estado
+python -m src.backend.cli panel generar
+python -m src.backend.cli procesar ejecutar --panel
+```
+
+`procesar ejecutar --panel` actualiza el informe después de una publicación
+correcta si no coincide con los datos actuales. `panel estado` informa el estado
+sin imprimir nombres ni métricas personales.
+
+El contrato continúa en la versión 1 e incluye periodo, zona, fecha de
+generación, perfil, calendario y series. `perfiles_anuales` es opcional, por lo
+que los informes v1 anteriores siguen siendo válidos. Cada informe presenta
+Perfil, Favoritos, Tendencias, Calendario y Logros. El perfil anual expone
+indicadores y cobertura agregados; no contiene eventos individuales.
+
+Las nueve series de favoritos calculan todos sus candidatos y conservan hasta
+100 filas: Artistas, Canciones y Álbumes, cada uno por Afinidad, Escuchas y
+Tiempo. Las comparaciones de 7, 30, 90 y 365 días muestran hasta cinco filas
+por sentido. Los máximos mensuales se preparan por separado para cada categoría
+y conservan hasta 100 filas; los primeros artistas registrados también conservan
+hasta 100. Las fechas del resumen y `limite_top` no modifican este informe. El
+calendario diario conserva hasta 3660 días y la actividad mensual hasta 100 meses.
+
+Las tarjetas de logro usan `familia`, `nivel`, `clase`, `icono` y, para un
+especial ya obtenido, una `figura` de la lista cerrada de símbolos SVG locales.
+No se publica el identificador interno. Un secreto pendiente contiene solo un
+candado neutro y «Por descubrir»; no incluye su título, meta, familia, nivel ni
+pista. Los ultrasecretos aparecen solo al obtenerse y no cuentan en el progreso
+normal de la colección. El navegador admite informes v1 anteriores sin estos
+metadatos y usa una insignia genérica para esas tarjetas.
+
+`GET /api/v1/analisis/tendencias?categoria=artistas&dias=30&hasta=2026-01-31`
+compara las dos ventanas inclusivas que terminan en la fecha elegida. Admite
+artistas, canciones y álbumes confirmados por Spotify. Solo devuelve cambios
+agregados, sin identificadores. Si falta historial para cubrir ambas ventanas,
+marca la cobertura como incompleta y no presenta subidas ni bajadas.
 
 El informe usa las reglas de [estadísticas personales](PERSONALES.md) y el
 catálogo enriquecido. Por ello, los artistas acreditados y las escuchas válidas
@@ -184,7 +221,8 @@ ejemplo usa `takechi_reader` como nombre de un rol existente.
 GRANT USAGE ON SCHEMA analisis, cache_spotify TO takechi_reader;
 GRANT SELECT ON analisis.reproduccion, analisis.dim_cancion,
     analisis.dim_artista, analisis.dim_album, analisis.dim_contexto,
-    analisis.artista_cancion, analisis.v_cancion_identidad,
+    analisis.artista_cancion, analisis.album_artista,
+    analisis.v_cancion_identidad,
     cache_spotify.peticion TO takechi_reader;
 ```
 

@@ -33,6 +33,8 @@ def test_obtener_estadisticas_temporales_con_datos(
             [('Cancion A', 600000)],
             [('Artista A', 20)],
             [('Artista A', 900000)],
+            [('Album A', 12)],
+            [('Album A', 600000)],
             [(1, 10, 5), (2, 11, 3)],
             [('móvil', 12), ('web', 8)],
             [('Cancion A', 12, 600000, 3, 1),
@@ -164,6 +166,8 @@ def test_obtener_estadisticas_diarias_usa_date_trunc_day(
             [],
             [],
             [],
+            [],
+            [],
         ],
     )
     mock_conexion.return_value = conexion_mock
@@ -206,6 +210,8 @@ def test_obtener_estadisticas_temporales_filtra_cancion_y_devuelve_su_resumen(
             [('Cancion A', 120000)],
             [('Artista A', 2)],
             [('Artista A', 120000)],
+            [],
+            [],
             [(1, 10, 2)],
             [('web', 2)],
         ],

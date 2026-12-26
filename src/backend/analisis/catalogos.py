@@ -4,6 +4,9 @@
 from typing import Any, Dict, Optional
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.album_spotify import (
+    ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+)
 
 
 #----| Lista artistas disponibles para consultar sus estadisticas
@@ -81,3 +84,47 @@ def listar_canciones(busqueda: Optional[str] = None,
         'limite': limite,
         'desplazamiento': desplazamiento,
     }
+
+
+def listar_albumes(busqueda: Optional[str] = None, limite: int = 50,
+                   desplazamiento: int = 0) -> Dict[str, Any]:
+    """Lista solo álbumes confirmados por una respuesta de Spotify aplicada."""
+    if limite < 1 or desplazamiento < 0:
+        raise ValueError('La paginación no es válida.')
+    patron = f'%{(busqueda or "").strip()}%'
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            base = """
+                FROM analisis.dim_cancion c
+                """ + ALBUM_SPOTIFY_JOIN_SQL + """
+                LEFT JOIN analisis.album_artista aa ON aa.id_album = al.id_album
+                LEFT JOIN analisis.dim_artista a ON a.id_artista = aa.id_artista
+                WHERE """ + ALBUM_SPOTIFY_SQL + """
+                  AND """ + ALBUM_NOMBRE_SQL + " ILIKE %s"
+            cursor.execute(
+                "SELECT COUNT(DISTINCT al.id_album)::BIGINT " + base,
+                (patron,))
+            total = cursor.fetchone()[0]
+            cursor.execute(
+                """
+                SELECT al.id_album, MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
+                       MAX(al.tipo_album) AS tipo_album,
+                       MAX(""" + ALBUM_FECHA_SQL + """) AS fecha_lanzamiento,
+                       COALESCE(ARRAY_AGG(DISTINCT a.nombre ORDER BY a.nombre)
+                           FILTER (WHERE a.nombre IS NOT NULL), ARRAY[]::TEXT[]) AS artistas
+                """ + base + """
+                GROUP BY al.id_album
+                ORDER BY nombre ASC, al.id_album ASC
+                LIMIT %s OFFSET %s
+                """, (patron, limite, desplazamiento))
+            filas = cursor.fetchall()
+
+    items = []
+    for id_album, nombre, tipo, fecha, artistas in filas:
+        artistas = artistas or []
+        pistas = ' · '.join(x for x in (', '.join(artistas), tipo, fecha) if x)
+        items.append({'id': id_album, 'nombre': nombre, 'tipo': tipo,
+                      'fecha_lanzamiento': fecha, 'artistas': artistas,
+                      'desambiguacion': pistas})
+    return {'items': items, 'total': total, 'limite': limite,
+            'desplazamiento': desplazamiento}

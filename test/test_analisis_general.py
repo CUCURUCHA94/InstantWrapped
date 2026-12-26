@@ -1,4 +1,5 @@
 """Se encarga de los test de analisis general"""
+from datetime import date
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from unittest.mock import MagicMock, patch
 from src.backend.analisis.general import obtener_estadisticas_generales
@@ -34,7 +35,8 @@ def test_obtener_estadisticas_generales_con_datos(
     """Verifica la estructura del diccionario, cálculos y rankings con datos de prueba."""
     mock_conexion.return_value = _crear_conexion_mock(
         fetchone_resultados=[
-            (10, 4, 2000000, 200000.0, 350000, 60000, 5),
+            (10, 4, 2000000, 200000.0, 350000, 60000, 5,
+             date(2024, 1, 2), date(2026, 11, 20)),
             (2, ),
             (3, ),
             (21, ),
@@ -54,7 +56,11 @@ def test_obtener_estadisticas_generales_con_datos(
     resultado = obtener_estadisticas_generales(limite_top=2)
 
     assert set(resultado.keys()) == {
-        'totales', 'tiempos_ms', 'tops', 'momentos', 'patrones', 'actividad'
+        'rango_disponible', 'totales', 'tiempos_ms', 'tops', 'momentos',
+        'patrones', 'actividad'
+    }
+    assert resultado['rango_disponible'] == {
+        'desde': date(2024, 1, 2), 'hasta': date(2026, 11, 20)
     }
     assert resultado['totales'] == {
         'reproducciones': 10,

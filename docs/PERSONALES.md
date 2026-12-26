@@ -43,12 +43,22 @@ escucha a un día y una hora; no se reparte entre intervalos.
   y una pausa de hasta 60 segundos. Una pista diferente, aunque sea breve,
   interrumpe la secuencia. Se usa el MBID enlazado cuando existe; en otro caso,
   el identificador local. Los eventos se ordenan antes de filtrar el periodo.
+- **Escuchas repetidas** en el resumen es `100 × (1 − canciones distintas /
+  reproducciones)` y vale cero cuando no hay reproducciones. Conserva el nombre
+  histórico `porcentaje_bucle` en la API. **Repeticiones consecutivas** cuenta
+  continuaciones inmediatas de la misma grabación válida con pausa máxima de
+  60 segundos; no es el porcentaje de canciones repetidas.
 - La pausa se estima entre el final anterior y el inicio de la siguiente escucha.
   Los solapes se registran en calidad y cuentan como pausa cero. La escucha
   continua usa 1 minuto, la sesión 5 y la agrupación de maratón 15. Las bandas
   de duración se basan en tiempo escuchado, sin sumar pausas: 1, 2, 4 y 6 horas;
   más de 10 horas se clasifica como legendaria. El último grupo no se da por
   cerrado sin observar el siguiente evento.
+- El límite del bucle incluye exactamente 60 segundos. Una escucha positiva
+  pero inválida corta la secuencia, incluso si es de la misma pista; una
+  escucha de otra pista también la corta. Un solapamiento cuenta como pausa
+  cero para la continuidad y los bucles. Estas reglas describen el cálculo
+  actual y no corrigen ni eliminan eventos históricos.
 
 ## Bloques
 

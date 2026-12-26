@@ -5,17 +5,20 @@ from hashlib import sha256
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
-from src.backend.analisis.albumes_personales import obtener_albumes
 from src.backend.analisis.archivo_privado import guardar_atomico
 from src.backend.analisis.calidad import obtener_diagnostico_calidad
 from src.backend.analisis.datos_personales import obtener_datos_personales
 from src.backend.analisis.diversidad_personal import obtener_diversidad
 from src.backend.analisis.identidad_estado import identidad_vacia
 from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
+from src.backend.analisis.identidad_catalogo_logros import CATALOGO
 from src.backend.analisis.identidades_personales import (
     describir_canciones, incorporar_primeras_escuchas,
 )
-from src.backend.analisis.perfil_personal import construir_perfil
+from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.perfil_personal import (
+    construir_perfil, construir_perfiles_anuales_web,
+)
 from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
 )
@@ -26,11 +29,86 @@ from src.backend.analisis.sesiones_personales import (
     fecha_local, obtener_sesiones, preparar, seleccionar,
 )
 from src.backend.panel_web import (
-    MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, ruta_panel,
+    MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, origen_hash,
+    huella_catalogo_actual, ruta_panel,
 )
 
 LIMITE = 15
 TIPOS = {'canciones': 'Canciones', 'artistas': 'Artistas', 'albumes': 'Álbumes'}
+PRESENTACION_LOGROS = {
+    'primera_cancion': ('Canciones', 'nota', 1),
+    'diez_canciones': ('Canciones', 'nota', 2),
+    'veinticinco_canciones': ('Canciones', 'nota', 3),
+    'cincuenta_canciones': ('Canciones', 'nota', 4),
+    'cien_canciones': ('Canciones', 'nota', 5),
+    'doscientas_cincuenta_canciones': ('Canciones', 'nota', 6),
+    'mil_canciones': ('Canciones', 'nota', 7),
+    'cinco_artistas': ('Artistas', 'microfono', 1),
+    'diez_artistas': ('Artistas', 'microfono', 2),
+    'veinticinco_artistas': ('Artistas', 'microfono', 3),
+    'cincuenta_artistas': ('Artistas', 'microfono', 4),
+    'cien_artistas': ('Artistas', 'microfono', 5),
+    'doscientos_cincuenta_artistas': ('Artistas', 'microfono', 6),
+    'tres_albumes': ('Álbumes', 'disco', 1),
+    'cinco_albumes': ('Álbumes', 'disco', 2),
+    'diez_albumes': ('Álbumes', 'disco', 3),
+    'veinticinco_albumes': ('Álbumes', 'disco', 4),
+    'cincuenta_albumes': ('Álbumes', 'disco', 5),
+    'tres_generos': ('Géneros', 'onda', 1),
+    'cinco_generos': ('Géneros', 'onda', 2),
+    'diez_generos': ('Géneros', 'onda', 3),
+    'veinte_generos': ('Géneros', 'onda', 4),
+    'dos_decadas': ('Décadas', 'calendario', 1),
+    'tres_decadas': ('Décadas', 'calendario', 2),
+    'cuatro_decadas': ('Décadas', 'calendario', 3),
+    'tres_origenes': ('Orígenes', 'globo', 1),
+    'cinco_origenes': ('Orígenes', 'globo', 2),
+    'diez_origenes': ('Orígenes', 'globo', 3),
+    'colaboracion': ('Colaboraciones', 'duo', 1),
+    'cinco_colaboraciones': ('Colaboraciones', 'duo', 2),
+    'veinticinco_colaboraciones': ('Colaboraciones', 'duo', 3),
+    'album_completo': ('Álbumes completos', 'disco_abierto', 1),
+    'tres_albumes_completos': ('Álbumes completos', 'disco_abierto', 2),
+    'diez_albumes_completos': ('Álbumes completos', 'disco_abierto', 3),
+    'redescubrimiento': ('Reencuentros', 'onda', 1),
+    'cinco_retornos': ('Reencuentros', 'onda', 2),
+    'veinticinco_retornos': ('Reencuentros', 'onda', 3),
+    'dia_bisiesto': ('Extras', 'estrella', 1),
+    'estreno': ('Extras', 'estrella', 1),
+    'siete_dias': ('Días escuchados', 'calendario', 1),
+    'treinta_dias': ('Días escuchados', 'calendario', 2),
+    'cien_dias': ('Días escuchados', 'calendario', 3),
+    'tres_meses': ('Meses escuchados', 'calendario', 1),
+    'doce_meses': ('Meses escuchados', 'calendario', 2),
+    'veinticuatro_meses': ('Meses escuchados', 'calendario', 3),
+    'dos_anios': ('Años escuchados', 'calendario', 1),
+    'cinco_anios': ('Años escuchados', 'calendario', 2),
+    'racha_tres': ('Rachas', 'llama', 1),
+    'racha_siete': ('Rachas', 'llama', 2),
+    'racha_treinta': ('Rachas', 'llama', 3),
+    'una_hora': ('Tiempo', 'auriculares', 1),
+    'diez_horas': ('Tiempo', 'auriculares', 2),
+    'cien_horas': ('Tiempo', 'auriculares', 3),
+    'cancion_diez_dias': ('Una canción', 'nota', 1),
+    'cancion_cincuenta_dias': ('Una canción', 'nota', 2),
+    'artista_diez_dias': ('Un artista', 'microfono', 1),
+    'artista_treinta_dias': ('Un artista', 'microfono', 2),
+    'cinco_artistas_dia': ('Artistas en un día', 'grupo', 1),
+    'quince_artistas_dia': ('Artistas en un día', 'grupo', 2),
+    'cinco_canciones_sesion': ('Canciones por sesión', 'sesion', 1),
+    'quince_canciones_sesion': ('Canciones por sesión', 'sesion', 2),
+    'diez_noches': ('Noches', 'luna', 1),
+    'diez_mananas': ('Madrugadas', 'sol', 1),
+    'diez_fines_semana': ('Fines de semana', 'calendario', 1),
+}
+FIGURAS_LOGROS = {
+    'redescubrimiento': 'especial_a', 'cinco_albumes': 'especial_b',
+    'diez_generos': 'especial_c', 'veinte_generos': 'especial_d',
+    'veinticinco_retornos': 'especial_e', 'cien_horas': 'especial_f',
+    'diez_noches': 'especial_g', 'quince_canciones_sesion': 'especial_h',
+    'dia_bisiesto': 'extra_a', 'estreno': 'extra_b',
+}
+assert set(PRESENTACION_LOGROS) == set(CATALOGO)
 INDICADORES = {
     'exploracion': ('Exploración', 'Artistas descubiertos dentro del periodo.'),
     'fidelidad': ('Fidelidad', 'Peso del artista más escuchado, repartiendo los créditos.'),
@@ -57,6 +135,8 @@ def cuota(nombre, fraccion):
 
 def fila(nombre, valor, unidad, *detalles, anterior=None):
     """Agrupa un resultado con los detalles disponibles."""
+    if unidad in ('fecha', 'mes') and not isinstance(valor, str) and hasattr(valor, 'isoformat'):
+        valor = valor.isoformat()
     return Fila(nombre=nombre or 'Sin título', valor=valor, unidad=unidad,
                 detalles=[d for d in detalles if d is not None], anterior=anterior)
 
@@ -231,22 +311,28 @@ def _rankings(r):
                 ('por_tiempo', 'Tiempo', 'tiempo_ms', 'ms')]:
             filas = []
             for x in grupo[clave]:
-                filas.append(fila(x['nombre'], x[valor], unidad,
-                                  dato('Escuchas válidas', x['reproducciones']),
-                                  dato('Tiempo', x['tiempo_ms'], 'ms'), dato('Días', x['dias']),
-                                  dato('Meses', x['meses']), dato('Bucles', x['bucles']),
-                                  dato('Saltos', x['saltos']),
-                                  dato('Completas verificadas', x['completas']
-                                       if x['duracion_conocida'] else None),
-                                  dato('Primera escucha', x['primera'], 'fecha'),
-                                  dato('Última escucha', x['ultima'], 'fecha'),
-                                  dato('Publicación', x.get('primera_publicacion')
-                                       or x.get('fecha_edicion')),
-                                  cuota('Cobertura del cálculo', x['cobertura_pesos']),
-                                  cuota('Fiabilidad', x['fiabilidad_muestra'])))
+                if clave == 'favoritos_estimados':
+                    detalles = [dato('Muestra', x['reproducciones'], 'numero'),
+                                cuota('Cobertura de componentes', x['cobertura_pesos']),
+                                cuota('Fiabilidad de la muestra', x['fiabilidad_muestra'])]
+                elif clave == 'por_reproducciones':
+                    detalles = [dato('Tiempo escuchado', x['tiempo_ms'], 'ms'),
+                                dato('Días activos', x['dias']), dato('Meses activos', x['meses']),
+                                dato('Última escucha', x['ultima'], 'fecha')]
+                else:
+                    detalles = [dato('Escuchas', x['reproducciones']),
+                                dato('Días activos', x['dias']), dato('Meses activos', x['meses']),
+                                dato('Primera escucha', x['primera'], 'fecha'),
+                                dato('Última escucha', x['ultima'], 'fecha')]
+                filas.append(fila(x['nombre'], x[valor], unidad, *detalles))
+            nota = ('La afinidad combina escuchas, tiempo, días, finalizaciones, permanencia, '
+                    'bucles y saltos. Es una estimación ponderada; no es una probabilidad. '
+                    'La cobertura indica qué proporción de componentes tuvo datos y la fiabilidad '
+                    'reduce la influencia de muestras pequeñas.' if clave == 'favoritos_estimados'
+                    else 'Ordenado por ' + ('escuchas válidas.' if clave == 'por_reproducciones'
+                                            else 'tiempo de escucha.'))
             series.append(serie(titulo + ' · ' + etiqueta, filas,
-                'Combina escuchas, tiempo, días, finalizaciones, permanencia, bucles y saltos. '
-                'Es una estimación sobre 100 puntos.',
+                nota,
                 [dato('Candidatos', diag['candidatos']),
                  dato('Muestras pequeñas', diag['muestras_pequenas']),
                  dato('Con datos parciales', diag['componentes_incompletos']),
@@ -254,47 +340,43 @@ def _rankings(r):
     return seccion('Favoritos', series)
 
 
-def _tendencias(t, sesiones):
+def _tendencias(t):
     series = []
     for n in ('30', '7', '90', '365'):
         if n not in t['ventanas']:
             continue
-        v, s = t['ventanas'][n], sesiones['ventanas'][n]
+        v = t['ventanas'][n]
         intervalo = (f"Escuchas válidas del {v['desde']:%d/%m/%Y} al {v['hasta']:%d/%m/%Y} "
                      f"frente al {v['desde_anterior']:%d/%m/%Y} – {v['hasta_anterior']:%d/%m/%Y}.")
         if v['cobertura']['ventana_anterior_precede_historial']:
             intervalo += ' La ventana anterior empieza antes del historial disponible.'
-        comparacion = [dato(label, s['actual'][key], unit, s['anterior'][key])
-                       for key, label, unit in (
-            ('escuchas', 'Escuchas con duración', 'numero'), ('tiempo_ms', 'Tiempo', 'ms'),
-            ('dias_activos', 'Días activos', 'numero'),
-            ('sesiones_presentes', 'Sesiones', 'numero'),
-            ('sesiones_iniciadas', 'Sesiones iniciadas', 'numero'), ('pausas_ms', 'Pausas', 'ms'))]
         for tipo, nombre in TIPOS.items():
-            for orden, etiqueta in [('subidas', 'Subidas'), ('bajadas', 'Bajadas'),
-                                    ('mayor_actividad', 'Más escuchados')]:
+            for orden, etiqueta in [('subidas', 'Subidas'), ('bajadas', 'Bajadas')]:
+                cambios = [] if v['cobertura']['ventana_anterior_precede_historial'] else v['tipos'][tipo][orden]
                 filas = [fila(x['nombre'], x['actual'], 'numero', dato('Cambio', x['cambio']),
-                              dato('Crecimiento', x['crecimiento_porcentaje'], 'porcentaje'),
-                              dato('Días activos', x['dias_activos']),
-                              dato('Tiempo', x['tiempo_ms'], 'ms'),
-                              anterior=x['anterior']) for x in v['tipos'][tipo][orden]]
+                              dato('Desde', x['anterior']), dato('Hasta', x['actual']),
+                              anterior=x['anterior']) for x in cambios if x['cambio'] != 0]
                 series.append(serie(f'{n} días · {nombre} · {etiqueta}', filas,
-                                    intervalo, comparacion))
-    etapas = []
-    for x in t['etapas_historicas']:
-        pico = x['maximo_mensual']
-        etapas.append(fila(x['nombre'], pico['total'], 'numero',
-                           dato('Categoría', TIPOS[x['tipo']]),
-                           dato('Mes del máximo', f"{pico['anio']}-{pico['mes']:02d}", 'mes'),
-                           cuota('Mayor cuota mensual',
-                                 x['maxima_cuota_personal']['cuota_personal']),
-                           dato('Meses activos', x['meses_activos']),
-                           dato('Retornos tras 30 días', len(x['retornos'])),
-                           dato('Etapas dominantes', ', '.join(
-                               f"{e['desde']} a {e['hasta']}" for e in x['etapas_dominantes'][:5])
-                                or 'Ninguna')))
-    series.append(serie('Picos y etapas', etapas, 'Máximo de escuchas en un mes. ' +
-                        'Se exige un 20 % del mes y 3 días activos en 3 meses seguidos.'))
+                                    intervalo))
+    historicos = t.get('etapas_historicas_por_tipo')
+    for tipo, nombre in TIPOS.items():
+        filas_tipo = historicos.get(tipo, []) if isinstance(historicos, dict) else [
+            x for x in t.get('etapas_historicas', []) if x.get('tipo') == tipo]
+        etapas = []
+        for x in filas_tipo[:100]:
+            pico = x['maximo_mensual']
+            etapas.append(fila(x['nombre'], pico['total'], 'numero',
+                               dato('Mes del máximo', f"{pico['anio']}-{pico['mes']:02d}", 'mes'),
+                               cuota('Mayor cuota mensual',
+                                     x['maxima_cuota_personal']['cuota_personal']),
+                               dato('Meses activos', x['meses_activos']),
+                               dato('Retornos tras 30 días', len(x['retornos'])),
+                               dato('Etapas dominantes', ', '.join(
+                                   f"{e['desde']} a {e['hasta']}" for e in x['etapas_dominantes'][:5])
+                                    or 'Ninguna')))
+        series.append(serie('Máximos mensuales · ' + nombre, etapas,
+                            'Máximo de escuchas en un mes; puede darse una sola vez. ' +
+                            'Una etapa requiere un 20 % de cuota, 3 días activos y 3 meses seguidos.'))
     return seccion('Tendencias', series)
 
 
@@ -334,8 +416,8 @@ def _diversidad(v, artistas, canciones, areas):
 def _records(r, zona):
     series = []
     for campo, titulo, valor, unidad in [
-            ('dias_por_reproducciones', 'Días con más escuchas', 'reproducciones', 'numero'),
             ('dias_por_tiempo', 'Días con más tiempo', 'tiempo_ms', 'ms'),
+            ('dias_por_reproducciones', 'Días con más escuchas', 'reproducciones', 'numero'),
             ('dias_por_bucles', 'Días con más bucles', 'bucles', 'numero')]:
         series.append(serie(titulo, [
             fila(str(x['fecha']), x[valor], unidad,
@@ -346,6 +428,13 @@ def _records(r, zona):
         fila(x['nombre'], x['dias'], 'numero', dato('Inicio', x['desde'], 'fecha'),
              dato('Fin', x['hasta'], 'fecha')) for x in r['rachas_canciones']],
         'Días consecutivos con al menos una escucha válida del tema.'))
+    series.append(serie('Sesiones más largas', [
+        fila(x['inicio'].strftime('%d/%m/%Y · %H:%M'), x['tiempo_ms'], 'ms',
+             dato('Inicio estimado', x['inicio'].strftime('%d/%m/%Y · %H:%M')),
+             dato('Escuchas', x['escuchas']),
+             dato('Fin observado', x['fin'].strftime('%d/%m/%Y · %H:%M')))
+        for x in r['sesiones_por_tiempo']],
+        'Las cinco sesiones con más tiempo musical. La duración excluye pausas.'))
     series.append(serie('Maratones más largos', [
         fila(str(x['desde'].astimezone(zona).date()), x['tiempo_ms'], 'ms',
              dato('Escuchas', x['escuchas']),
@@ -354,21 +443,49 @@ def _records(r, zona):
     return seccion('Récords', series)
 
 
+def _primeros_descubrimientos(eventos, descripciones, zona):
+    primeras = {}
+    for evento in eventos:
+        if not evento.valido:
+            continue
+        dia = fecha_local(evento, zona)
+        for artista in descripciones[evento.cancion]['artistas']:
+            primeras.setdefault(artista['id'], (dia, artista['nombre']))
+    filas = [fila(nombre, dia, 'fecha') for dia, nombre in
+             sorted(primeras.values(), key=lambda x: (x[0], x[1]))[:100]]
+    return serie('Primeros descubrimientos', filas,
+                 'Artistas ordenados por su primera escucha válida observada.')
+
+
 def _logros(datos):
     ganados, pendientes = [], []
     for x in datos['logros']:
+        clase = x.get('clase', 'normal')
+        oculto = not x['desbloqueado'] and clase != 'normal'
+        clave = x.get('id')
+        familia, icono, nivel = PRESENTACION_LOGROS.get(clave, ('Otros hitos', 'estrella', 1))
         if x['desbloqueado']:
-            ganados.append(fila(x['titulo'], x['fecha'], 'fecha', dato('Clase', x['clase']),
-                                dato('Recompensas', ', '.join(x['recompensas'].values()) or None)))
-        elif x.get('pista'):
-            pendientes.append(fila(x['titulo'], 'Secreto', 'numero', dato('Pista', x['pista'])))
+            titulo = str(x.get('titulo', 'Logro'))
+            entrada = fila(titulo, x['fecha'], 'fecha',
+                           dato('Recompensas', ', '.join(x['recompensas'].values()) or None))
+            actualizacion = {'icono': icono, 'nivel': nivel, 'familia': familia,
+                             'clase': clase, 'estado': 'conseguido'}
+            if clave in FIGURAS_LOGROS:
+                actualizacion['figura'] = FIGURAS_LOGROS[clave]
+            ganados.append(entrada.model_copy(update=actualizacion))
+        elif oculto:
+            entrada = fila('Por descubrir', 'Por descubrir', 'numero')
+            pendientes.append(entrada.model_copy(update={'icono': 'candado', 'clase': 'secreto',
+                                                         'estado': 'pendiente'}))
         else:
-            pendientes.append(fila(x['titulo'], f"{x['progreso']} / {x['meta']}", "numero"))
-    ganados.sort(key=lambda f: f.valor, reverse=True)
+            titulo = str(x.get('titulo', 'Logro'))
+            entrada = fila(titulo, f"{x['progreso']} / {x['meta']}", 'numero')
+            pendientes.append(entrada.model_copy(update={'icono': icono, 'nivel': nivel,
+                                                         'familia': familia, 'clase': clase,
+                                                         'estado': 'pendiente'}))
     return seccion('Logros', [
-        serie('Conseguidos', ganados,
-              'Los ultrasecretos son extras y no cuentan para completar la colección.'),
-        serie('Pendientes', pendientes, 'Progreso actual y pistas para los logros secretos.'),
+        serie('Conseguidos', ganados, 'Los extras son ultrasecretos y no cuentan para completar la colección.'),
+        serie('Pendientes', pendientes, 'Progreso actual de las metas visibles.'),
     ])
 
 
@@ -384,14 +501,15 @@ def construir_panel():
     incorporar_primeras_escuchas(eventos, descripciones, zona)
     desde, hasta = fecha_local(eventos[0], zona), fecha_local(eventos[-1], zona)
     perfil = construir_perfil(eventos, descripciones, zona, hasta, None, identidad_vacia())
+    perfiles_anuales = construir_perfiles_anuales_web(eventos, descripciones, zona, hasta)
     cap = obtener_capsula(eventos, descripciones, zona, hasta)
     diagnostico = obtener_diagnostico_calidad()
-    sesiones = obtener_sesiones(eventos, seleccion, zona, None, hasta, LIMITE)
-    albumes = obtener_albumes(eventos, seleccion, descripciones, {}, zona, 50)
-    rankings = obtener_rankings(seleccion, descripciones, zona, (hasta-desde).days+1, LIMITE)
-    tendencias = obtener_tendencias(eventos, seleccion, descripciones, zona, hasta, 8)
+    rankings = obtener_rankings(seleccion, descripciones, zona, (hasta-desde).days+1,
+                                LIMITE, limite_favoritos=100)
+    tendencias = obtener_tendencias(eventos, seleccion, descripciones, zona, hasta, 5,
+                                    limite_etapas=100)
     diversidad = obtener_diversidad(seleccion, descripciones, zona, LIMITE)
-    records = obtener_records(eventos, seleccion, descripciones, zona, LIMITE)
+    records = obtener_records(eventos, seleccion, descripciones, zona, 5)
     evaluacion = evaluar_logros(eventos, descripciones, zona, {})
     logros = mostrar_logros(evaluacion['encontrados'], evaluacion['progreso'], hasta)
     coleccion = logros['coleccion']
@@ -413,21 +531,26 @@ def construir_panel():
     canciones = {d['cancion']['id']: d['cancion']['nombre'] for d in descripciones.values()}
     areas = {'musicbrainz:' + area['mbid']: area.get('nombre') for c in fichas.values()
              for e in c['entidades'].values() if (area := e.get('begin_area')) and area.get('mbid')}
+    perfil_seccion = _perfil(perfil, calidad, diagnostico, cap,
+                             _cobertura_catalogo(eventos, fichas))
+    tendencias_seccion = _tendencias(tendencias)
+    tendencias_seccion.series.append(_primeros_descubrimientos(eventos, descripciones, zona))
     return PanelMusical(
         version=1,
         generado=datetime.now(timezone.utc), desde=desde, hasta=hasta, zona=zona.key,
         total=diagnostico['conteos']['total'],
         perfil=(perfil['arquetipo_principal'] or {}).get('nombre', 'Perfil en formación'),
         secundario=(perfil['arquetipo_secundario'] or {}).get('nombre'),
-        destacados=[dato('Sesiones', sesiones['totales_grupos']['sesion']),
+        destacados=[dato('Escuchas válidas', perfil['evidencia']['escuchas_validas']),
                     dato('Bucles', perfil['evidencia']['bucles']),
                     dato('Logros', f"{coleccion['obtenidos']}/{coleccion['total']}")],
         calendario=calendario,
+        perfiles_anuales=perfiles_anuales,
         secciones=[
-            _perfil(perfil, calidad, diagnostico, cap, _cobertura_catalogo(eventos, fichas)),
-            _sesiones(sesiones),
-            _albumes(albumes, artistas), _rankings(rankings), _tendencias(tendencias, sesiones),
-            _diversidad(diversidad, artistas, canciones, areas), _records(records, zona),
+            seccion('Perfil', perfil_seccion.series +
+                    _diversidad(diversidad, artistas, canciones, areas).series +
+                    _records(records, zona).series),
+            _rankings(rankings), tendencias_seccion,
             _logros(logros),
             seccion('Calendario', [
                 serie('Actividad mensual', meses[::-1], 'Escuchas válidas por mes.'),
@@ -446,12 +569,34 @@ def publicar():
 
     anterior = huella()
     panel = construir_panel()
+    resumen = obtener_estadisticas_generales(limite_top=1)
+    total_actual = resumen.get('totales', {}).get('reproducciones')
+    if total_actual is not None and panel.total != total_actual:
+        raise ValueError('El origen cambió mientras se preparaba el informe; vuelve a generarlo.')
+    rangos = resumen.get('rango_disponible') or {}
+    try:
+        catalogo_hash = huella_catalogo_actual()
+    except Exception:  # pylint: disable=broad-exception-caught
+        catalogo_hash = None
+    panel = panel.model_copy(update={
+        'tiempo_ms_total': resumen.get('tiempos_ms', {}).get('total'),
+        'resumen_desde': rangos.get('desde'),
+        'resumen_hasta': rangos.get('hasta'),
+        'origen_hash': origen_hash(),
+        'catalogo_hash': catalogo_hash,
+    })
     contenido = panel.model_dump_json(exclude_none=True).encode('utf-8')
     if len(contenido) > MAX_BYTES:
         raise ValueError('El informe supera el tamaño admitido.')
+    panel_validado = PanelMusical.model_validate_json(contenido)
+    if total_actual is not None and panel_validado.total != total_actual:
+        raise ValueError('El informe no coincide con el resumen actual de la API.')
     guardar_atomico(ruta, contenido, anterior, huella)
     print(f'Panel generado hasta {panel.hasta} · {len(panel.secciones)} secciones · '
           f'{len(contenido)} bytes')
+    return {'estado': 'listo', 'generado': panel.generado.isoformat(),
+            'desde': panel.desde.isoformat(), 'hasta': panel.hasta.isoformat(),
+            'total': panel.total, 'bytes': len(contenido)}
 
 
 if __name__ == '__main__':

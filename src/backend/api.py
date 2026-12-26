@@ -6,23 +6,25 @@ from typing import Any, Callable, Dict, Literal
 #--| Terceros
 import psycopg2
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
-from src.backend.analisis.catalogos import listar_artistas, listar_canciones
+from src.backend.analisis.albumes import obtener_estadisticas_album
+from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
+from src.backend.analisis.tendencias import obtener_tendencias_historicas
 from src.backend.conexdb import verificar_conexion
 from src.backend.contratos_api import (
-    EstadisticasArtista, EstadisticasCancion, PaginaArtistas, PaginaCanciones,
-    ResumenGeneral, ResumenTemporal,
+    EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes, PaginaArtistas, PaginaCanciones,
+    ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
 from src.backend.limites_api import limites_api
-from src.backend.panel_web import leer_panel
+from src.backend.panel_web import inspeccionar_panel, leer_panel
 from src.backend.seguridad_api import CLIENTES_API, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -90,9 +92,16 @@ def analisis_general(
     def resumen():
         datos = obtener_estadisticas_generales(limite_top=limite_top)
         if settings.IW_PANEL_WEB and CLIENTES_API:
-            panel = leer_panel(datos['totales']['reproducciones'])
+            estado = inspeccionar_panel(datos)
+            panel = leer_panel(datos) if estado.get('estado') == 'listo' else None
             if panel:
                 datos['panel'] = panel
+            else:
+                datos['panel_estado'] = {
+                    'estado': estado.get('estado') if estado.get('estado') != 'listo' else 'desactualizado',
+                    'motivo': (estado.get('motivo') if estado.get('estado') != 'listo'
+                               else 'El informe cambió durante la lectura; vuelve a intentarlo.'),
+                }
         return datos
 
     return _consultar_bd(resumen)
@@ -108,6 +117,7 @@ def analisis_temporal(
         granularidad: Literal['mes', 'dia'] = Query(default='mes'),
         id_artista: int | None = Query(default=None, ge=1, le=MAX_ENTERO_BD),
         id_cancion: int | None = Query(default=None, ge=1, le=MAX_ENTERO_BD),
+        id_album: int | None = Query(default=None, ge=1, le=MAX_ENTERO_BD),
         limite_top: int = Query(default=10, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve tendencias y rankings para un intervalo inclusivo."""
     if desde is not None and hasta is not None and desde > hasta:
@@ -120,10 +130,10 @@ def analisis_temporal(
             status_code=422,
             detail='Indica ambas fechas o deja ambas sin especificar.',
         )
-    if id_artista is not None and id_cancion is not None:
+    if sum(value is not None for value in (id_artista, id_cancion, id_album)) > 1:
         raise HTTPException(
             status_code=422,
-            detail='Filtra por artista o por canción, no por ambos.',
+            detail='Filtra por un artista, canción o álbum, no por más de uno.',
         )
     if granularidad == 'dia':
         if desde is None or hasta is None:
@@ -142,15 +152,45 @@ def analisis_temporal(
             status_code=422,
             detail='El agrupamiento mensual admite intervalos de hasta 20 anos.',
         )
-    return _consultar_bd(
-        lambda: obtener_estadisticas_temporales(
-            desde=desde,
-            hasta=hasta,
-            granularidad=granularidad,
-            id_artista=id_artista,
-            id_cancion=id_cancion,
-            limite_top=limite_top,
-        ))
+    parametros = {'desde': desde, 'hasta': hasta, 'granularidad': granularidad,
+                  'id_artista': id_artista, 'id_cancion': id_cancion,
+                  'limite_top': limite_top}
+    if id_album is not None:
+        parametros['id_album'] = id_album
+    return _consultar_bd(lambda: obtener_estadisticas_temporales(**parametros))
+
+
+@app.get('/api/v1/analisis/tendencias',
+         responses={200: {'model': TendenciasHistoricas}}, dependencies=[
+             Depends(requerir_permiso('analisis:general'))])
+def analisis_tendencias(
+        request: Request,
+        categoria: Literal['artistas', 'canciones', 'albumes'] = Query(),
+        dias: int = Query(),
+        hasta: date = Query()) -> Dict[str, Any]:
+    """Compara dos ventanas agregadas cuando Mi Wrapped está autorizado."""
+    permitidos = {'categoria', 'dias', 'hasta'}
+    recibidos = request.query_params.multi_items()
+    claves = [clave for clave, _ in recibidos]
+    if any(clave not in permitidos for clave in claves) or len(claves) != len(set(claves)):
+        raise HTTPException(status_code=422,
+                            detail='Parámetros desconocidos o repetidos.')
+    if dias not in (7, 30, 90, 365):
+        raise HTTPException(status_code=422, detail='La duración debe ser 7, 30, 90 o 365 días.')
+    if not settings.IW_PANEL_WEB or not CLIENTES_API:
+        raise HTTPException(status_code=404, detail='Tendencias privadas no disponibles.')
+
+    def consultar():
+        resumen = obtener_estadisticas_generales(limite_top=1)
+        if not leer_panel(resumen):
+            return None
+        return obtener_tendencias_historicas(categoria, dias, hasta, 5)
+
+    resultado = _consultar_bd(consultar)
+    if resultado is None:
+        raise HTTPException(status_code=503,
+                            detail='Mi Wrapped no está disponible o requiere actualizarse.')
+    return resultado
 
 
 #----| Catalogo paginado de artistas
@@ -179,6 +219,17 @@ def canciones(
         lambda: listar_canciones(busqueda=buscar,
                                  limite=limite,
                                  desplazamiento=desplazamiento))
+
+
+@app.get('/api/v1/albumes', responses={200: {'model': PaginaAlbumes}}, dependencies=[
+    Depends(requerir_permiso('albumes:listar'))])
+def albumes(
+        buscar: str = Query(default='', max_length=100),
+        limite: int = Query(default=50, ge=1, le=100),
+        desplazamiento: int = Query(default=0, ge=0, le=MAX_ENTERO_BD)) -> Dict[str, Any]:
+    """Busca álbumes confirmados para abrir sus estadísticas."""
+    return _consultar_bd(lambda: listar_albumes(busqueda=buscar, limite=limite,
+                                                desplazamiento=desplazamiento))
 
 
 #----| Analisis individual de artista
@@ -210,6 +261,22 @@ def estadisticas_cancion(
         lambda: obtener_estadisticas_cancion(id_cancion=id_cancion))
     if not datos:
         raise HTTPException(status_code=404, detail='Cancion no encontrada.')
+    return datos
+
+
+@app.get('/api/v1/albumes/{id_album}/estadisticas',
+         responses={200: {'model': EstadisticasAlbum}},
+         dependencies=[Depends(requerir_permiso('albumes:estadisticas'))])
+def estadisticas_album(
+        id_album: int = Path(ge=1, le=MAX_ENTERO_BD),
+        limite_canciones: int = Query(default=20, ge=1, le=100),
+        desplazamiento_canciones: int = Query(default=0, ge=0, le=MAX_ENTERO_BD)) -> Dict[str, Any]:
+    """Devuelve estadísticas históricas de un álbum confirmado."""
+    datos = _consultar_bd(lambda: obtener_estadisticas_album(
+        id_album=id_album, limite_canciones=limite_canciones,
+        desplazamiento_canciones=desplazamiento_canciones))
+    if not datos:
+        raise HTTPException(status_code=404, detail='Álbum no encontrado.')
     return datos
 
 

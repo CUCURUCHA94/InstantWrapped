@@ -1,10 +1,13 @@
 """Contrato y lectura acotada del informe que el propietario prepara para la web."""
+import hashlib
+import json
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from config.settings import settings
+from src.backend.conexdb import gestionar_conexion
 
 MAX_BYTES = 1_500_000
 
@@ -25,6 +28,28 @@ class Dato(Modelo):
 class Fila(Dato):
     """Elemento de una clasificación con información desplegable."""
     detalles: list[Dato] = Field(default_factory=list, max_length=40)
+    icono: Literal['nota', 'disco', 'disco_abierto', 'microfono', 'calendario', 'auriculares',
+                   'llama', 'estrella', 'onda', 'globo', 'duo', 'grupo', 'sesion', 'luna',
+                   'sol', 'candado', 'album', 'artista', 'reloj', 'coleccion', 'secreto'] | None = None
+    nivel: int | Literal['bronce', 'plata', 'oro', 'secreto'] | None = None
+    familia: Literal['Canciones', 'Artistas', 'Álbumes', 'Géneros', 'Décadas', 'Orígenes',
+                     'Colaboraciones', 'Álbumes completos', 'Reencuentros', 'Extras',
+                     'Días escuchados', 'Meses escuchados', 'Años escuchados', 'Rachas',
+                     'Tiempo', 'Una canción', 'Un artista', 'Artistas en un día',
+                     'Canciones por sesión', 'Noches', 'Madrugadas', 'Fines de semana',
+                     'Otros hitos'] | None = None
+    clase: Literal['normal', 'secreto', 'ultrasecreto'] | None = None
+    figura: Literal['especial_a', 'especial_b', 'especial_c', 'especial_d', 'especial_e',
+                    'especial_f', 'especial_g', 'especial_h', 'extra_a', 'extra_b'] | None = None
+    estado: Literal['conseguido', 'pendiente'] | None = None
+
+    @field_validator('nivel')
+    @classmethod
+    def nivel_en_rango(cls, valor):
+        """Conserva etiquetas v1 antiguas y limita los nuevos siete niveles."""
+        if isinstance(valor, int) and not 1 <= valor <= 7:
+            raise ValueError('nivel fuera del rango permitido')
+        return valor
 
 
 class Serie(Modelo):
@@ -51,6 +76,37 @@ class Dia(Modelo):
     regresos: int
 
 
+IndicadorAnual = Literal['exploracion', 'fidelidad', 'diversidad', 'nostalgia',
+                         'constancia', 'repeticion']
+
+
+class EvidenciaAnual(Modelo):
+    """Cobertura agregada necesaria para leer los indicadores anuales."""
+
+    escuchas_validas: int
+    dias_activos: int
+    dias_observables: int
+    escuchas_previas: int
+    dias_previos: int
+    historial_previo_90_dias: bool
+    historial_anterior_365_dias: bool
+
+
+class PerfilAnual(Modelo):
+    """Resumen agregado de un año, sin eventos ni identificadores de escucha."""
+
+    anio: int
+    desde: date
+    hasta: date
+    perfil: str
+    secundario: str | None = None
+    indicadores: dict[IndicadorAnual, float | None]
+    disponibles: list[IndicadorAnual] = Field(max_length=6)
+    evidencia: EvidenciaAnual
+    avisos: list[str] = Field(default_factory=list, max_length=8)
+    hechos: list[str] = Field(default_factory=list, max_length=2)
+
+
 class PanelMusical(Modelo):
     """Versión publicada del informe de todo el historial."""
     version: Literal[1]
@@ -64,6 +120,12 @@ class PanelMusical(Modelo):
     destacados: list[Dato] = Field(max_length=6)
     secciones: list[Seccion] = Field(min_length=1, max_length=12)
     calendario: list[Dia] = Field(max_length=3660)
+    perfiles_anuales: list[PerfilAnual] | None = Field(default=None, max_length=100)
+    tiempo_ms_total: int | None = None
+    resumen_desde: date | None = None
+    resumen_hasta: date | None = None
+    origen_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    catalogo_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
 
 
 def ruta_panel():
@@ -71,18 +133,107 @@ def ruta_panel():
     return settings.DATA_DIR / 'panel' / 'musica-v1.json'
 
 
-def leer_panel(total: int) -> dict | None:
-    """No servir un fichero incompleto, de otra versión o con otro total."""
+def origen_hash() -> str:
+    """Identifica la base local sin almacenar ni publicar credenciales."""
+    origen = '|'.join(str(valor) for valor in (
+        settings.DB_HOST, settings.DB_PORT, settings.DB_NAME))
+    return hashlib.sha256(origen.encode('utf-8')).hexdigest()
+
+
+def huella_catalogo_actual() -> str:
+    """Resume las dimensiones y vínculos que afectan a los paneles."""
+    consultas = (
+        ('canciones', 'SELECT id_cancion, uri_original, nombre, nombre_album '
+         'FROM analisis.dim_cancion ORDER BY id_cancion'),
+        ('artistas', 'SELECT id_artista, nombre FROM analisis.dim_artista ORDER BY id_artista'),
+        ('creditos', 'SELECT id_cancion, id_artista FROM analisis.artista_cancion '
+         'ORDER BY id_cancion, id_artista'),
+        ('albumes', 'SELECT id_album, nombre, spotify_uri, tipo_album, fecha_lanzamiento '
+         'FROM analisis.dim_album ORDER BY id_album'),
+        ('album_artista', 'SELECT id_album, id_artista FROM analisis.album_artista '
+         'ORDER BY id_album, id_artista'),
+        ('spotify', "SELECT clave, estado, aplicada, respuesta #>> '{album,name}', "
+         "respuesta #>> '{album,release_date}', respuesta #>> '{album,album_type}' "
+         "FROM cache_spotify.peticion WHERE tipo = 'track' ORDER BY clave"),
+    )
+    huella = hashlib.sha256()
+    with gestionar_conexion() as conexion:
+        with conexion.cursor() as cursor:
+            for tabla, consulta in consultas:
+                cursor.execute(consulta)
+                huella.update(tabla.encode('utf-8') + b'\0')
+                for fila in cursor:
+                    huella.update(json.dumps(fila, ensure_ascii=False, default=str,
+                                             separators=(',', ':')).encode('utf-8') + b'\n')
+    return huella.hexdigest()
+
+
+def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
+    """Describe el archivo y su vigencia sin devolver contenido personal."""
     if not settings.IW_PANEL_WEB:
+        return {'estado': 'desactivado', 'motivo': 'La lectura web del informe está desactivada.'}
+    try:
+        with ruta_panel().open('rb') as archivo:
+            contenido = archivo.read(MAX_BYTES + 1)
+    except FileNotFoundError:
+        return {'estado': 'ausente', 'motivo': 'No existe un informe preparado.'}
+    except OSError:
+        return {'estado': 'ausente', 'motivo': 'No se pudo leer el informe.'}
+    if len(contenido) > MAX_BYTES:
+        return {'estado': 'demasiado_grande', 'motivo': 'El informe supera el límite local.'}
+    try:
+        panel = PanelMusical.model_validate_json(contenido)
+    except ValueError:
+        return {'estado': 'contrato_invalido', 'motivo': 'El informe no cumple el contrato v1.'}
+
+    if isinstance(resumen, int):
+        resumen = {'totales': {'reproducciones': resumen}}
+    resumen = resumen or {}
+    totales = resumen.get('totales') or {}
+    tiempos = resumen.get('tiempos_ms') or {}
+    rango = resumen.get('rango_disponible') or {}
+    if 'reproducciones' in totales and panel.total != totales['reproducciones']:
+        return {'estado': 'desactualizado', 'motivo': 'El total no coincide con el resumen actual.'}
+    if panel.tiempo_ms_total is not None and 'total' in tiempos and panel.tiempo_ms_total != tiempos['total']:
+        return {'estado': 'desactualizado', 'motivo': 'El tiempo total no coincide con el resumen actual.'}
+    if panel.resumen_desde is not None and rango.get('desde') is not None and panel.resumen_desde != rango['desde']:
+        return {'estado': 'desactualizado', 'motivo': 'El inicio del historial cambió.'}
+    if panel.resumen_hasta is not None and rango.get('hasta') is not None and panel.resumen_hasta != rango['hasta']:
+        return {'estado': 'desactualizado', 'motivo': 'El cierre del historial cambió.'}
+    if panel.origen_hash and panel.origen_hash != origen_hash():
+        return {'estado': 'desactualizado', 'motivo': 'El informe procede de otra base local.'}
+
+    verificacion = ('comprobada' if (
+        'reproducciones' in totales and 'total' in tiempos
+        and rango.get('desde') is not None and rango.get('hasta') is not None
+        and panel.catalogo_hash is not None) else 'sin verificar')
+    if panel.catalogo_hash:
+        try:
+            if panel.catalogo_hash != huella_catalogo_actual():
+                return {'estado': 'desactualizado', 'motivo': 'El catálogo cambió después de generar el informe.'}
+        except Exception:  # pylint: disable=broad-exception-caught
+            verificacion = 'sin verificar'
+    return {
+        'estado': 'listo', 'motivo': 'Informe válido y compatible con el origen local.',
+        'verificacion': verificacion, 'generado': panel.generado.isoformat(),
+        'desde': panel.desde.isoformat(), 'hasta': panel.hasta.isoformat(),
+        'total': panel.total,
+    }
+
+
+def leer_panel(resumen: dict | int | None = None) -> dict | None:
+    """No sirve informes inválidos, de otra base o con datos desactualizados."""
+    if inspeccionar_panel(resumen).get('estado') != 'listo':
         return None
     try:
         with ruta_panel().open('rb') as archivo:
             contenido = archivo.read(MAX_BYTES + 1)
-        if len(contenido) > MAX_BYTES:
-            return None
-        panel = PanelMusical.model_validate_json(contenido)
-        if panel.total == total:
-            return panel.model_dump(mode='json', exclude_none=True)
+            if len(contenido) > MAX_BYTES:
+                return None
+            panel = PanelMusical.model_validate_json(contenido)
+            return panel.model_dump(mode='json', exclude_none=True, exclude={
+                'tiempo_ms_total', 'resumen_desde', 'resumen_hasta',
+                'origen_hash', 'catalogo_hash',
+            })
     except (OSError, ValueError):
-        pass
-    return None
+        return None
