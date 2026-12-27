@@ -74,15 +74,15 @@ def test_fechas_de_fila_se_normalizan_antes_del_contrato():
 
 
 def test_logros_publica_tarjetas_con_tier_y_oculta_identidad_secreta():
-    """Las familias y colores vienen del catálogo y los secretos pendientes no filtran pistas."""
+    """Las familias y colores vienen del catálogo y los secretos pendientes solo muestran la pista."""
     datos = generar_panel._logros({'logros': [
-        {'id': 'cinco_albumes', 'desbloqueado': False, 'clase': 'secreto', 'titulo': 'Nombre privado',
+        {'id': 'hora_2222', 'desbloqueado': False, 'clase': 'secreto', 'titulo': 'Nombre privado',
          'pista': 'Pista identificadora', 'progreso': 0, 'meta': 1},
-        {'id': 'primera_cancion', 'desbloqueado': False, 'clase': 'normal', 'titulo': 'Primera canción',
+        {'id': 'cancion_01', 'desbloqueado': False, 'clase': 'normal', 'titulo': 'Primera canción',
          'progreso': 2, 'meta': 10},
-        {'id': 'racha_siete', 'desbloqueado': True, 'clase': 'normal', 'titulo': 'Siete días seguidos',
+        {'id': 'racha_02', 'desbloqueado': True, 'clase': 'normal', 'titulo': 'Siete días seguidos',
          'fecha': '2026-01-01', 'recompensas': {}},
-        {'id': 'redescubrimiento', 'desbloqueado': True, 'clase': 'secreto', 'titulo': 'Reencuentro',
+        {'id': 'hora_espejo', 'desbloqueado': True, 'clase': 'secreto', 'titulo': 'Reencuentro',
          'fecha': '2026-01-02', 'recompensas': {'titulo': 'nostálgico'}},
         {'id': 'dia_bisiesto', 'desbloqueado': True, 'clase': 'ultrasecreto', 'titulo': 'Día bisiesto',
          'fecha': '2024-02-29', 'recompensas': {'insignia': 'bisiesto'}},
@@ -99,10 +99,10 @@ def test_logros_publica_tarjetas_con_tier_y_oculta_identidad_secreta():
     secreto = next(item for item in obtenidos if item.nombre == 'Reencuentro')
     extra = next(item for item in obtenidos if item.nombre == 'Día bisiesto')
     assert (racha.icono, racha.nivel, racha.familia, racha.estado) == ('llama', 2, 'Rachas', 'conseguido')
-    assert (secreto.clase, secreto.figura, secreto.estado) == ('secreto', 'especial_a', 'conseguido')
+    assert (secreto.clase, secreto.figura, secreto.estado) == ('secreto', 'especial_b', 'conseguido')
     assert (extra.clase, extra.figura, extra.estado) == ('ultrasecreto', 'extra_a', 'conseguido')
     salida = datos.model_dump_json()
-    assert 'Nombre privado' not in salida and 'Pista identificadora' not in salida
+    assert 'Nombre privado' not in salida and 'Pista identificadora' in salida
 
 
 def test_catalogo_cambiado_marca_informe_obsoleto(informe, monkeypatch):

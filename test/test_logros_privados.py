@@ -19,7 +19,7 @@ def _regla(ident, metrica='canciones', periodo='dia', unidad='maximo', meta=3,
     """Crea reglas de prueba sin usar el catálogo del propietario."""
     return {'id': ident, 'clase': clase, 'titulo': 'Prueba ' + ident,
             'metrica': metrica, 'periodo': periodo, 'unidad': unidad, 'meta': meta,
-            'umbral': umbral, 'recompensas': {'avatar': 'prueba'},
+            'explicacion': 'Meta local alcanzada', 'umbral': umbral, 'recompensas': {'avatar': 'prueba'},
             'pista': 'Pista de prueba' if clase == 'secreto' else None}
 
 
@@ -51,7 +51,8 @@ def test_lectura_y_validacion_catalogo(tmp_path):
     regla = _regla('prueba_local')
     _escribir(ruta, [regla])
     assert leer_logros_privados(ruta)['prueba_local'] == regla
-    for reglas in ([regla, regla], [{**regla, 'id': 'primera_cancion'}],
+    for reglas in ([regla, regla], [{**regla, 'id': 'cancion_01'}],
+                  [{**regla, 'explicacion': ''}],
                   [{**regla, 'meta': True}], [{**regla, 'metrica': 'desconocida'}],
                   [{**regla, 'unidad': 'periodos', 'umbral': 0}],
                   [{**regla, 'metrica': 'racha', 'periodo': 'dia'}],
@@ -130,7 +131,7 @@ def test_volumen_alto_es_posible_sin_solapamientos(tmp_path):
 
 
 def test_actualizar_con_catalogo_local_es_idempotente(tmp_path, monkeypatch):
-    """La identidad guarda recompensas locales y conserva las ya concedidas."""
+    """El logro local guarda la explicación sin conceder una recompensa de inventario."""
     ruta = tmp_path / 'logros_privados.json'
     _escribir(ruta, [_regla('local_prueba', meta=2, clase='ultrasecreto')])
     eventos, descripciones = _datos(2)
@@ -144,4 +145,5 @@ def test_actualizar_con_catalogo_local_es_idempotente(tmp_path, monkeypatch):
     segundo = perfil_personal.ejecutar_identidad('actualizar', identidad, zona='UTC')
     assert primero['logros_nuevos'] > 0 and segundo['logros_nuevos'] == 0
     datos, _ = leer_identidad(identidad)
-    assert datos['logros']['local_prueba']['recompensas'] == {'avatar': 'prueba'}
+    assert datos['logros']['local_prueba']['recompensas'] == {}
+    assert datos['logros']['local_prueba']['explicacion'] == 'Meta local alcanzada'

@@ -71,16 +71,19 @@ def test_logros_ocultan_secretos_y_conservan_evidencia():
     evaluacion = evaluar_logros(eventos, descripciones, ZONA, {})
     vista = mostrar_logros(evaluacion['encontrados'], evaluacion['progreso'], date(2024, 3, 31))
     filas = {f['id']: f for f in vista['logros']}
-    assert filas['cinco_artistas']['fecha'] == '2024-02-24'
-    assert filas['redescubrimiento']['desbloqueado']
-    assert 'dia_bisiesto' in filas and 'estreno' in filas
+    assert filas['artista_01']['fecha'] == '2024-02-29'
+    antes = evaluar_logros(eventos[:10], descripciones, ZONA, {})
+    assert antes['progreso']['artista_01'] == 9
+    assert 'artista_01' not in antes['encontrados']
+    assert filas['retorno_01']['progreso'] == 1 and not filas['retorno_01']['desbloqueado']
+    assert filas['dia_bisiesto']['desbloqueado'] and filas['estreno_01']['desbloqueado']
     total = sum(clase != 'ultrasecreto' for clase, *_ in CATALOGO.values())
     assert vista['coleccion']['total'] == total
     assert vista['coleccion']['obtenidos'] <= total
     vacia = evaluar_logros([], descripciones, ZONA, {})
     inicial = mostrar_logros({}, vacia['progreso'], date(2023, 1, 1))
-    secretos = [f for f in inicial['logros'] if f['clase'] == 'secreto']
-    assert all('pista' in f and 'progreso' not in f for f in secretos)
+    secretos = [f for f in inicial['logros'] if f['clase'] == 'secreto' and f['id'] != 'ocultos_pendientes']
+    assert secretos and all('pista' in f and 'progreso' not in f for f in secretos)
     assert all(f['clase'] != 'ultrasecreto' for f in inicial['logros'])
 
 
@@ -90,26 +93,28 @@ def test_album_completo_exige_lista_y_grabaciones_distintas():
     album = canciones[1]['edicion']
     pistas = [canciones[i]['grabacion'] for i in (1, 2)]
     lista = {album: {'lista_completa': False, 'pistas': pistas}}
-    assert 'album_completo' not in evaluar_logros(
-        eventos, descripciones, ZONA, lista)['encontrados']
+    def progreso():
+        return evaluar_logros(eventos, descripciones, ZONA, lista)['progreso']['album_completo_01']
+
+    assert progreso() == 0
     lista[album]['lista_completa'] = True
-    logro = evaluar_logros(eventos, descripciones, ZONA, lista)['encontrados']['album_completo']
-    assert logro['fecha'] == '2024-02-21'
+    assert progreso() == 1
     lista[album]['pistas'] = [pistas[0], pistas[0]]
-    assert 'album_completo' not in evaluar_logros(
-        eventos, descripciones, ZONA, lista)['encontrados']
+    assert progreso() == 0
 
 
-def test_conservar_logros_no_revoca_recompensas_y_adelanta_fecha():
-    """Una importación tardía conserva el premio original."""
-    anterior = {'primera_cancion': {'fecha': '2024-02-20', 'clase': 'normal',
+def test_conservar_logros_adelanta_fecha_y_limpia_premios_antiguos():
+    """La fecha más antigua conserva su evidencia sin reactivar recompensas retiradas."""
+    anterior = {'genero_01': {'fecha': '2024-02-20', 'clase': 'normal',
         'titulo': 'Primera', 'recompensas': {'avatar': 'nota'}, 'contexto': {'id': 'a'}}}
     nuevo = deepcopy(anterior)
-    nuevo['primera_cancion'].update(fecha='2023-01-01', recompensas={'avatar': 'otro'},
+    nuevo['genero_01'].update(fecha='2023-01-01', recompensas={'avatar': 'otro'},
                                    contexto={'id': 'b'})
     resultado = conservar_logros(anterior, nuevo)
-    assert resultado['primera_cancion']['fecha'] == '2023-01-01'
-    assert resultado['primera_cancion']['recompensas'] == {'avatar': 'nota'}
+    assert resultado['genero_01']['fecha'] == '2023-01-01'
+    assert resultado['genero_01']['contexto'] == {'id': 'b'}
+    assert resultado['genero_01']['recompensas'] == {}
+    assert conservar_logros({'primera_cancion': anterior['genero_01']}, {}) == {}
     assert conservar_logros(resultado, {}) == resultado
 
 
@@ -239,12 +244,15 @@ def test_actualizar_es_idempotente_y_consultas_no_escriben(tmp_path, monkeypatch
     segundo = perfil_personal.ejecutar_identidad('actualizar', ruta, zona='UTC')
     assert primero['logros_nuevos'] > 0 and segundo['logros_nuevos'] == 0
     opciones = perfil_personal.OpcionesIdentidad(ranura='avatar', opcion='corchea')
+    with pytest.raises(ValueError, match='recompensa no está disponible'):
+        perfil_personal.ejecutar_identidad('equipar', ruta, zona='UTC', opciones=opciones)
+    opciones = perfil_personal.OpcionesIdentidad(ranura='avatar', opcion='nota')
     perfil_personal.ejecutar_identidad('equipar', ruta, zona='UTC', opciones=opciones)
-    assert leer_identidad(ruta)[0]['preferencias'][-1]['equipado']['avatar'] == 'corchea'
+    assert leer_identidad(ruta)[0]['preferencias'][-1]['equipado']['avatar'] == 'nota'
     opciones = perfil_personal.OpcionesIdentidad(fecha=date(2023, 1, 1))
     antiguos = perfil_personal.ejecutar_identidad('logros', ruta, zona='UTC', opciones=opciones)
-    assert all(f['id'] != 'cinco_artistas' or not f['desbloqueado'] for f in antiguos['logros'])
-    assert all(f['clase'] != 'ultrasecreto' for f in antiguos['logros'])
+    assert not next(f for f in antiguos['logros'] if f['id'] == 'artista_01')['desbloqueado']
+    assert {f['id'] for f in antiguos['logros'] if f['clase'] == 'ultrasecreto'} == {'cambio_de_anio'}
     personal = perfil_personal.ejecutar_identidad('personalizacion', ruta, zona='UTC',
                                                    opciones=opciones)
     assert personal['equipado']['avatar'] == 'nota'
