@@ -8,7 +8,7 @@ from src.backend.analisis.album_spotify import (
     ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
 from src.backend.analisis.metricas import (
-    SECUENCIA_SQL, actividad_diaria, porcentaje, ratio,
+    COMPORTAMIENTO_SQL, SECUENCIA_SQL, actividad_diaria, porcentaje, ratio,
 )
 from src.backend.logs import logger_personalizado
 #----| Variables importantes
@@ -136,13 +136,7 @@ def _obtener_comportamiento_escucha(cursor,
     """Calcula total de saltos, finalizaciones completas e incognito del artista."""
     cursor.execute(
         """
-        SELECT
-            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos,
-            COUNT(*) FILTER (
-                WHERE ctx.reason_end IN ('trackdone', 'fwdbtn', 'endplay')
-                AND (ctx.skipped IS FALSE OR ctx.skipped IS NULL)
-            )::BIGINT AS finalizadas,
-            COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito
+        SELECT """ + COMPORTAMIENTO_SQL + """
         FROM analisis.reproduccion r
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto

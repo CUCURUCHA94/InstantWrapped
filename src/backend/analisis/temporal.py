@@ -9,7 +9,7 @@ from src.backend.analisis.album_spotify import (
     ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
 from src.backend.analisis.metricas import (
-    AGRUPAR_PLATAFORMAS_SQL, PATRONES_SQL, PLATAFORMAS_SQL, SECUENCIA_SQL,
+    AGRUPAR_PLATAFORMAS_SQL, COMPORTAMIENTO_SQL, PATRONES_SQL, PLATAFORMAS_SQL, SECUENCIA_SQL,
     actividad_diaria, porcentaje, porcentaje_repeticion, ratio,
 )
 
@@ -491,9 +491,7 @@ def _obtener_resumen_cancion_periodo(
             COALESCE(MIN(r.ms_played), 0)::BIGINT,
             MIN(r.ts),
             MAX(r.ts),
-            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT,
-            COUNT(*) FILTER (WHERE ctx.reason_end = 'trackdone')::BIGINT,
-            COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT
+            """ + COMPORTAMIENTO_SQL + """
         FROM analisis.reproduccion r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE r.id_cancion IN (

@@ -12,6 +12,10 @@ from psycopg2.extensions import parse_dsn
 import pytest
 
 from src.backend import conexdb
+from src.backend.analisis.albumes import obtener_estadisticas_album
+from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.canciones import obtener_estadisticas_cancion
+from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.analisis.artistas import _obtener_album_top
 from src.backend.analisis.artistas import _obtener_metricas_canciones
 from src.backend.analisis.canciones import _obtener_albumes_cancion
@@ -409,3 +413,31 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
             """)
             assert _obtener_albumes_distintos(cursor) == 1
         conexion.commit()
+
+
+@pytest.mark.usefixtures('postgres_personal')
+def test_criterios_fichas():
+    """Contrasta las fichas y los intervalos con motivos y saltos distintos."""
+    with conexdb.gestionar_conexion() as conexion, conexion.cursor() as cursor:
+        for hora, ms, fin, salto in [
+                ('00:03:10', 10000, 'trackdone', None),
+                ('00:04:20.001', 10000, 'trackdone', True),
+                ('00:05:00', None, 'fwdbtn', False),
+                ('00:05:01', 1000, 'endplay', False)]:
+            cursor.execute("""
+                INSERT INTO analisis.dim_contexto (reason_end, skipped)
+                VALUES (%s, %s) RETURNING id_contexto
+            """, (fin, salto))
+            cursor.execute("""
+                INSERT INTO analisis.reproduccion (ts, hash_evento, id_cancion, id_contexto, ms_played)
+                VALUES (%s, %s, 1, %s, %s)
+            """, ('2026-01-01 ' + hora, hora, cursor.fetchone()[0], ms))
+    pista = obtener_estadisticas_cancion(1)
+    artista = obtener_estadisticas_artistas(1)
+    periodo = obtener_estadisticas_temporales(id_cancion=1)
+    grupo = obtener_estadisticas_temporales(id_artista=1)['artista']
+    assert periodo['totales']['reproducciones'] == 7
+    for datos in (pista, periodo, periodo['cancion_periodo'], obtener_estadisticas_album(1)):
+        assert datos['patrones']['finalizadas'] == 4
+    for datos in (artista, grupo):
+        assert datos['patrones']['finalizaciones_totales'] == 4

@@ -2,6 +2,7 @@
 from typing import Any, Dict
 
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.metricas import COMPORTAMIENTO_SQL, ratio
 from src.backend.analisis.album_spotify import (
     ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
@@ -94,9 +95,7 @@ def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
                 """, (id_album, limite_canciones, desplazamiento_canciones))
             canciones = cursor.fetchall()
             cursor.execute(_pistas_album_cte() + """
-                SELECT COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT,
-                       COUNT(*) FILTER (WHERE ctx.reason_end = 'trackdone')::BIGINT,
-                       COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT
+                SELECT """ + COMPORTAMIENTO_SQL + """
                 FROM escuchas r
                 LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
                 """, (id_album,))
@@ -113,7 +112,7 @@ def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
                     'ultima_escucha': ultima},
         'tiempos_ms': {'total': tiempo, 'promedio': round(promedio, 2),
                        'maximo': maximo, 'minimo': minimo,
-                       'media_diaria': round(tiempo / dias, 2) if dias else 0.0},
+                       'media_diaria': ratio(tiempo, dias)},
         'mes_mas_escuchado': {'periodo': periodo, 'reproducciones': rep_mes,
                               'tiempo_ms': tiempo_mes},
         'tops': {'canciones': canciones, 'total_canciones': pistas,

@@ -7,7 +7,7 @@ from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.album_spotify import (
     ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
-from src.backend.analisis.metricas import SECUENCIA_SQL, porcentaje, ratio
+from src.backend.analisis.metricas import COMPORTAMIENTO_SQL, SECUENCIA_SQL, porcentaje, ratio
 from src.backend.logs import logger_personalizado
 #----| Variables importantes
 canciones_logger = logger_personalizado('CANCIONES', 'canciones.log')
@@ -188,13 +188,7 @@ def _obtener_comportamiento_escucha(
     """Obtiene saltos, reproducciones finalizadas y modo incógnito."""
     cursor.execute(
         """
-        SELECT
-            COALESCE(SUM(CASE WHEN ctx.skipped THEN 1 ELSE 0 END), 0)::BIGINT,
-            COALESCE(
-                SUM(CASE WHEN ctx.reason_end = 'trackdone' THEN 1 ELSE 0 END),
-                0
-            )::BIGINT,
-            COALESCE(SUM(CASE WHEN ctx.incognito THEN 1 ELSE 0 END), 0)::BIGINT
+        SELECT """ + COMPORTAMIENTO_SQL + """
         FROM analisis.reproduccion r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE r.id_cancion IN (

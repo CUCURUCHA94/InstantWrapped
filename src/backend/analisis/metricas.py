@@ -18,15 +18,19 @@ SECUENCIA_SQL = """
       ON vi.id_cancion = r.id_cancion
 """
 
-PATRONES_SQL = """
+FINALIZADA_SQL = "ctx.reason_end = 'trackdone' AND ctx.skipped IS NOT TRUE"
+COMPORTAMIENTO_SQL = f"""
+    COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos,
+    COUNT(*) FILTER (WHERE {FINALIZADA_SQL})::BIGINT AS finalizadas,
+    COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito
+"""
+
+PATRONES_SQL = f"""
     SELECT
         COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE)::BIGINT AS shuffle,
         COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS skipped,
         COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito,
-        COUNT(*) FILTER (
-            WHERE ctx.reason_end IN ('trackdone', 'fwdbtn', 'endplay')
-              AND (ctx.skipped IS FALSE OR ctx.skipped IS NULL)
-        )::BIGINT AS finalizadas
+        COUNT(*) FILTER (WHERE {FINALIZADA_SQL})::BIGINT AS finalizadas
     FROM analisis.reproduccion r
     LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
     WHERE TRUE
