@@ -73,3 +73,61 @@ def porcentaje_repeticion(reproducciones: int, distintas: int) -> float:
 def actividad_diaria(tiempo_ms: int, dias: int) -> Dict:
     """Resume el tiempo medio de los días con reproducciones."""
     return {'dias_activos': dias, 'media_diaria_ms': ratio(tiempo_ms, dias)}
+
+
+# Fragmentos internos fijos. Fechas, identificadores y límites viajan como parámetros.
+_RANKINGS = {
+    'canciones': ('c.nombre', 'vi.id_cancion_identidad', """
+        JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
+        JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
+    """),
+    'artistas': ('a.nombre', 'a.id_artista', """
+        JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
+        JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
+    """),
+}
+
+
+def ranking(cursor, entidad: str, medida: str, limite: int, condicion: str = '',
+            parametros: tuple = ()) -> list:
+    """Ordena canciones o artistas y conserva los desempates del historial."""
+    nombre, clave, union = _RANKINGS[entidad]
+    tiempo = 'COALESCE(SUM(r.ms_played), 0)'
+    total, desempate = {
+        'reproducciones': ('COUNT(*)', tiempo + ' DESC, '),
+        'tiempo_ms': (tiempo, ''),
+    }[medida]
+    cursor.execute(f"""
+        SELECT {nombre}, {total}::BIGINT AS total
+        FROM analisis.reproduccion r
+        {union} {condicion}
+        GROUP BY {clave}, {nombre}
+        ORDER BY total DESC, {desempate}{nombre} ASC, {clave} ASC
+        LIMIT %s
+    """, (*parametros, limite))
+    return cursor.fetchall()
+
+
+def momentos_escucha(cursor, condicion: str = '', parametros: tuple = ()) -> dict:
+    """Busca la primera hora, día y mes entre los que empatan en reproducciones."""
+    resultado = {}
+    for clave, valor, orden in (
+            ('hora_mas_escuchada', 'EXTRACT(HOUR FROM r.ts)::INT', '1'),
+            ('dia_semana_mas_escuchado', "TO_CHAR(r.ts, 'TMDay')", 'MIN(EXTRACT(ISODOW FROM r.ts))'),
+            ('mes_mas_activo', "TO_CHAR(r.ts, 'TMMonth')", 'MIN(EXTRACT(MONTH FROM r.ts))')):
+        cursor.execute(f"""
+            SELECT {valor}, COUNT(*)::BIGINT AS total
+            FROM analisis.reproduccion r {condicion}
+            GROUP BY 1
+            ORDER BY total DESC, {orden} ASC
+            LIMIT 1
+        """, parametros)
+        fila = cursor.fetchone()
+        resultado[clave] = fila[0] if fila else None
+    cursor.execute("""
+        SELECT COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) IN (6, 7))::BIGINT,
+               COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) NOT IN (6, 7))::BIGINT
+        FROM analisis.reproduccion r
+    """ + condicion, parametros)
+    resultado['finde'], resultado['entre_semana'] = cursor.fetchone() or (0, 0)
+    return resultado
