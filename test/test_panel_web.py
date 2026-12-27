@@ -1,5 +1,6 @@
 """Pruebas del informe agregado y de sus límites de publicación."""
 import json
+from unittest.mock import Mock
 from datetime import date, datetime, timezone
 
 import pytest
@@ -193,7 +194,18 @@ def test_opcional_por_cliente(informe, monkeypatch):
     monkeypatch.setattr(api, 'CLIENTES_API', {})
     assert 'panel' not in api.analisis_general(5)
     monkeypatch.setattr(api, 'CLIENTES_API', {'web': {}})
+    # Simula una publicación concurrente justo después de comprobar el origen.
+    def sustituir_informe():
+        nuevo = json.loads(informe.read_text(encoding='utf-8'))
+        nuevo['total'] = 999
+        informe.write_text(json.dumps(nuevo), encoding='utf-8')
+        return 'a' * 64
+
+    huella = Mock(side_effect=sustituir_informe)
+    monkeypatch.setattr(panel_web, 'huella_catalogo_actual', huella)
     assert api.analisis_general(5)['panel']['total'] == 2
+    huella.assert_called_once_with()
+    assert api.analisis_general(5)['panel_estado']['estado'] == 'desactualizado'
     monkeypatch.setattr(settings, 'IW_PANEL_WEB', False)
     assert 'panel' not in api.analisis_general(5)
     assert informe.is_file()

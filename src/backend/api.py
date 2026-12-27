@@ -25,7 +25,7 @@ from src.backend.contratos_api import (
 )
 from src.backend.logs import logger_personalizado
 from src.backend.limites_api import limites_api
-from src.backend.panel_web import inspeccionar_panel, leer_panel
+from src.backend.panel_web import leer_panel, respuesta_panel
 from src.backend.seguridad_api import CLIENTES_API, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -93,16 +93,7 @@ def analisis_general(
     def resumen():
         datos = obtener_estadisticas_generales(limite_top=limite_top)
         if settings.IW_PANEL_WEB and CLIENTES_API:
-            estado = inspeccionar_panel(datos)
-            panel = leer_panel(datos) if estado.get('estado') == 'listo' else None
-            if panel:
-                datos['panel'] = panel
-            else:
-                datos['panel_estado'] = {
-                    'estado': estado.get('estado') if estado.get('estado') != 'listo' else 'desactualizado',
-                    'motivo': (estado.get('motivo') if estado.get('estado') != 'listo'
-                               else 'El informe cambió durante la lectura; vuelve a intentarlo.'),
-                }
+            datos.update(respuesta_panel(datos))
         return datos
 
     return _consultar_bd(resumen)

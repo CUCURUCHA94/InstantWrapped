@@ -46,9 +46,6 @@ def test_api_general_informa_estado_seguro_de_panel_ausente(
     monkeypatch.setattr(modulo_api, 'obtener_estadisticas_generales', lambda **_: {
         'totales': {'reproducciones': 12},
     })
-    monkeypatch.setattr(modulo_api, 'inspeccionar_panel', lambda _: {
-        'estado': 'ausente', 'motivo': 'No existe un informe preparado.',
-    })
     headers = {'Authorization': 'Bearer ' + token}
     respuesta = cliente.get('/api/v1/analisis/general', headers=headers)
     assert respuesta.status_code == 200

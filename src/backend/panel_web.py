@@ -169,23 +169,23 @@ def huella_catalogo_actual() -> str:
     return huella.hexdigest()
 
 
-def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
-    """Describe el archivo y su vigencia sin devolver contenido personal."""
+def _cargar_panel(resumen: dict | int | None) -> tuple[dict, PanelMusical | None]:
+    """Valida la misma copia del informe que se usará para responder."""
     if not settings.IW_PANEL_WEB:
-        return {'estado': 'desactivado', 'motivo': 'La lectura web del informe está desactivada.'}
+        return {'estado': 'desactivado', 'motivo': 'La lectura web del informe está desactivada.'}, None
     try:
         with ruta_panel().open('rb') as archivo:
             contenido = archivo.read(MAX_BYTES + 1)
     except FileNotFoundError:
-        return {'estado': 'ausente', 'motivo': 'No existe un informe preparado.'}
+        return {'estado': 'ausente', 'motivo': 'No existe un informe preparado.'}, None
     except OSError:
-        return {'estado': 'ausente', 'motivo': 'No se pudo leer el informe.'}
+        return {'estado': 'ausente', 'motivo': 'No se pudo leer el informe.'}, None
     if len(contenido) > MAX_BYTES:
-        return {'estado': 'demasiado_grande', 'motivo': 'El informe supera el límite local.'}
+        return {'estado': 'demasiado_grande', 'motivo': 'El informe supera el límite local.'}, None
     try:
         panel = PanelMusical.model_validate_json(contenido)
     except ValueError:
-        return {'estado': 'contrato_invalido', 'motivo': 'El informe no cumple el contrato v1.'}
+        return {'estado': 'contrato_invalido', 'motivo': 'El informe no cumple el contrato v1.'}, None
 
     if isinstance(resumen, int):
         resumen = {'totales': {'reproducciones': resumen}}
@@ -194,15 +194,15 @@ def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
     tiempos = resumen.get('tiempos_ms') or {}
     rango = resumen.get('rango_disponible') or {}
     if 'reproducciones' in totales and panel.total != totales['reproducciones']:
-        return {'estado': 'desactualizado', 'motivo': 'El total no coincide con el resumen actual.'}
+        return {'estado': 'desactualizado', 'motivo': 'El total no coincide con el resumen actual.'}, None
     if panel.tiempo_ms_total is not None and 'total' in tiempos and panel.tiempo_ms_total != tiempos['total']:
-        return {'estado': 'desactualizado', 'motivo': 'El tiempo total no coincide con el resumen actual.'}
+        return {'estado': 'desactualizado', 'motivo': 'El tiempo total no coincide con el resumen actual.'}, None
     if panel.resumen_desde is not None and rango.get('desde') is not None and panel.resumen_desde != rango['desde']:
-        return {'estado': 'desactualizado', 'motivo': 'El inicio del historial cambió.'}
+        return {'estado': 'desactualizado', 'motivo': 'El inicio del historial cambió.'}, None
     if panel.resumen_hasta is not None and rango.get('hasta') is not None and panel.resumen_hasta != rango['hasta']:
-        return {'estado': 'desactualizado', 'motivo': 'El cierre del historial cambió.'}
+        return {'estado': 'desactualizado', 'motivo': 'El cierre del historial cambió.'}, None
     if panel.origen_hash and panel.origen_hash != origen_hash():
-        return {'estado': 'desactualizado', 'motivo': 'El informe procede de otra base local.'}
+        return {'estado': 'desactualizado', 'motivo': 'El informe procede de otra base local.'}, None
 
     verificacion = ('comprobada' if (
         'reproducciones' in totales and 'total' in tiempos
@@ -211,7 +211,7 @@ def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
     if panel.catalogo_hash:
         try:
             if panel.catalogo_hash != huella_catalogo_actual():
-                return {'estado': 'desactualizado', 'motivo': 'El catálogo cambió después de generar el informe.'}
+                return {'estado': 'desactualizado', 'motivo': 'El catálogo cambió después de generar el informe.'}, None
         except Exception:  # pylint: disable=broad-exception-caught
             verificacion = 'sin verificar'
     return {
@@ -219,22 +219,24 @@ def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
         'verificacion': verificacion, 'generado': panel.generado.isoformat(),
         'desde': panel.desde.isoformat(), 'hasta': panel.hasta.isoformat(),
         'total': panel.total,
-    }
+    }, panel
+
+
+def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
+    """Describe el archivo y su vigencia sin devolver contenido personal."""
+    return _cargar_panel(resumen)[0]
+
+
+def respuesta_panel(resumen: dict | int | None) -> dict:
+    """Expone solo el contenido público o el motivo de indisponibilidad."""
+    estado, panel = _cargar_panel(resumen)
+    if panel is None:
+        return {'panel_estado': estado}
+    return {'panel': panel.model_dump(mode='json', exclude_none=True, exclude={
+        'tiempo_ms_total', 'resumen_desde', 'resumen_hasta', 'origen_hash', 'catalogo_hash',
+    })}
 
 
 def leer_panel(resumen: dict | int | None = None) -> dict | None:
-    """No sirve informes inválidos, de otra base o con datos desactualizados."""
-    if inspeccionar_panel(resumen).get('estado') != 'listo':
-        return None
-    try:
-        with ruta_panel().open('rb') as archivo:
-            contenido = archivo.read(MAX_BYTES + 1)
-            if len(contenido) > MAX_BYTES:
-                return None
-            panel = PanelMusical.model_validate_json(contenido)
-            return panel.model_dump(mode='json', exclude_none=True, exclude={
-                'tiempo_ms_total', 'resumen_desde', 'resumen_hasta',
-                'origen_hash', 'catalogo_hash',
-            })
-    except (OSError, ValueError):
-        return None
+    """Devuelve el informe público solo si está vigente."""
+    return respuesta_panel(resumen).get('panel')
