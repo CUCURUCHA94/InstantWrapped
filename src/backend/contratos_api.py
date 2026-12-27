@@ -69,6 +69,14 @@ class ResumenTemporal(ResumenGeneral):
     cancion_periodo: dict[str, Any] | None
 
 
+class AfinidadPeriodo(BaseModel):
+    """Puntuación de afinidad agregada dentro del intervalo solicitado."""
+
+    categoria: Literal['artistas', 'canciones', 'albumes']
+    rango: RangoDisponible
+    tops: dict[str, list[tuple[str, float]]]
+
+
 class Artista(BaseModel):
     """Identidad local de un artista."""
 

@@ -11,7 +11,7 @@ from src.backend.analisis.datos_personales import obtener_datos_personales
 from src.backend.analisis.diversidad_personal import obtener_diversidad
 from src.backend.analisis.identidad_estado import identidad_vacia
 from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
-from src.backend.analisis.identidad_catalogo_logros import CATALOGO
+from src.backend.analisis.identidad_catalogo_logros import CATALOGO, METAS
 from src.backend.analisis.identidades_personales import (
     describir_canciones, incorporar_primeras_escuchas,
 )
@@ -35,72 +35,41 @@ from src.backend.panel_web import (
 
 LIMITE = 15
 TIPOS = {'canciones': 'Canciones', 'artistas': 'Artistas', 'albumes': 'Álbumes'}
-PRESENTACION_LOGROS = {
-    'primera_cancion': ('Canciones', 'nota', 1),
-    'diez_canciones': ('Canciones', 'nota', 2),
-    'veinticinco_canciones': ('Canciones', 'nota', 3),
-    'cincuenta_canciones': ('Canciones', 'nota', 4),
-    'cien_canciones': ('Canciones', 'nota', 5),
-    'doscientas_cincuenta_canciones': ('Canciones', 'nota', 6),
-    'mil_canciones': ('Canciones', 'nota', 7),
-    'cinco_artistas': ('Artistas', 'microfono', 1),
-    'diez_artistas': ('Artistas', 'microfono', 2),
-    'veinticinco_artistas': ('Artistas', 'microfono', 3),
-    'cincuenta_artistas': ('Artistas', 'microfono', 4),
-    'cien_artistas': ('Artistas', 'microfono', 5),
-    'doscientos_cincuenta_artistas': ('Artistas', 'microfono', 6),
-    'tres_albumes': ('Álbumes', 'disco', 1),
-    'cinco_albumes': ('Álbumes', 'disco', 2),
-    'diez_albumes': ('Álbumes', 'disco', 3),
-    'veinticinco_albumes': ('Álbumes', 'disco', 4),
-    'cincuenta_albumes': ('Álbumes', 'disco', 5),
-    'tres_generos': ('Géneros', 'onda', 1),
-    'cinco_generos': ('Géneros', 'onda', 2),
-    'diez_generos': ('Géneros', 'onda', 3),
-    'veinte_generos': ('Géneros', 'onda', 4),
-    'dos_decadas': ('Décadas', 'calendario', 1),
-    'tres_decadas': ('Décadas', 'calendario', 2),
-    'cuatro_decadas': ('Décadas', 'calendario', 3),
-    'tres_origenes': ('Orígenes', 'globo', 1),
-    'cinco_origenes': ('Orígenes', 'globo', 2),
-    'diez_origenes': ('Orígenes', 'globo', 3),
-    'colaboracion': ('Colaboraciones', 'duo', 1),
-    'cinco_colaboraciones': ('Colaboraciones', 'duo', 2),
-    'veinticinco_colaboraciones': ('Colaboraciones', 'duo', 3),
-    'album_completo': ('Álbumes completos', 'disco_abierto', 1),
-    'tres_albumes_completos': ('Álbumes completos', 'disco_abierto', 2),
-    'diez_albumes_completos': ('Álbumes completos', 'disco_abierto', 3),
-    'redescubrimiento': ('Reencuentros', 'onda', 1),
-    'cinco_retornos': ('Reencuentros', 'onda', 2),
-    'veinticinco_retornos': ('Reencuentros', 'onda', 3),
-    'dia_bisiesto': ('Extras', 'estrella', 1),
-    'estreno': ('Extras', 'estrella', 1),
-    'siete_dias': ('Días escuchados', 'calendario', 1),
-    'treinta_dias': ('Días escuchados', 'calendario', 2),
-    'cien_dias': ('Días escuchados', 'calendario', 3),
-    'tres_meses': ('Meses escuchados', 'calendario', 1),
-    'doce_meses': ('Meses escuchados', 'calendario', 2),
-    'veinticuatro_meses': ('Meses escuchados', 'calendario', 3),
-    'dos_anios': ('Años escuchados', 'calendario', 1),
-    'cinco_anios': ('Años escuchados', 'calendario', 2),
-    'racha_tres': ('Rachas', 'llama', 1),
-    'racha_siete': ('Rachas', 'llama', 2),
-    'racha_treinta': ('Rachas', 'llama', 3),
-    'una_hora': ('Tiempo', 'auriculares', 1),
-    'diez_horas': ('Tiempo', 'auriculares', 2),
-    'cien_horas': ('Tiempo', 'auriculares', 3),
-    'cancion_diez_dias': ('Una canción', 'nota', 1),
-    'cancion_cincuenta_dias': ('Una canción', 'nota', 2),
-    'artista_diez_dias': ('Un artista', 'microfono', 1),
-    'artista_treinta_dias': ('Un artista', 'microfono', 2),
-    'cinco_artistas_dia': ('Artistas en un día', 'grupo', 1),
-    'quince_artistas_dia': ('Artistas en un día', 'grupo', 2),
-    'cinco_canciones_sesion': ('Canciones por sesión', 'sesion', 1),
-    'quince_canciones_sesion': ('Canciones por sesión', 'sesion', 2),
-    'diez_noches': ('Noches', 'luna', 1),
-    'diez_mananas': ('Madrugadas', 'sol', 1),
-    'diez_fines_semana': ('Fines de semana', 'calendario', 1),
+PRESENTACION_FAMILIAS = {
+    'canciones': ('Canciones', 'nota'),
+    'artistas': ('Artistas', 'microfono'),
+    'albumes': ('Álbumes', 'disco'),
+    'generos': ('Géneros', 'onda'),
+    'decadas': ('Décadas', 'calendario'),
+    'origenes': ('Orígenes', 'globo'),
+    'colaboraciones': ('Colaboraciones', 'duo'),
+    'completos': ('Álbumes completos', 'disco_abierto'),
+    'retornos': ('Reencuentros', 'onda'),
+    'bisiestos': ('Días bisiestos', 'calendario'),
+    'estrenos': ('Estrenos', 'calendario'),
+    'dias': ('Días escuchados', 'calendario'),
+    'meses': ('Meses escuchados', 'calendario'),
+    'anios': ('Años escuchados', 'calendario'),
+    'racha': ('Rachas', 'llama'),
+    'minutos': ('Tiempo', 'auriculares'),
+    'dias_por_cancion': ('Una canción', 'nota'),
+    'dias_por_artista': ('Un artista', 'microfono'),
+    'artistas_dia': ('Artistas en un día', 'grupo'),
+    'canciones_sesion': ('Canciones por sesión', 'sesion'),
+    'noches': ('Noches', 'luna'),
+    'mananas': ('Madrugadas', 'sol'),
+    'fines_semana': ('Fines de semana', 'calendario'),
 }
+assert set(PRESENTACION_FAMILIAS) == set(METAS)
+PRESENTACION_LOGROS = {
+    fila[0]: (*PRESENTACION_FAMILIAS[categoria], nivel)
+    for categoria, filas in METAS.items()
+    for nivel, fila in enumerate(filas, start=1)
+}
+PRESENTACION_LOGROS.update({
+    clave: ('Extras', 'estrella', 1)
+    for clave in CATALOGO if clave not in PRESENTACION_LOGROS
+})
 FIGURAS_LOGROS = {
     'redescubrimiento': 'especial_a', 'cinco_albumes': 'especial_b',
     'diez_generos': 'especial_c', 'veinte_generos': 'especial_d',

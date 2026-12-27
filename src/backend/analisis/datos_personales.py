@@ -75,12 +75,14 @@ def leer_ediciones(ruta: Path | None) -> dict:
 
 
 def _leer_eventos(conexion, hasta: date | None, zona: str,
-                  zona_origen: str) -> list[Escucha]:
+                  zona_origen: str, desde: date | None = None) -> list[Escucha]:
     """Recupera el instante original cuando está disponible en raw."""
     consulta = """
         WITH unicos AS (
             SELECT DISTINCT ON (r.hash_evento) r.*
             FROM analisis.reproduccion r
+            WHERE (%s::date IS NULL OR r.ts >= %s::date - INTERVAL '1 day')
+              AND (%s::date IS NULL OR r.ts < %s::date + INTERVAL '2 days')
             ORDER BY r.hash_evento, r.ts, r.id_reproduccion
         ), eventos AS (
             SELECT r.id_reproduccion, r.id_cancion, r.ms_played,
@@ -110,12 +112,15 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
         FROM eventos
         WHERE (%s::date IS NULL OR instante <
               ((%s::date + 1)::timestamp AT TIME ZONE %s))
+          AND (%s::date IS NULL OR instante >=
+              (%s::date::timestamp AT TIME ZONE %s))
         ORDER BY instante, id_reproduccion
     """
     eventos = []
     with conexion.cursor(name='personales_eventos') as cursor:
         cursor.itersize = 2000
-        cursor.execute(consulta, (zona_origen, zona_origen, hasta, hasta, zona))
+        cursor.execute(consulta, (desde, desde, hasta, hasta, zona_origen, zona_origen,
+                                  hasta, hasta, zona, desde, desde, zona))
         for fila in cursor:
             evento = Escucha(*fila)
             if (evento.ms is not None and evento.ms < 30000
@@ -217,14 +222,15 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
 
 #----| Lectura única para los bloques personales
 def obtener_datos_personales(hasta: date | None, zona: str = settings.ZONA_HORARIA,
-                              zona_origen: str = settings.ZONA_ORIGEN) -> tuple[list, dict]:
+                              zona_origen: str = settings.ZONA_ORIGEN,
+                              desde: date | None = None) -> tuple[list, dict]:
     """Lee el historial privado hasta el día indicado y sus metadatos locales."""
     ZoneInfo(zona)
     ZoneInfo(zona_origen)
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        eventos = _leer_eventos(conexion, hasta, zona, zona_origen)
+        eventos = _leer_eventos(conexion, hasta, zona, zona_origen, desde)
         with conexion.cursor() as cursor:
             canciones = _leer_catalogo(cursor, sorted({e.cancion for e in eventos}))
     return eventos, canciones

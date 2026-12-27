@@ -34,7 +34,8 @@ class Fila(Dato):
     nivel: int | Literal['bronce', 'plata', 'oro', 'secreto'] | None = None
     familia: Literal['Canciones', 'Artistas', 'Álbumes', 'Géneros', 'Décadas', 'Orígenes',
                      'Colaboraciones', 'Álbumes completos', 'Reencuentros', 'Extras',
-                     'Días escuchados', 'Meses escuchados', 'Años escuchados', 'Rachas',
+                     'Días bisiestos', 'Estrenos', 'Días escuchados', 'Meses escuchados',
+                     'Años escuchados', 'Rachas',
                      'Tiempo', 'Una canción', 'Un artista', 'Artistas en un día',
                      'Canciones por sesión', 'Noches', 'Madrugadas', 'Fines de semana',
                      'Otros hitos'] | None = None
@@ -46,8 +47,8 @@ class Fila(Dato):
     @field_validator('nivel')
     @classmethod
     def nivel_en_rango(cls, valor):
-        """Conserva etiquetas v1 antiguas y limita los nuevos siete niveles."""
-        if isinstance(valor, int) and not 1 <= valor <= 7:
+        """Conserva etiquetas v1 antiguas y limita los nuevos ocho niveles."""
+        if isinstance(valor, int) and not 1 <= valor <= 8:
             raise ValueError('nivel fuera del rango permitido')
         return valor
 
@@ -56,7 +57,7 @@ class Serie(Modelo):
     """Grupo de filas que comparte un resumen y una nota de lectura."""
     titulo: str
     nota: str = ''
-    filas: list[Fila] = Field(max_length=100)
+    filas: list[Fila] = Field(max_length=250)
     resumen: list[Dato] = Field(default_factory=list, max_length=20)
 
 

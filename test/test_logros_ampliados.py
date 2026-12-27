@@ -31,7 +31,8 @@ def _escucha(numero, instante, cancion, sesion=1, ms=60000, valido=True):
 def test_catalogo_consistente_y_premios_anteriores():
     """Cada identificador tiene una regla y un premio válido."""
     filas = [fila for grupo in METAS.values() for fila in grupo]
-    assert len(filas) == len(REGLAS) == len(CATALOGO) == 64
+    assert len(filas) == 184
+    assert len(REGLAS) == len(CATALOGO) == 186
     assert set(SECRETOS).isdisjoint(ULTRASECRETOS)
     assert set(SECRETOS) | ULTRASECRETOS <= set(CATALOGO)
     assert CATALOGO['primera_cancion'][3] == {'avatar': 'corchea'}
@@ -43,16 +44,16 @@ def test_catalogo_consistente_y_premios_anteriores():
 def test_hitos_distintos_y_orden_cronologico():
     """Los hitos se fechan al cruzar el umbral aunque la entrada esté desordenada."""
     inicio = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    descripciones = {i: _descripcion(i) for i in range(1, 1001)}
+    descripciones = {i: _descripcion(i) for i in range(1, 3001)}
     eventos = [_escucha(i, inicio + timedelta(minutes=i), i) for i in descripciones]
     salida = evaluar_logros(list(reversed(eventos)), descripciones, UTC, {})
     logros = salida['encontrados']
-    for clave, indice in (('diez_canciones', 10), ('mil_canciones', 1000),
-                          ('diez_albumes', 10), ('cinco_generos', 5),
-                          ('cinco_colaboraciones', 5)):
+    for clave, indice in (('diez_canciones', 10), ('cien_canciones', 3000),
+                          ('diez_albumes', 15), ('diez_generos', 5),
+                          ('veinticinco_colaboraciones', 20)):
         assert logros[clave]['fecha'] == eventos[indice - 1].instante.date().isoformat()
-    assert logros['cuatro_decadas']['contexto']['anio'] == 1980
-    assert salida['progreso']['diez_artistas'] == 10
+    assert logros['decadas_nivel_04']['contexto']['anio'] == 1980
+    assert salida['progreso']['diez_artistas'] == 5
     assert logros['quince_canciones_sesion']['clase'] == 'secreto'
 
 
@@ -66,16 +67,16 @@ def test_dias_racha_repeticiones_y_zona():
                         _escucha(i * 2 + 1, instante + timedelta(minutes=5), 1)])
     salida = evaluar_logros(eventos, {1: _descripcion(1)}, UTC, {})
     logros = salida['encontrados']
-    assert logros['cancion_diez_dias']['fecha'] == '2024-01-10'
-    assert logros['cancion_cincuenta_dias']['fecha'] == '2024-02-19'
-    assert logros['artista_treinta_dias']['fecha'] == '2024-01-30'
+    assert logros['cancion_diez_dias']['fecha'] == '2024-01-01'
+    assert logros['cancion_cincuenta_dias']['fecha'] == '2024-01-07'
+    assert logros['artista_treinta_dias']['fecha'] == '2024-01-07'
     assert logros['racha_treinta']['fecha'] == '2024-01-30'
-    assert logros['diez_noches']['fecha'] == '2024-01-10'
+    assert logros['diez_noches']['fecha'] == '2024-01-01'
     assert salida['progreso']['diez_horas'] == 100
     assert salida['progreso']['diez_canciones'] == 1
     assert 'diez_mananas' not in logros
     local = evaluar_logros(eventos, {1: _descripcion(1)}, ZoneInfo('America/New_York'), {})
-    assert local['encontrados']['cancion_diez_dias']['fecha'] == '2024-01-09'
+    assert local['encontrados']['cancion_cincuenta_dias']['fecha'] == '2024-01-06'
     assert 'diez_noches' not in local['encontrados']
 
 
@@ -89,10 +90,10 @@ def test_racha_se_interrumpe_y_sesiones_no_se_mezclan():
                 _escucha(17, inicio + timedelta(days=3), 1),
                 _escucha(18, inicio + timedelta(days=4), 1)]
     salida = evaluar_logros(eventos, descripciones, UTC, {})
-    assert salida['progreso']['quince_canciones_sesion'] == 14
-    assert 'quince_canciones_sesion' not in salida['encontrados']
+    assert salida['progreso']['canciones_sesion_nivel_04'] == 14
+    assert 'canciones_sesion_nivel_04' not in salida['encontrados']
     assert salida['encontrados']['quince_artistas_dia']['fecha'] == '2024-01-01'
-    assert salida['encontrados']['racha_tres']['fecha'] == '2024-01-05'
+    assert 'racha_siete' not in salida['encontrados']
     assert salida['progreso']['racha_siete'] == 3
 
 
@@ -108,9 +109,9 @@ def test_meses_anios_y_reencuentros_distintos():
     salida = evaluar_logros(eventos, descripciones, UTC, {})
     logros = salida['encontrados']
     assert logros['veinticinco_retornos']['fecha'] == '2020-07-01'
-    assert logros['veinticuatro_meses']['fecha'] == '2021-12-01'
-    assert logros['cinco_anios']['fecha'] == '2024-01-01'
-    assert logros['diez_mananas']['fecha'] == '2020-10-01'
+    assert logros['meses_nivel_04']['fecha'] == '2020-12-01'
+    assert logros['dos_anios']['fecha'] == '2021-01-01'
+    assert logros['mananas_nivel_02']['fecha'] == '2020-05-01'
     assert salida['progreso']['racha_siete'] == 1
 
 
@@ -147,6 +148,6 @@ def test_coleccion_oculta_ultrasecretos_y_no_cuenta_dos_veces():
     salida = evaluar_logros([], {}, UTC, {})
     vista = mostrar_logros({}, salida['progreso'], date(2024, 1, 1))
     filas = {fila['id']: fila for fila in vista['logros']}
-    assert vista['coleccion'] == {'obtenidos': 0, 'total': 62}
+    assert vista['coleccion'] == {'obtenidos': 0, 'total': 182}
     assert 'dia_bisiesto' not in filas
     assert 'pista' in filas['diez_noches'] and 'progreso' not in filas['diez_noches']

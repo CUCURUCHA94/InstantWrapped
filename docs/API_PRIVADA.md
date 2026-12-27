@@ -61,7 +61,7 @@ permiso requerido recibe 403. La comprobación ocurre antes de consultar la base
 | --- | --- |
 | `health` | `/health` |
 | `analisis:general` | `/analisis/general` y `/analisis/tendencias` |
-| `analisis:temporal` | `/analisis/temporal` |
+| `analisis:temporal` | `/analisis/temporal` y `/analisis/afinidad` |
 | `artistas:listar` | `/artistas` |
 | `artistas:estadisticas` | `/artistas/{id}/estadisticas` |
 | `canciones:listar` | `/canciones` |
@@ -78,6 +78,10 @@ de calor por hora y día de semana, rankings del periodo y el detalle temporal
 cuando se filtra por canción, artista o álbum. El filtro acepta solo uno de
 esos identificadores. El catálogo y las fichas de álbum usan únicamente
 relaciones confirmadas por Spotify.
+
+`/analisis/afinidad` recibe `categoria`, `desde`, `hasta` y un `limite` de 1 a
+100. Devuelve nombres y puntuaciones del mismo cálculo ponderado que los
+rankings de Favoritos, limitado a ese intervalo. No incluye IDs ni eventos.
 
 Las fichas de artista informan reproducciones, tiempo, actividad, tops,
 patrones, cobertura del catálogo y recuentos de canciones principales y

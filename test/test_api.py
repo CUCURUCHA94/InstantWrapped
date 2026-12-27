@@ -150,6 +150,35 @@ def test_api_analisis_temporal_filtra_por_album(
         id_artista=None, id_cancion=None, limite_top=10, id_album=42)
 
 
+@patch('src.backend.api.obtener_afinidad_periodo')
+def test_api_afinidad_periodo_devuelve_rankings_agregados(
+        mock_afinidad: MagicMock) -> None:
+    """Publica nombre y puntuación para categoría e intervalo elegidos."""
+    mock_afinidad.return_value = [['Álbum A', 81.5], ['Álbum B', 70.0]]
+    respuesta = cliente.get(
+        '/api/v1/analisis/afinidad?categoria=albumes&desde=2025-01-01'
+        '&hasta=2025-01-31&limite=15')
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        'categoria': 'albumes',
+        'rango': {'desde': '2025-01-01', 'hasta': '2025-01-31'},
+        'tops': {'albumes_afinidad': [['Álbum A', 81.5], ['Álbum B', 70.0]]},
+    }
+    mock_afinidad.assert_called_once_with(
+        'albumes', date(2025, 1, 1), date(2025, 1, 31), 15)
+
+
+@patch('src.backend.api.obtener_afinidad_periodo')
+def test_api_afinidad_rechaza_intervalo_invertido(
+        mock_afinidad: MagicMock) -> None:
+    """No calcula rankings con fechas invertidas."""
+    respuesta = cliente.get(
+        '/api/v1/analisis/afinidad?categoria=artistas&desde=2025-02-01'
+        '&hasta=2025-01-31')
+    assert respuesta.status_code == 422
+    mock_afinidad.assert_not_called()
+
+
 def test_tendencias_historicas_exigen_panel_y_cliente_privado(
         monkeypatch: pytest.MonkeyPatch) -> None:
     """El endpoint privado no responde cuando Mi Wrapped o la autenticación están desactivados."""

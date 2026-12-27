@@ -120,6 +120,13 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
         contar_dias('dias_por_cancion', dias_cancion, clave, dia, contexto)
 
         registrar_fecha(evento, dia)
+        momento = evento.instante.astimezone(zona)
+        if dia.month == 1 and dia.day == 1 and momento.hour == 0:
+            alcanzar('momento_anio_nuevo', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if momento.hour == 11 and momento.minute == 11:
+            alcanzar('momento_espejo', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
         registrar_sesion(evento, clave, dia)
         milisegundos += _tiempo_escucha(evento, cancion)
         alcanzar('minutos', milisegundos // 60000, dia, {'tipo': 'tiempo'})

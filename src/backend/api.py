@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.afinidad_periodo import obtener_afinidad_periodo
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
@@ -19,7 +20,7 @@ from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.analisis.tendencias import obtener_tendencias_historicas
 from src.backend.conexdb import verificar_conexion
 from src.backend.contratos_api import (
-    EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes, PaginaArtistas, PaginaCanciones,
+    AfinidadPeriodo, EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes, PaginaArtistas, PaginaCanciones,
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
@@ -158,6 +159,25 @@ def analisis_temporal(
     if id_album is not None:
         parametros['id_album'] = id_album
     return _consultar_bd(lambda: obtener_estadisticas_temporales(**parametros))
+
+
+@app.get('/api/v1/analisis/afinidad', responses={200: {'model': AfinidadPeriodo}}, dependencies=[
+    Depends(requerir_permiso('analisis:temporal'))])
+def analisis_afinidad(
+        categoria: Literal['artistas', 'canciones', 'albumes'] = Query(),
+        desde: date = Query(),
+        hasta: date = Query(),
+        limite: int = Query(default=15, ge=1, le=100)) -> Dict[str, Any]:
+    """Devuelve el ranking de afinidad del intervalo sin identificar eventos."""
+    if desde > hasta:
+        raise HTTPException(status_code=422,
+                            detail='La fecha inicial debe ser anterior o igual a la final.')
+    if (hasta - desde).days > 366 * 20:
+        raise HTTPException(status_code=422,
+                            detail='El intervalo admite hasta 20 años.')
+    afinidad = _consultar_bd(lambda: obtener_afinidad_periodo(categoria, desde, hasta, limite))
+    return {'categoria': categoria, 'rango': {'desde': desde, 'hasta': hasta},
+            'tops': {categoria + '_afinidad': afinidad}}
 
 
 @app.get('/api/v1/analisis/tendencias',

@@ -838,8 +838,13 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
         cursor, rango[0], rango[1], filtros, limite_top)
     tops_artistas = _obtener_tops_artistas(
         cursor, rango[0], rango[1], limite_top, filtros)
-    tops_albumes = _obtener_tops_albumes(
-        cursor, rango[0], rango[1], filtros, limite_top)
+    # La vista de una canción no muestra rankings de álbumes y este JOIN puede
+    # agotar el tiempo de consulta para ventanas amplias.
+    tops_albumes = (
+        {'reproducciones': [], 'tiempo_ms': []}
+        if filtros[1] is not None else _obtener_tops_albumes(
+            cursor, rango[0], rango[1], filtros, limite_top)
+    )
     mapa_calor = _obtener_mapa_calor(
         cursor, rango[0], rango[1], filtros)
     momentos = _obtener_momentos(

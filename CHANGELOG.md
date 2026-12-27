@@ -14,6 +14,8 @@
 - Las nuevas rutas siguen siendo GET, respetan los permisos y proxies Caddy
   existentes, y no cambian el formato de exportación portátil ni la versión de
   la API.
+- `/analisis/afinidad` devuelve rankings de afinidad del intervalo elegido con
+  la misma fórmula de Favoritos y una lectura acotada a esas fechas.
 
 
 ## v1.6.0
