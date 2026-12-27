@@ -80,6 +80,6 @@ def test_ranking_artista_incluye_reproducciones_bucles_y_saltos() -> None:
 
     consulta, parametros = cursor.execute.call_args.args
     assert 'LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))' in consulta
-    assert 'ra.skipped IS TRUE' in consulta
+    assert 'ctx.skipped IS TRUE' in consulta
     assert parametros == (4, 5)
     assert resultado == [('Cancion Top', 6, 600000, 2, 1)]

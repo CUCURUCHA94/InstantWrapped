@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
+from src.backend.analisis.artistas import _obtener_top_canciones_artista, cobertura_artista
 from src.backend.analisis.album_spotify import (
     ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
@@ -176,46 +177,6 @@ def _obtener_totales_globales_periodo(
     return fila if fila else (0, 0)
 
 
-#----| Ranking conjunto de canciones para el resumen del artista
-def _obtener_ranking_canciones_artista(
-        cursor, desde: date, hasta: date, id_artista: int,
-        limite: int) -> List[Tuple[str, int, int, int, int]]:
-    """Calcula reproducciones, bucles y saltos por canción en el intervalo."""
-    cursor.execute(
-        """
-        WITH secuencia AS (
-        """ + SECUENCIA_SQL + """
-        ),
-        filtradas AS (
-            SELECT s.*
-            FROM secuencia s
-            WHERE s.ts >= %s::DATE
-              AND s.ts < %s::DATE + INTERVAL '1 day'
-              AND EXISTS (
-                  SELECT 1
-                  FROM analisis.artista_cancion ac
-                  WHERE ac.id_cancion = s.id_cancion_original
-                    AND ac.id_artista = %s
-              )
-        )
-        SELECT
-            c.nombre,
-            COUNT(*)::BIGINT AS reproducciones,
-            COALESCE(SUM(f.ms_played), 0)::BIGINT AS tiempo_ms,
-            COUNT(*) FILTER (
-                WHERE f.id_cancion = f.cancion_anterior
-            )::BIGINT AS bucles,
-            COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos
-        FROM filtradas f
-        JOIN analisis.dim_cancion c ON c.id_cancion = f.id_cancion
-        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = f.id_contexto
-        GROUP BY f.id_cancion, c.nombre
-        ORDER BY reproducciones DESC, tiempo_ms DESC, c.nombre ASC, f.id_cancion ASC
-        LIMIT %s
-        """, (desde, hasta, id_artista, limite))
-    return cursor.fetchall()
-
-
 #----| Album mas escuchado por el artista dentro del intervalo
 def _obtener_album_top_artista_periodo(
         cursor, desde: date, hasta: date,
@@ -245,40 +206,6 @@ def _obtener_album_top_artista_periodo(
         """, (desde, hasta, id_artista))
     fila = cursor.fetchone()
     return fila if fila else (None, 0, 0)
-
-
-#----| Cobertura del catalogo del artista durante el intervalo
-def _obtener_cobertura_artista_periodo(
-        cursor, desde: date, hasta: date,
-        id_artista: int) -> Tuple[int, int, int, int]:
-    """Compara las canciones del catálogo con las oídas en el intervalo."""
-    cursor.execute(
-        """
-        WITH catalogo AS (
-            SELECT vi.id_cancion_identidad,
-                   BOOL_OR(ac.orden_credito = 0) AS principal
-            FROM analisis.artista_cancion ac
-            JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = ac.id_cancion
-            WHERE ac.id_artista = %s
-            GROUP BY vi.id_cancion_identidad
-        ), escuchadas AS (
-            SELECT DISTINCT vi.id_cancion_identidad
-            FROM analisis.reproduccion r
-            JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
-            JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
-            WHERE r.ts >= %s::DATE
-              AND r.ts < %s::DATE + INTERVAL '1 day'
-              AND ac.id_artista = %s
-        )
-        SELECT COUNT(*)::BIGINT,
-               COUNT(*) FILTER (WHERE c.principal IS TRUE)::BIGINT,
-               COUNT(e.id_cancion_identidad)::BIGINT,
-               COUNT(e.id_cancion_identidad) FILTER
-                   (WHERE c.principal IS TRUE)::BIGINT
-        FROM catalogo c LEFT JOIN escuchadas e USING (id_cancion_identidad)
-        """, (id_artista, desde, hasta, id_artista))
-    fila = cursor.fetchone()
-    return fila if fila else (0, 0, 0, 0)
 
 
 #----| Porcentajes del artista frente al total del mismo intervalo
@@ -323,9 +250,8 @@ def _obtener_tops_artista_periodo(
         cursor, desde: date, hasta: date, id_artista: int,
         limite_top: int) -> Dict[str, Any]:
     """Combina canción y álbum más escuchados con el ranking del artista."""
-    ranking = _obtener_ranking_canciones_artista(
-        cursor, desde, hasta, id_artista, limite_top)
-    top_cancion = ranking[0] if ranking else (None, 0, 0, 0, 0)
+    canciones = _obtener_top_canciones_artista(cursor, id_artista, limite_top, (desde, hasta))
+    top_cancion = canciones[0] if canciones else (None, 0, 0, 0, 0)
     album_top = _obtener_album_top_artista_periodo(
         cursor, desde, hasta, id_artista)
     return {
@@ -341,7 +267,7 @@ def _obtener_tops_artista_periodo(
             'reproducciones': album_top[1],
             'tiempo_ms': album_top[2],
         },
-        'ranking_canciones': ranking,
+        'ranking_canciones': canciones,
     }
 
 
@@ -351,30 +277,10 @@ def _formatear_patrones_artista_periodo(
     """Añade tasas a los conteos de comportamiento filtrados por fecha."""
     return {
         'saltos_totales': patrones['skipped'],
-        'tasa_saltos': round(patrones['skipped'] / reproducciones * 100, 2)
-        if reproducciones else 0.0,
+        'tasa_saltos': porcentaje(patrones['skipped'], reproducciones),
         'finalizaciones_totales': patrones['finalizadas'],
-        'tasa_finalizacion': round(
-            patrones['finalizadas'] / reproducciones * 100, 2)
-        if reproducciones else 0.0,
+        'tasa_finalizacion': porcentaje(patrones['finalizadas'], reproducciones),
         'incognito_totales': patrones['incognito'],
-    }
-
-
-def _formatear_cobertura_artista_periodo(
-        valores: Tuple[int, int, int, int]) -> Dict[str, Any]:
-    """Calcula la cobertura del catálogo escuchada dentro del periodo."""
-    cat_total, cat_principal, esc_total, esc_principal = valores
-    return {
-        'canciones_historial_total': cat_total,
-        'canciones_historial_escuchadas': esc_total,
-        'porcentaje_cobertura_total': round(
-            esc_total / cat_total * 100, 2) if cat_total else 0.0,
-        'canciones_principal_total': cat_principal,
-        'canciones_principal_escuchadas': esc_principal,
-        'porcentaje_cobertura_principal': round(
-            esc_principal / cat_principal * 100, 2)
-        if cat_principal else 0.0,
     }
 
 
@@ -394,15 +300,10 @@ def _obtener_resumen_artista_periodo(
             cursor, desde, hasta, id_artista, limite_top),
         'patrones': _formatear_patrones_artista_periodo(
             patrones, totales['reproducciones']),
-        'cobertura_catalogo': _formatear_cobertura_artista_periodo(
-            _obtener_cobertura_artista_periodo(
-                cursor, desde, hasta, id_artista)),
+        'cobertura_catalogo': cobertura_artista(cursor, id_artista, rango),
     }
-    artist_tops = artista['tops']
-    artist_tops['cancion_mas_escuchada']['dominacion_porcentaje'] = round(
-        artist_tops['cancion_mas_escuchada']['reproducciones']
-        / totales['reproducciones'] * 100, 2
-    ) if totales['reproducciones'] else 0.0
+    favorita = artista['tops']['cancion_mas_escuchada']
+    favorita['dominacion_porcentaje'] = porcentaje(favorita['reproducciones'], totales['reproducciones'])
     return artista
 
 
@@ -411,6 +312,9 @@ def _obtener_resumen_cancion_periodo(
         ) -> Dict[str, Any]:
     """Calcula métricas de una canción usando solo reproducciones del rango."""
     desde, hasta = rango
+    filtro, ids = _filtro_reproducciones((None, id_cancion))
+    condicion = ' WHERE TRUE' + filtro + RANGO_SQL
+    parametros = (*ids, desde, hasta)
     cursor.execute(
         """
         SELECT
@@ -425,16 +329,7 @@ def _obtener_resumen_cancion_periodo(
             """ + COMPORTAMIENTO_SQL + """
         FROM analisis.reproduccion r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-        WHERE r.id_cancion IN (
-            SELECT id_cancion FROM analisis.v_cancion_identidad
-            WHERE id_cancion_identidad = (
-                SELECT id_cancion_identidad
-                FROM analisis.v_cancion_identidad WHERE id_cancion = %s
-            )
-        )
-          AND r.ts >= %s::DATE
-          AND r.ts < %s::DATE + INTERVAL '1 day'
-        """, (id_cancion, desde, hasta))
+        """ + condicion, parametros)
     valores = cursor.fetchone() or (
         0, 0, 0, 0.0, 0, 0, None, None, 0, 0, 0)
 
@@ -443,15 +338,7 @@ def _obtener_resumen_cancion_periodo(
         WITH dias AS (
             SELECT DISTINCT r.ts::DATE AS fecha
             FROM analisis.reproduccion r
-            WHERE r.id_cancion IN (
-                SELECT id_cancion FROM analisis.v_cancion_identidad
-                WHERE id_cancion_identidad = (
-                    SELECT id_cancion_identidad
-                    FROM analisis.v_cancion_identidad WHERE id_cancion = %s
-                )
-            )
-              AND r.ts >= %s::DATE
-              AND r.ts < %s::DATE + INTERVAL '1 day'
+            """ + condicion + """
         ),
         grupos AS (
             SELECT
@@ -465,7 +352,7 @@ def _obtener_resumen_cancion_periodo(
             FROM grupos
             GROUP BY grupo
         ) rachas
-        """, (id_cancion, desde, hasta))
+        """, parametros)
     racha = cursor.fetchone()
     racha = int(racha[0]) if racha and racha[0] else 0
 
@@ -499,15 +386,7 @@ def _obtener_resumen_cancion_periodo(
             COALESCE(SUM(r.ms_played), 0)::BIGINT
         FROM analisis.reproduccion r
 
-        WHERE r.id_cancion IN (
-            SELECT id_cancion FROM analisis.v_cancion_identidad
-            WHERE id_cancion_identidad = (
-                SELECT id_cancion_identidad
-                FROM analisis.v_cancion_identidad WHERE id_cancion = %s
-            )
-        )
-          AND r.ts >= %s::DATE
-          AND r.ts < %s::DATE + INTERVAL '1 day'
+        """ + condicion + """
         GROUP BY EXTRACT(YEAR FROM r.ts)::INT,
                  EXTRACT(MONTH FROM r.ts)::INT,
                  TO_CHAR(r.ts, 'TMMonth')
@@ -515,15 +394,14 @@ def _obtener_resumen_cancion_periodo(
                  EXTRACT(YEAR FROM r.ts)::INT ASC,
                  EXTRACT(MONTH FROM r.ts)::INT ASC
         LIMIT 1
-        """, (id_cancion, desde, hasta))
+        """, parametros)
     mes_top = cursor.fetchone() or (None, None, 0, 0)
 
     return {
         'totales': {
             'reproducciones': valores[0],
             'dias_distintos': valores[1],
-            'media_diaria_reproducciones': round(
-                valores[0] / valores[1], 2) if valores[1] else 0.0,
+            'media_diaria_reproducciones': ratio(valores[0], valores[1]),
             'racha_maxima_dias': racha,
             'veces_en_bucle': bucles,
             'primera_escucha': valores[6],
@@ -534,8 +412,7 @@ def _obtener_resumen_cancion_periodo(
             'promedio': round(valores[3], 2),
             'maximo': valores[4],
             'minimo': valores[5],
-            'media_diaria': round(
-                valores[2] / valores[1], 2) if valores[1] else 0.0,
+            'media_diaria': ratio(valores[2], valores[1]),
         },
         'mes_mas_escuchado': {
             'anio': mes_top[0],
@@ -545,12 +422,9 @@ def _obtener_resumen_cancion_periodo(
         },
         'patrones': {
             'saltos': valores[8],
-            'tasa_saltos': round(valores[8] / valores[0] * 100, 2)
-            if valores[0] else 0.0,
+            'tasa_saltos': porcentaje(valores[8], valores[0]),
             'finalizadas': valores[9],
-            'tasa_finalizacion': round(
-                valores[9] / valores[0] * 100, 2)
-            if valores[0] else 0.0,
+            'tasa_finalizacion': porcentaje(valores[9], valores[0]),
             'modo_incognito': valores[10],
         },
     }

@@ -10,7 +10,6 @@ from src.backend.analisis.artistas import _obtener_top_canciones_artista
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
-from src.backend.analisis.temporal import _obtener_ranking_canciones_artista
 from src.backend.analisis.canciones import _obtener_reproducciones_en_bucle
 from test.helpers import crear_conexion_mock
 
@@ -74,13 +73,13 @@ def test_secuencia_y_desempates_compartidos():
     cursor.fetchone.return_value = (0,)
     _obtener_top_canciones_artista(cursor, 1, 5)
     artista = cursor.execute.call_args.args[0]
-    _obtener_ranking_canciones_artista(cursor, date(2025, 3, 30),
-                                       date(2025, 3, 31), 1, 5)
+    _obtener_top_canciones_artista(cursor, 1, 5, (date(2025, 3, 30), date(2025, 3, 31)))
     periodo = cursor.execute.call_args.args[0]
     _obtener_reproducciones_en_bucle(cursor, 1)
     cancion = cursor.execute.call_args.args[0]
     for consulta in (artista, periodo, cancion):
         assert 'LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))' in consulta
-    assert 'total_rep DESC, total_ms DESC, c.nombre ASC, ra.id_cancion ASC' in artista
-    assert 'reproducciones DESC, tiempo_ms DESC, c.nombre ASC, f.id_cancion ASC' in periodo
+    for consulta in (artista, periodo):
+        assert 'reproducciones DESC, tiempo_ms DESC, c.nombre ASC, s.id_cancion ASC' in consulta
+    assert 's.ts <' not in artista
     assert "s.ts < %s::DATE + INTERVAL '1 day'" in periodo
