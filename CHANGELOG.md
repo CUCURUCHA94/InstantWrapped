@@ -16,6 +16,8 @@
   la API.
 - `/analisis/afinidad` devuelve rankings de afinidad del intervalo elegido con
   la misma fórmula de Favoritos y una lectura acotada a esas fechas.
+- Los logros usan ocho niveles equilibrados e IDs estables. Mi Wrapped separa
+  máximos, progreso y extras, y conserva iconos y explicaciones para cada logro.
 
 
 ## v1.6.0

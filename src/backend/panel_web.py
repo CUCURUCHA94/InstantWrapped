@@ -34,10 +34,10 @@ class Fila(Dato):
     nivel: int | Literal['bronce', 'plata', 'oro', 'secreto'] | None = None
     familia: Literal['Canciones', 'Artistas', 'Álbumes', 'Géneros', 'Décadas', 'Orígenes',
                      'Colaboraciones', 'Álbumes completos', 'Reencuentros', 'Extras',
-                     'Días bisiestos', 'Estrenos', 'Días escuchados', 'Meses escuchados',
+                     'Estrenos', 'Días escuchados', 'Meses escuchados',
                      'Años escuchados', 'Rachas',
                      'Tiempo', 'Una canción', 'Un artista', 'Artistas en un día',
-                     'Canciones por sesión', 'Noches', 'Madrugadas', 'Fines de semana',
+                     'Canciones por sesión', 'Sesiones escuchadas', 'Reproducciones', 'Noches', 'Madrugadas', 'Fines de semana',
                      'Otros hitos'] | None = None
     clase: Literal['normal', 'secreto', 'ultrasecreto'] | None = None
     figura: Literal['especial_a', 'especial_b', 'especial_c', 'especial_d', 'especial_e',

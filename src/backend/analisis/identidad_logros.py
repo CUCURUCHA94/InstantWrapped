@@ -1,7 +1,9 @@
 """Evalúa logros musicales con evidencia fechada y visibilidad gradual."""
 from datetime import date, timezone
 
-from src.backend.analisis.identidad_catalogo_logros import CATALOGO, REGLAS
+from src.backend.analisis.identidad_catalogo_logros import (
+    CATALOGO, EXPLICACIONES_ESPECIALES, REGLAS,
+)
 from src.backend.analisis.identidad_logros_avanzados import evaluar_avanzados
 from src.backend.analisis.identidad_logros_privados import catalogo_con_privados
 from src.backend.analisis.sesiones_personales import fecha_local
@@ -112,6 +114,8 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
         cancion = d['cancion']
         clave = cancion['id']
         contexto = {'tipo': 'cancion', 'id': clave, 'nombre': cancion['nombre']}
+        registrar('reproducciones', str(evento.id), dia,
+                  {'tipo': 'reproduccion', 'nombre': cancion['nombre']})
         nueva = clave not in vistos['canciones']
         registrar('canciones', clave, dia, contexto)
         if clave in ultimas and (dia - ultimas[clave]).days >= 180:
@@ -127,6 +131,27 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
         if momento.hour == 11 and momento.minute == 11:
             alcanzar('momento_espejo', 1, dia,
                      {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if momento.hour == 22 and momento.minute == 22:
+            alcanzar('momento_2222', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if dia.month == 2 and dia.day == 29:
+            alcanzar('momento_bisiesto', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if momento.hour == 12 and momento.minute == 34:
+            alcanzar('momento_1234', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if dia.day == dia.month:
+            alcanzar('momento_fecha_espejo', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if dia.weekday() == 4 and dia.day == 13:
+            alcanzar('momento_viernes_trece', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if dia.month == 12 and dia.day == 31 and momento.hour == 23 and momento.minute == 59:
+            alcanzar('momento_ultimo_minuto', 1, dia,
+                     {'tipo': 'momento', 'fecha': dia.isoformat()})
+        if evento.sesion > 0:
+            registrar('sesiones', str(evento.sesion), dia,
+                      {'tipo': 'sesion', 'id': str(evento.sesion)})
         registrar_sesion(evento, clave, dia)
         milisegundos += _tiempo_escucha(evento, cancion)
         alcanzar('minutos', milisegundos // 60000, dia, {'tipo': 'tiempo'})
@@ -150,8 +175,6 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
             registrar('decadas', str(decada), dia, {'tipo': 'decada', 'anio': decada})
         if d['album']:
             _registrar_album(d['album'], clave, dia, ediciones, pistas_album, registrar)
-        if nueva and dia.month == 2 and dia.day == 29:
-            registrar('bisiestos', clave, dia, contexto)
         if nueva and cancion.get('primera_publicacion') == dia.isoformat():
             registrar('estrenos', clave, dia, contexto)
 
@@ -165,14 +188,16 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
 
 
 def conservar_logros(guardados: dict, encontrados: dict) -> dict:
-    """Une hitos nuevos y antiguos, conservando recompensas y fechas tempranas."""
-    resultado = {k: dict(v) for k, v in guardados.items()}
+    """Reevalúa extras y descarta IDs antiguos que ya no están en el catálogo."""
+    resultado = {k: {**v, 'recompensas': {}} for k, v in guardados.items()
+                 if k in CATALOGO}
     for clave, nuevo in encontrados.items():
         anterior = resultado.get(clave)
         if anterior is None:
-            resultado[clave] = nuevo
+            resultado[clave] = {**nuevo, 'recompensas': {}}
         elif nuevo['fecha'] < anterior['fecha']:
-            resultado[clave] = {**anterior, 'fecha': nuevo['fecha'], 'contexto': nuevo['contexto']}
+            resultado[clave] = {**anterior, 'fecha': nuevo['fecha'],
+                                'contexto': nuevo['contexto'], 'recompensas': {}}
     return resultado
 
 
@@ -192,13 +217,21 @@ def mostrar_logros(logros: dict, progreso: dict, fecha: date,
         if logro:
             fila.update(fecha=logro['fecha'], contexto=logro['contexto'],
                         recompensas=logro['recompensas'])
+            explicacion = logro.get('explicacion') or EXPLICACIONES_ESPECIALES.get(clave)
+            if explicacion:
+                fila['explicacion'] = explicacion
         elif clase == 'normal':
             fila.update(progreso=progreso.get(clave, 0), meta=meta)
         else:
             fila['pista'] = pista
         visibles.append(fila)
+    if any(clase == 'ultrasecreto' and clave not in vigentes
+           for clave, (clase, *_resto) in catalogo.items()):
+        visibles.append({'id': 'ocultos_pendientes', 'clase': 'secreto',
+                         'titulo': 'Por descubrir', 'desbloqueado': False})
     for clave, logro in vigentes.items():
-        if clave not in catalogo:
+        if (clave not in catalogo and not clave.startswith('adicional_')
+                and not clave.startswith('bisiestos_nivel_')):
             visibles.append({'id': clave, **logro, 'desbloqueado': True})
     total = sum(v[0] != 'ultrasecreto' for v in catalogo.values())
     obtenidos = sum(1 for k, v in vigentes.items() if k in catalogo

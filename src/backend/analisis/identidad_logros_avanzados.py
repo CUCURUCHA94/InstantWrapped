@@ -5,7 +5,7 @@ from datetime import timedelta, timezone
 from src.backend.analisis.sesiones_personales import fecha_local
 
 CONJUNTOS = {'canciones', 'artistas', 'albumes', 'generos', 'origenes', 'decadas',
-             'colaboraciones', 'dias', 'meses', 'anios'}
+             'colaboraciones', 'dias', 'meses', 'anios', 'coincidencias_horarias'}
 SUMAS = {'escuchas', 'escuchas_completas', 'minutos'}
 HISTORICAS = {'racha', 'ausencia_dias', 'dias_por_cancion', 'dias_por_artista'}
 PERIODOS = {'dia', 'sesion', 'mes', 'anio', 'historial'}
@@ -41,12 +41,16 @@ def _dia_identidad(tabla, ident, dia):
     return cantidad
 
 
-def _datos_evento(evento, descripcion, dia, estado):
+def _datos_evento(evento, descripcion, dia, estado, zona):
     """Extrae valores de evidencia y actualiza las métricas históricas."""
     cancion = descripcion['cancion']['id']
     artistas = {a['id'] for a in descripcion['artistas']}
     album = descripcion.get('album')
     anio = descripcion.get('anio_primera_publicacion')
+    momento = evento.instante.astimezone(zona)
+    coincidencias = ({'11:11'} if (momento.hour, momento.minute) == (11, 11) else set())
+    if (momento.hour, momento.minute) == (22, 22):
+        coincidencias.add('22:22')
     anterior = estado['ultimas'].get(cancion)
     ausencia = (dia - anterior).days if anterior else 0
     estado['ultimas'][cancion] = dia
@@ -61,6 +65,7 @@ def _datos_evento(evento, descripcion, dia, estado):
         'decadas': {anio // 10 * 10} if anio and 0 < anio <= dia.year else set(),
         'colaboraciones': {cancion} if len(artistas) >= 2 else set(),
         'dias': {dia}, 'meses': {(dia.year, dia.month)}, 'anios': {dia.year},
+        'coincidencias_horarias': coincidencias,
         'escuchas': 1, 'escuchas_completas': int(evento.completo is True),
         'racha': estado['racha'], 'ausencia_dias': ausencia,
         'dias_por_cancion': _dia_identidad(estado['canciones'], cancion, dia),
@@ -98,6 +103,29 @@ def evaluar_avanzados(eventos, descripciones, zona, privados):
     progreso = dict.fromkeys(privados, 0)
     estado = {'ultimas': {}, 'canciones': {}, 'artistas': {}, 'dia': None, 'racha': 0}
     ultimo_fin = None
+
+    def cerrar_periodo(periodo, grupo):
+        """Evalúa condiciones exactas cuando un día, sesión, mes o año termina."""
+        _, valores, ultimo_dia = grupo
+        if ultimo_dia is None:
+            return
+        for metrica, metas in reglas.get(periodo, {}).items():
+            valor = valores.get(metrica)
+            if valor is None:
+                continue
+            cantidad = len(valor) if isinstance(valor, set) else valor
+            for clave, regla in metas:
+                if regla['unidad'] != 'exactos' or cantidad != regla['umbral']:
+                    continue
+                progreso[clave] += 1
+                if clave not in encontrados and progreso[clave] >= regla['meta']:
+                    encontrados[clave] = {
+                        'fecha': ultimo_dia.isoformat(), 'clase': regla['clase'],
+                        'titulo': regla['titulo'], 'recompensas': dict(regla['recompensas']),
+                        'explicacion': regla['explicacion'],
+                        'contexto': {'tipo': 'periodo', 'periodo': periodo,
+                                     'fecha': ultimo_dia.isoformat()}}
+
     for evento in eventos:
         descripcion = descripciones[evento.cancion]
         intervalo = _intervalo(evento, descripcion['cancion'], ultimo_fin)
@@ -105,16 +133,21 @@ def evaluar_avanzados(eventos, descripciones, zona, privados):
             continue
         ultimo_fin, milisegundos = intervalo
         dia = fecha_local(evento, zona)
-        datos = _datos_evento(evento, descripcion, dia, estado)
+        datos = _datos_evento(evento, descripcion, dia, estado, zona)
         datos['minutos'] = milisegundos
         periodos = _periodos(evento, dia)
         for periodo, metricas in reglas.items():
             identificador = periodos[periodo]
+            grupo = grupos.get(periodo)
+            if grupo is not None and grupo[0] != identificador:
+                cerrar_periodo(periodo, grupo)
+                grupos.pop(periodo)
             if identificador is None:
                 continue
-            if periodo not in grupos or grupos[periodo][0] != identificador:
-                grupos[periodo] = (identificador, {})
-            valores = grupos[periodo][1]
+            if periodo not in grupos:
+                grupos[periodo] = (identificador, {}, dia)
+            _, valores, _ = grupos[periodo]
+            grupos[periodo] = (identificador, valores, dia)
             for metrica, metas in metricas.items():
                 anterior, nuevo = _actualizar_valor(valores, metrica, datos[metrica])
                 if nuevo <= anterior:
@@ -123,11 +156,16 @@ def evaluar_avanzados(eventos, descripciones, zona, privados):
                     if regla['unidad'] == 'maximo':
                         progreso[clave] = max(progreso[clave], nuevo)
                     elif anterior < regla['umbral'] <= nuevo:
+                        if regla['unidad'] == 'exactos':
+                            continue
                         progreso[clave] += 1
                     if clave not in encontrados and progreso[clave] >= regla['meta']:
                         encontrados[clave] = {
                             'fecha': dia.isoformat(), 'clase': regla['clase'],
                             'titulo': regla['titulo'], 'recompensas': dict(regla['recompensas']),
+                            'explicacion': regla['explicacion'],
                             'contexto': {'tipo': 'periodo', 'periodo': periodo,
                                          'fecha': dia.isoformat()}}
+    for periodo, grupo in grupos.items():
+        cerrar_periodo(periodo, grupo)
     return encontrados, {k: min(v, privados[k]['meta']) for k, v in progreso.items()}

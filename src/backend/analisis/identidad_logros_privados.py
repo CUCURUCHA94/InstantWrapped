@@ -26,27 +26,29 @@ def _entero(valor):
 def _validar_regla(regla):
     """Comprueba una regla declarativa sin ejecutar contenido del archivo."""
     campos = {'id', 'clase', 'titulo', 'metrica', 'periodo', 'unidad', 'meta',
-              'umbral', 'recompensas', 'pista', 'oculto'}
+              'umbral', 'recompensas', 'pista', 'oculto', 'explicacion'}
     if not isinstance(regla, dict) or set(regla) - campos:
         raise ValueError
     clave = regla.get('id')
     if (not isinstance(clave, str) or not re.fullmatch(r'[a-z][a-z0-9_]{2,63}', clave)
             or clave in CATALOGO or not _texto(regla.get('titulo'))
             or regla.get('clase') not in ('normal', 'secreto', 'ultrasecreto')
+            or not _texto(regla.get('explicacion'))
             or regla.get('metrica') not in METRICAS or regla.get('periodo') not in PERIODOS
-            or regla.get('unidad') not in ('maximo', 'periodos') or not _entero(regla.get('meta'))):
+            or regla.get('unidad') not in ('maximo', 'periodos', 'exactos')
+            or not _entero(regla.get('meta'))):
         raise ValueError
     if regla['metrica'] in HISTORICAS and regla['periodo'] != 'historial':
         raise ValueError
     if not isinstance(regla.get('oculto', True), bool):
         raise ValueError
-    if regla['unidad'] == 'periodos':
+    if regla['unidad'] in ('periodos', 'exactos'):
         if regla['periodo'] == 'historial' or not _entero(regla.get('umbral')):
             raise ValueError
     elif regla.get('umbral') is not None:
         raise ValueError
     premios = regla.get('recompensas')
-    if (not isinstance(premios, dict) or not premios or set(premios) - set(RANURAS)
+    if (not isinstance(premios, dict) or set(premios) - set(RANURAS)
             or not all(_texto(v) for v in premios.values())):
         raise ValueError
     if regla['clase'] == 'secreto':

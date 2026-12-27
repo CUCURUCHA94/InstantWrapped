@@ -1,4 +1,4 @@
-"""Genera una proyección web sin archivos privados, identificadores ni eventos."""
+"""Genera una proyección web sin identificadores ni escuchas individuales."""
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -12,6 +12,7 @@ from src.backend.analisis.diversidad_personal import obtener_diversidad
 from src.backend.analisis.identidad_estado import identidad_vacia
 from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
 from src.backend.analisis.identidad_catalogo_logros import CATALOGO, METAS
+from src.backend.analisis.identidad_logros_privados import leer_logros_privados
 from src.backend.analisis.identidades_personales import (
     describir_canciones, incorporar_primeras_escuchas,
 )
@@ -37,6 +38,7 @@ LIMITE = 15
 TIPOS = {'canciones': 'Canciones', 'artistas': 'Artistas', 'albumes': 'Álbumes'}
 PRESENTACION_FAMILIAS = {
     'canciones': ('Canciones', 'nota'),
+    'reproducciones': ('Reproducciones', 'auriculares'),
     'artistas': ('Artistas', 'microfono'),
     'albumes': ('Álbumes', 'disco'),
     'generos': ('Géneros', 'onda'),
@@ -45,7 +47,6 @@ PRESENTACION_FAMILIAS = {
     'colaboraciones': ('Colaboraciones', 'duo'),
     'completos': ('Álbumes completos', 'disco_abierto'),
     'retornos': ('Reencuentros', 'onda'),
-    'bisiestos': ('Días bisiestos', 'calendario'),
     'estrenos': ('Estrenos', 'calendario'),
     'dias': ('Días escuchados', 'calendario'),
     'meses': ('Meses escuchados', 'calendario'),
@@ -56,6 +57,7 @@ PRESENTACION_FAMILIAS = {
     'dias_por_artista': ('Un artista', 'microfono'),
     'artistas_dia': ('Artistas en un día', 'grupo'),
     'canciones_sesion': ('Canciones por sesión', 'sesion'),
+    'sesiones': ('Sesiones escuchadas', 'calendario'),
     'noches': ('Noches', 'luna'),
     'mananas': ('Madrugadas', 'sol'),
     'fines_semana': ('Fines de semana', 'calendario'),
@@ -71,11 +73,19 @@ PRESENTACION_LOGROS.update({
     for clave in CATALOGO if clave not in PRESENTACION_LOGROS
 })
 FIGURAS_LOGROS = {
-    'redescubrimiento': 'especial_a', 'cinco_albumes': 'especial_b',
-    'diez_generos': 'especial_c', 'veinte_generos': 'especial_d',
-    'veinticinco_retornos': 'especial_e', 'cien_horas': 'especial_f',
-    'diez_noches': 'especial_g', 'quince_canciones_sesion': 'especial_h',
-    'dia_bisiesto': 'extra_a', 'estreno': 'extra_b',
+    'cambio_de_anio': 'especial_a', 'hora_espejo': 'especial_b',
+    'hora_2222': 'especial_c', 'hora_1234': 'especial_d',
+    'fecha_espejo': 'especial_e', 'viernes_trece': 'especial_f',
+    'ultimo_minuto': 'especial_g',
+    'dia_bisiesto': 'extra_a',
+}
+ICONOS_EXTRAS = {
+    'adicional_0001': 'calendario', 'adicional_0002': 'auriculares',
+    'adicional_0003': 'grupo', 'adicional_0004': 'disco',
+    'adicional_0005': 'nota', 'adicional_0006': 'disco_abierto',
+    'adicional_0007': 'calendario', 'adicional_0008': 'calendario',
+    'adicional_0009': 'sesion', 'adicional_0010': 'calendario',
+    'adicional_0011': 'globo', 'adicional_0012': 'onda',
 }
 assert set(PRESENTACION_LOGROS) == set(CATALOGO)
 INDICADORES = {
@@ -432,18 +442,22 @@ def _logros(datos):
         clase = x.get('clase', 'normal')
         oculto = not x['desbloqueado'] and clase != 'normal'
         clave = x.get('id')
-        familia, icono, nivel = PRESENTACION_LOGROS.get(clave, ('Otros hitos', 'estrella', 1))
+        familia, icono, nivel = PRESENTACION_LOGROS.get(clave, ('Extras', 'estrella', 1))
+        icono = ICONOS_EXTRAS.get(clave, icono)
         if x['desbloqueado']:
             titulo = str(x.get('titulo', 'Logro'))
-            entrada = fila(titulo, x['fecha'], 'fecha',
-                           dato('Recompensas', ', '.join(x['recompensas'].values()) or None))
+            explicacion = x.get('explicacion')
+            detalle = [dato('Explicación', explicacion)] if explicacion else []
+            entrada = fila(titulo, x['fecha'], 'fecha', *detalle)
             actualizacion = {'icono': icono, 'nivel': nivel, 'familia': familia,
                              'clase': clase, 'estado': 'conseguido'}
             if clave in FIGURAS_LOGROS:
                 actualizacion['figura'] = FIGURAS_LOGROS[clave]
             ganados.append(entrada.model_copy(update=actualizacion))
         elif oculto:
-            entrada = fila('Por descubrir', 'Por descubrir', 'numero')
+            pista = x.get('pista')
+            detalle = [dato('Pista', pista)] if pista else []
+            entrada = fila('Por descubrir', 'Por descubrir', 'numero', *detalle)
             pendientes.append(entrada.model_copy(update={'icono': 'candado', 'clase': 'secreto',
                                                          'estado': 'pendiente'}))
         else:
@@ -453,7 +467,7 @@ def _logros(datos):
                                                          'familia': familia, 'clase': clase,
                                                          'estado': 'pendiente'}))
     return seccion('Logros', [
-        serie('Conseguidos', ganados, 'Los extras son ultrasecretos y no cuentan para completar la colección.'),
+        serie('Conseguidos', ganados, 'Los extras curiosos se agrupan abajo con su explicación de desbloqueo.'),
         serie('Pendientes', pendientes, 'Progreso actual de las metas visibles.'),
     ])
 
@@ -479,8 +493,9 @@ def construir_panel():
                                     limite_etapas=100)
     diversidad = obtener_diversidad(seleccion, descripciones, zona, LIMITE)
     records = obtener_records(eventos, seleccion, descripciones, zona, 5)
-    evaluacion = evaluar_logros(eventos, descripciones, zona, {})
-    logros = mostrar_logros(evaluacion['encontrados'], evaluacion['progreso'], hasta)
+    privados = leer_logros_privados()
+    evaluacion = evaluar_logros(eventos, descripciones, zona, {}, privados)
+    logros = mostrar_logros(evaluacion['encontrados'], evaluacion['progreso'], hasta, privados)
     coleccion = logros['coleccion']
     dias = resumir_calendario(eventos, descripciones, zona, hasta)
     calendario = [

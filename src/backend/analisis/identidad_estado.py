@@ -1,4 +1,4 @@
-"""Conserva preferencias y recompensas personales en un archivo privado"""
+"""Conserva preferencias personales y logros en un archivo privado."""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from datetime import date
 from hashlib import sha256
@@ -108,7 +108,7 @@ def preferencias_en(datos: dict, fecha: date) -> dict:
 
 
 def inventario(datos: dict, fecha: date) -> dict:
-    """Incluye recompensas históricas aunque cambie el catálogo de logros."""
+    """Devuelve las opciones iniciales y cualquier opción guardada históricamente."""
     opciones = {r: {INICIALES[r]} for r in RANURAS}
     for logro in datos['logros'].values():
         if logro['fecha'] <= fecha.isoformat():
