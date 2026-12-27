@@ -441,3 +441,12 @@ def test_criterios_fichas():
         assert datos['patrones']['finalizadas'] == 4
     for datos in (artista, grupo):
         assert datos['patrones']['finalizaciones_totales'] == 4
+    # Dos repeticiones del historial base y otra con pausa exacta de 60 s.
+    # No cuentan 60,001 s ni los pares donde falta una duración.
+    for datos in (pista, periodo['cancion_periodo']):
+        assert datos['totales']['veces_en_bucle'] == 3
+    for datos in (artista, grupo):
+        assert datos['tops']['ranking_canciones'][0][3] == 3
+    dia = date(2026, 1, 1)
+    acotado = obtener_estadisticas_temporales(dia, dia, id_cancion=1)
+    assert acotado['cancion_periodo']['totales']['veces_en_bucle'] == 3

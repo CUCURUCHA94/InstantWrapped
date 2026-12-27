@@ -90,6 +90,18 @@ artistas participantes con su rol, publicaciones en álbumes y la cantidad y
 criterio de publicaciones equivalentes. Las métricas globales cuentan cada
 escucha una sola vez.
 
+Una reproducción cuenta como finalizada si termina con `trackdone` y no tiene
+un salto marcado. En Mi Wrapped, una escucha completa mide otro aspecto,
+haber oído al menos el 90 % de una duración conocida.
+
+Las fichas y sus rankings cuentan un bucle cuando dos escuchas consecutivas
+de la misma grabación tienen tiempos registrados y la pausa es de 60 segundos
+o menos. Se resta la duración reproducida de la segunda escucha al intervalo
+entre finales. La primera puede preceder al periodo consultado. No se exige
+una duración mínima. Mi Wrapped exige además dos escuchas válidas.
+El porcentaje histórico de repetición sigue usando canciones distintas y
+reproducciones totales.
+
 ### Mi Wrapped
 
 Con clientes de API configurados e `IW_PANEL_WEB=true`, `GET /api/v1/analisis/general`

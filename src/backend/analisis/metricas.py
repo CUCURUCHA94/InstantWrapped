@@ -5,17 +5,21 @@ from typing import Dict
 
 
 #----| Secuencia global antes de aplicar filtros de entidad o fecha
+# ts es el final. El inicio estimado de la segunda escucha determina la pausa.
 SECUENCIA_SQL = """
     SELECT r.id_reproduccion, r.ts,
            COALESCE(vi.id_cancion_identidad, r.id_cancion) AS id_cancion,
            r.id_cancion AS id_cancion_original, r.ms_played,
            r.id_contexto,
-           LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))
-               OVER (ORDER BY r.ts, r.id_reproduccion)
-               AS cancion_anterior
+           CASE WHEN r.ms_played IS NOT NULL AND LAG(r.ms_played) OVER orden IS NOT NULL
+                 AND r.ts - LAG(r.ts) OVER orden
+                     <= INTERVAL '60 seconds' + r.ms_played * INTERVAL '1 millisecond'
+                THEN LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion)) OVER orden
+           END AS cancion_anterior
     FROM analisis.reproduccion r
     LEFT JOIN analisis.v_cancion_identidad vi
       ON vi.id_cancion = r.id_cancion
+    WINDOW orden AS (ORDER BY r.ts, r.id_reproduccion)
 """
 
 FINALIZADA_SQL = "ctx.reason_end = 'trackdone' AND ctx.skipped IS NOT TRUE"
