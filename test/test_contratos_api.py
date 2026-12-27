@@ -1,7 +1,7 @@
 """Verifica las respuestas de la API con consultas y filas simuladas"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
-from datetime import date, datetime
+from datetime import datetime
 from unittest.mock import patch
 #--| Terceros
 from fastapi.testclient import TestClient

@@ -9,7 +9,7 @@ from psycopg2.extras import Json, execute_values
 
 from src.backend.catalogo.almacen import _instalar, _instalar_entidades
 from src.backend.catalogo.paquetes import (
-    MAX_BYTES, _codificar, verificar_paquete,
+    MAX_BYTES, _codificar, _sin_duplicados, verificar_paquete,
 )
 from src.backend.catalogo.paquetes_entidades import validar_registro
 from src.backend.conexdb import gestionar_conexion
@@ -29,14 +29,6 @@ def _paquete(datos: dict) -> bytes:
         raise ValueError('El módulo supera el tamaño portátil permitido')
     verificar_paquete(serializado)
     return serializado
-
-
-def _sin_duplicados(pares: list) -> dict:
-    """Evita que claves repetidas cambien el sentido del manifiesto JSON."""
-    datos = dict(pares)
-    if len(datos) != len(pares):
-        raise ValueError('Clave JSON repetida')
-    return datos
 
 
 def _fecha_utc(valor: str) -> datetime:

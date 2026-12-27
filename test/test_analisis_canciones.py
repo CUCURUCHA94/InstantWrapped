@@ -4,30 +4,7 @@
 from unittest.mock import MagicMock, patch
 #--| Mis imports
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
-
-
-#----| Auxiliar para construir un cursor mockeado con secuencia de fetchone/fetchall
-def _crear_conexion_mock(fetchone_resultados: list[object],
-                            fetchall_resultados: list[object]) -> MagicMock:
-    """Crea un mock de gestionar_conexion con respuestas predefinidas.
-
-    Args:
-        fetchone_resultados: Valores que devolvera cursor.fetchone() en orden.
-        fetchall_resultados: Valores que devolvera cursor.fetchall() en orden.
-
-    Returns:
-        Context manager simulando gestionar_conexion().
-    """
-    mock_cursor = MagicMock()
-    mock_cursor.fetchone.side_effect = fetchone_resultados
-    mock_cursor.fetchall.side_effect = fetchall_resultados
-
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-
-    mock_ctx = MagicMock()
-    mock_ctx.__enter__.return_value = mock_conn
-    return mock_ctx
+from test.helpers import crear_conexion_mock
 
 
 #----| Test de estadisticas por cancion con datos poblados
@@ -35,7 +12,7 @@ def _crear_conexion_mock(fetchone_resultados: list[object],
 def test_obtener_estadisticas_cancion_con_datos(
         mock_conexion: MagicMock) -> None:
     """Verifica estructura del diccionario y calculos derivados."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             (1, 'Cancion Ejemplo', 200000, False, 3, 'Artista Principal',
              'Album Ejemplo', 1, False),
@@ -79,7 +56,7 @@ def test_obtener_estadisticas_cancion_con_datos(
 def test_obtener_estadisticas_cancion_no_encontrada(
         mock_conexion: MagicMock) -> None:
     """Verifica que devuelve un diccionario vacio si el ID no existe."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[None],
         fetchall_resultados=[],
     )

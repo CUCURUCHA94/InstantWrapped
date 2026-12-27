@@ -3,29 +3,7 @@ from datetime import date
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from unittest.mock import MagicMock, patch
 from src.backend.analisis.general import obtener_estadisticas_generales
-
-
-#----| Auxiliar para construir un cursor mockeado con secuencia de fetchone/fetchall
-def _crear_conexion_mock(fetchone_resultados: list[object],
-                         fetchall_resultados: list[object]) -> MagicMock:
-    """Crea un mock de gestionar_conexion con respuestas predefinidas.
-
-    Args:
-        fetchone_resultados (list[object]): Valores que devolverá cursor.fetchone() en orden.
-        fetchall_resultados (list[object]): Valores que devolverá cursor.fetchall() en orden.
-    Returns:
-        MagicMock: Context manager simulando gestionar_conexion().
-    """
-    mock_cursor = MagicMock()
-    mock_cursor.fetchone.side_effect = fetchone_resultados
-    mock_cursor.fetchall.side_effect = fetchall_resultados
-
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-
-    mock_ctx = MagicMock()
-    mock_ctx.__enter__.return_value = mock_conn
-    return mock_ctx
+from test.helpers import crear_conexion_mock
 
 
 #----| Test de estadísticas generales con datos poblados y cálculo de bucle
@@ -33,7 +11,7 @@ def _crear_conexion_mock(fetchone_resultados: list[object],
 def test_obtener_estadisticas_generales_con_datos(
         mock_conexion: MagicMock) -> None:
     """Verifica la estructura del diccionario, cálculos y rankings con datos de prueba."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             (10, 4, 2000000, 200000.0, 350000, 60000, 5,
              date(2024, 1, 2), date(2026, 11, 20)),
@@ -92,7 +70,7 @@ def test_obtener_estadisticas_generales_con_datos(
 def test_obtener_estadisticas_generales_vacio(
         mock_conexion: MagicMock) -> None:
     """Comprueba que con base vacía devuelve ceros/None sin fallar por división por cero."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             (0, 0, 0, 0.0, 0, 0),
             (0, ),

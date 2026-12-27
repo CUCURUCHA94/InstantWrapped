@@ -212,3 +212,12 @@ def test_catalogo_de_archivo_a_ficha(tmp_path: Path,
     assert ficha['edicion'] == registro['ediciones'][0]['mbid']
     assert ficha['metadatos'][0]['valor'] == 'Luz'
     assert ficha['metadatos'][0]['licencia'] == 'CC0-1.0'
+
+
+def test_fecha_invalida_muestra_error_claro(capsys):
+    """Un 29 de febrero inválido se rechaza antes de consultar la base."""
+    with pytest.raises(SystemExit) as error:
+        cli.main(['identidad', 'capsula', '--fecha', '2026-02-29'])
+    assert error.value.code == 2
+    assert 'Fecha inválida' in capsys.readouterr().err
+    assert cli._fecha_iso('2028-02-29').day == 29

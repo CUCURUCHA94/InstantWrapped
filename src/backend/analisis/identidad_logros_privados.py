@@ -4,18 +4,13 @@ from pathlib import Path
 import re
 
 from src.backend.analisis.identidad_catalogo_logros import CATALOGO
-from src.backend.analisis.identidad_estado import RANURAS
+from src.backend.analisis.identidad_estado import RANURAS, _texto
 from src.backend.analisis.identidad_logros_avanzados import (
     HISTORICAS, METRICAS, PERIODOS,
 )
 
 RUTA_PRIVADA = Path(__file__).resolve().parents[3] / 'config' / 'logros_privados.json'
 LIMITE_CATALOGO = 1024 * 1024
-
-
-def _texto(valor):
-    """Acepta textos breves y no vacíos."""
-    return isinstance(valor, str) and 0 < len(valor.strip()) <= 160
 
 
 def _entero(valor):

@@ -13,7 +13,7 @@ from psycopg2.extras import Json
 from src.backend.catalogo import entidades
 from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
 from src.backend.catalogo.fuentes import validar_id
-from src.backend.catalogo.identidades import enriquecer
+from src.backend.catalogo.identidades import _normalizar, enriquecer
 from src.backend.catalogo.remoto import (
     obtener_entidad, pedir_json, validar_contacto,
 )
@@ -46,11 +46,6 @@ def _literal(texto: str) -> str:
         raise ValueError('Texto de búsqueda inválido')
     return '"' + re.sub(r'([+\-!(){}\[\]^"~*?:\\/|&])', r'\\\1',
                          texto.strip()) + '"'
-
-
-def _normalizar(texto: str | None) -> str:
-    """Compara sin perder los sufijos de versión."""
-    return (texto or '').strip().casefold()
 
 
 def _url_busqueda(titulo: str, artista: str) -> str:

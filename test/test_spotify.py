@@ -9,7 +9,6 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
 import json
-import time
 import urllib.error
 #--| Terceros
 import pytest

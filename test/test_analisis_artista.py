@@ -5,29 +5,7 @@ from src.backend.analisis.artistas import (
     _obtener_top_canciones_artista,
     obtener_estadisticas_artistas,
 )
-
-
-#----| Auxiliar para construir un cursor mockeado con secuencia de fetchone/fetchall
-def _crear_conexion_mock(fetchone_resultados: list[object],
-                            fetchall_resultados: list[object]) -> MagicMock:
-    """Crea un mock de gestionar_conexion con respuestas predefinidas.
-
-    Args:
-        fetchone_resultados (list[object]): Valores que devolverá cursor.fetchone() en orden.
-        fetchall_resultados (list[object]): Valores que devolverá cursor.fetchall() en orden.
-    Returns:
-        MagicMock: Context manager simulando gestionar_conexion().
-    """
-    mock_cursor = MagicMock()
-    mock_cursor.fetchone.side_effect = fetchone_resultados
-    mock_cursor.fetchall.side_effect = fetchall_resultados
-
-    mock_conn = MagicMock()
-    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-
-    mock_ctx = MagicMock()
-    mock_ctx.__enter__.return_value = mock_conn
-    return mock_ctx
+from test.helpers import crear_conexion_mock
 
 
 #----| Test de estadísticas por artista con datos poblados
@@ -35,7 +13,7 @@ def _crear_conexion_mock(fetchone_resultados: list[object],
 def test_obtener_estadisticas_artistas_con_datos(
         mock_conexion: MagicMock) -> None:
     """Verifica la estructura del diccionario y los cálculos derivados para un artista."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             ('art_1', 'Artista Ejemplo'),
             (100, 10000000),             # Globales: 100 rep, 10.000.000 ms
@@ -84,7 +62,7 @@ def test_obtener_estadisticas_artistas_con_datos(
 def test_obtener_estadisticas_artistas_no_encontrado(
         mock_conexion: MagicMock) -> None:
     """Verifica que devuelve un diccionario vacío si el ID del artista no existe."""
-    mock_conexion.return_value = _crear_conexion_mock(
+    mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[None],
         fetchall_resultados=[],
     )

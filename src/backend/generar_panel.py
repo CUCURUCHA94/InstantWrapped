@@ -27,7 +27,7 @@ from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
 )
 from src.backend.analisis.sesiones_personales import (
-    fecha_local, obtener_sesiones, preparar, seleccionar,
+    fecha_local, preparar, seleccionar,
 )
 from src.backend.panel_web import (
     MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, origen_hash,
@@ -206,76 +206,6 @@ def _perfil(perfil, calidad, diagnostico, capsula, cobertura):
                dato('Duración en catálogo', maximo.get('duracion_catalogo_ms'), 'ms'),
                dato('Casos similares', maximo.get('similares_mismo_motivo'))]),
         cobertura,
-    ])
-
-
-def _sesiones(s):
-    dias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
-    resumen = [dato('Tiempo de escucha', s['tiempo_ms'], 'ms'),
-               dato('Escuchas con duración', s['escuchas'])]
-    series = []
-    for clave, titulo, pausa in [('sesion', 'Sesiones', 5), ('continua', 'Escucha continua', 1),
-                                 ('maraton', 'Maratones', 15)]:
-        grupos = s['grupos'][clave]
-        series.append(serie(titulo, [
-            fila(g['inicio_estimado'].strftime('%d/%m/%Y · %H:%M'), g['tiempo_ms'], 'ms',
-                 dato('Escuchas', g['escuchas']), dato('Pausas', g['pausas_ms'], 'ms'),
-                 dato('Cambios de plataforma', g['cambios_plataforma']),
-                 dato('Categoría', g['banda']),
-                 dato('Fin observado', 'Sí' if g['cierre_observado'] else 'No'))
-            for g in grupos],
-            f'Grupos recientes con pausas de hasta {pausa} min. La duración excluye pausas.',
-            [dato('Total de grupos', s['totales_grupos'][clave]), *resumen]))
-    nombres = {'trackdone': 'Fin de pista', 'clickrow': 'Selección manual', 'fwdbtn': 'Siguiente',
-               'backbtn': 'Anterior', 'appload': 'Inicio de la app', 'playbtn': 'Reproducir',
-               'remote': 'Control remoto', 'endplay': 'Fin de reproducción',
-               'logout': 'Cierre de sesión',
-               'trackerror': 'Error de reproducción', 'unexpected-exit': 'Cierre inesperado',
-               'unexpected-exit-while-paused': 'Cierre en pausa', 'unknown': 'Desconocido',
-               'switched-to-video': 'Cambio a vídeo'}
-    for campo, titulo in [('franjas', 'Franjas horarias'), ('dias_iso', 'Días de la semana'),
-                          ('horas', 'Horas del día'), ('estaciones', 'Estaciones'),
-                          ('motivos_inicio', 'Cómo empieza la escucha'),
-                          ('motivos_fin', 'Cómo termina')]:
-        filas = []
-        for k, v in sorted(s[campo].items()):
-            nombre = dias[k-1] if campo == 'dias_iso' else (
-                f'{k:02d}:00' if campo == 'horas' else nombres.get(k, str(k).capitalize()))
-            filas.append(fila(nombre, v, 'numero', cuota('Peso', v / s['escuchas'])))
-        series.append(serie(titulo, filas[:40], 'Reproducciones con duración positiva.'))
-    return seccion('Sesiones', series)
-
-
-def _albumes(a, artistas):
-    discos = []
-    for disco in a['albumes']:
-        detalles = [dato('Pistas distintas', disco['pistas_distintas']),
-                    cuota('Peso de la pista favorita', disco['concentracion_pista']),
-                    dato('Primera escucha', disco['primera_escucha_personal'], 'fecha'),
-                    dato('Lanzamiento', disco['fecha_edicion'])]
-        if disco['cobertura']:
-            detalles.append(cuota('Cobertura', disco['cobertura']['proporcion']))
-            for campo, titulo in [('cobertura', 'Ciclos'), ('misma_sesion', 'En una sesión'),
-                                  ('orden_original', 'En orden'),
-                                  ('shuffle_registrado', 'En aleatorio'),
-                                  ('escucha_integra', 'Íntegros')]:
-                detalles.append(dato(titulo, disco['ciclos'][campo]))
-        discos.append(fila(disco['nombre'], disco['reproducciones'], 'numero', *detalles))
-    return seccion('Álbumes', [
-        serie('Álbumes más escuchados', discos,
-              'Escuchas válidas en álbumes confirmados por Spotify. '
-              'Los ciclos requieren una lista de pistas completa.'),
-        serie('Dúos', [fila(' × '.join(x['artistas']), x['reproducciones'], 'numero',
-                             dato('Temas en común', x['canciones']),
-                             dato('Primera vez', x['primera'], 'fecha'),
-                             dato('Última vez', x['ultima'], 'fecha')) for x in a['duos']],
-              'Escuchas con créditos para ambos artistas. Un tema puede incluir varios dúos.'),
-        serie('Red de colaboradores', [fila(x['nombre'], x['colaboradores'], 'numero',
-                                            dato('Canciones', x['canciones']))
-                                      for x in a['conexiones']],
-              'Número de artistas distintos con los que comparte créditos.'),
-        serie('Primeros descubrimientos', [fila(artistas.get(x['id']), str(x['primera']), 'fecha')
-                                          for x in a['descubrimientos_artistas']]),
     ])
 
 
