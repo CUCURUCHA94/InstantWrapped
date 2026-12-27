@@ -14,7 +14,7 @@ def test_archivo_estable_y_parcial(tmp_path) -> None:
     ruta = tmp_path / 'historial.json'
     ruta.write_text('[', encoding='utf-8')
     assert procesamiento.leer_archivo_estable(ruta, 10, ahora=ruta.stat().st_mtime + 1) is None
-    huella, contenido = procesamiento.leer_archivo_estable(ruta, 0)
+    huella, contenido = procesamiento.leer_archivo_estable(ruta, 0, ahora=ruta.stat().st_mtime)
     assert len(huella) == 64
     with pytest.raises(ValueError):
         procesamiento.validar_historial(contenido)
