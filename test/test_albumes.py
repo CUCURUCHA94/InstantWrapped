@@ -1,7 +1,8 @@
 """Verifica álbumes confirmados y agregados históricos sintéticos."""
 from datetime import datetime
 from unittest.mock import MagicMock, patch
-
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
 import pytest
 
 from src.backend.analisis.datos_personales import _album
@@ -9,7 +10,6 @@ from src.backend.spotify.spotify_guardado import _guardar_album_track
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes
 from src.backend.analisis.temporal import _filtro_reproducciones
-from test.helpers import crear_conexion_mock
 
 
 @patch('src.backend.analisis.catalogos.gestionar_conexion')
@@ -26,7 +26,7 @@ def test_listar_albumes_paginados_y_confirmados(mock_conexion: MagicMock) -> Non
                    'desambiguacion': 'Artista A · album · 2020-01-02'}],
         'total': 2, 'limite': 1, 'desplazamiento': 1,
     }
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(mock_conexion.return_value)
     assert cursor.execute.call_count == 2
     assert 'ps_album.aplicada IS TRUE' in cursor.execute.call_args_list[0].args[0]
     assert cursor.execute.call_args_list[0].args[1] == ('%Álbum%',)
@@ -49,9 +49,8 @@ def test_estadisticas_album_agregan_historial_sin_creditos_duplicados(
     mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             (42, 'Álbum A', 'album', '2020-01-01'),
-            (9, 3, 5, 900000, 100000, 200000, 50000, primera, ultima, 4),
+            (9, 3, 5, 900000, 100000, 200000, 50000, primera, ultima, 4, 2, 5, 1),
             ('2024-12', 3, 500000),
-            (2, 5, 1),
         ],
         fetchall_resultados=[
             [('Artista A',), ('Artista B',)],
@@ -68,8 +67,9 @@ def test_estadisticas_album_agregan_historial_sin_creditos_duplicados(
     assert resultado['tiempos_ms']['total'] == 900000
     assert resultado['mes_mas_escuchado']['periodo'] == '2024-12'
     assert resultado['tops']['canciones'][0] == ('Canción A', 5, 500000)
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
-    assert cursor.execute.call_count == 6
+    cursor = cursor_mock(mock_conexion.return_value)
+    assert resultado['patrones'] == {'saltos': 2, 'finalizadas': 5, 'incognito': 1}
+    assert cursor.execute.call_count == 5
     assert all(42 in call.args[1] for call in cursor.execute.call_args_list)
 
 
@@ -92,12 +92,14 @@ def test_album_ambiguo_no_se_cuenta_y_la_identidad_es_estable():
     cancion = {'enriquecida_api': True, 'albumes_locales': [local],
                'edicion': 'mbid', 'entidades': {},
                'datos': {'ediciones': [{'mbid': 'mbid', 'titulo': 'Álbum'}]}}
-    assert _album(cancion)['id'] == local['spotify_uri']
+    album = _album(cancion)
+    assert album is not None and album['id'] == local['spotify_uri']
     cancion['enriquecida_api'] = False
     assert _album(cancion) is None
     cancion['enriquecida_api'] = True
     cancion['edicion'] = None
-    assert _album(cancion)['id'] == local['spotify_uri']
+    album = _album(cancion)
+    assert album is not None and album['id'] == local['spotify_uri']
     cancion['albumes_locales'].append({'id': 2, 'nombre': 'Sencillo', 'tipo_album': 'single',
                                        'spotify_uri': 'spotify:album:BBBBBBBBBBBBBBBBBBBBBB'})
     assert _album(cancion) is None

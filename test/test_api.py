@@ -8,6 +8,7 @@ import psycopg2
 from fastapi.testclient import TestClient
 import pytest
 #--| Mis imports
+from config.settings import settings
 from src.backend import api as modulo_api
 from src.backend import seguridad_api
 from src.backend.api import app
@@ -189,14 +190,13 @@ def test_tendencias_historicas_exigen_panel_y_cliente_privado(
 def test_tendencias_historicas_validan_query_y_proyectan_datos_sinteticos(
         monkeypatch: pytest.MonkeyPatch) -> None:
     """Solo proyecta comparaciones agregadas con parámetros únicos y autorizados."""
-    from config.settings import settings
     token = 'token-sintetico-tendencias'
     digest = hashlib.sha256(token.encode()).hexdigest()
     clientes = {digest: frozenset({'analisis:general'})}
     monkeypatch.setattr(settings, 'IW_PANEL_WEB', True)
     monkeypatch.setattr(modulo_api, 'CLIENTES_API', clientes)
     monkeypatch.setattr(seguridad_api, 'CLIENTES_API', clientes)
-    monkeypatch.setattr(modulo_api, 'obtener_estadisticas_generales', lambda **_: {
+    monkeypatch.setattr(modulo_api, 'resumen_para_validar_panel', lambda: {
         'totales': {'reproducciones': 20}, 'tiempos_ms': {'total': 120000},
         'rango_disponible': {'desde': date(2025, 1, 1), 'hasta': date(2026, 1, 8)},
     })
@@ -324,7 +324,7 @@ def test_api_base_datos_no_disponible(
     mock_estadisticas.side_effect = psycopg2.OperationalError('credencial secreta')
 
     def fake_registro_error(mensaje: str) -> None:
-        return None
+        assert 'credencial secreta' not in mensaje
 
     monkeypatch.setattr(modulo_api.api_logger, 'error', fake_registro_error)
 
@@ -390,7 +390,7 @@ def test_api_analisis_temporal_rechaza_parametros_invalidos(
     respuesta = cliente.get('/api/v1/analisis/temporal', params=parametros)
 
     assert respuesta.status_code == 422
-    assert llamadas == []
+    assert not llamadas
 
 
 #----| Devuelve un analisis temporal valido con parametros aislados
@@ -428,6 +428,7 @@ def test_api_artista_vacio_no_encontrado(
     """Devuelve 404 si el análisis del artista no encuentra resultados."""
     def fake_estadisticas_artistas(
             id_artista: int, limite_top: int) -> dict[str, object]:
+        assert id_artista == 99 and limite_top > 0
         return {}
 
     monkeypatch.setattr(modulo_api, 'obtener_estadisticas_artistas',
@@ -442,6 +443,7 @@ def test_api_cancion_vacia_no_encontrada(
         monkeypatch: pytest.MonkeyPatch) -> None:
     """Devuelve 404 si el análisis de la canción no encuentra resultados."""
     def fake_estadisticas_cancion(id_cancion: int) -> dict[str, object]:
+        assert id_cancion == 99
         return {}
 
     monkeypatch.setattr(modulo_api, 'obtener_estadisticas_cancion',

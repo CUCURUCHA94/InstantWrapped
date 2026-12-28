@@ -2,9 +2,10 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from unittest.mock import MagicMock, patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock
 #--| Mis imports
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
-from test.helpers import crear_conexion_mock
 
 
 #----| Test de estadisticas por cancion con datos poblados
@@ -17,11 +18,10 @@ def test_obtener_estadisticas_cancion_con_datos(
             (1, 'Cancion Ejemplo', 200000, False, 3, 'Artista Principal',
              'Album Ejemplo', 1, False),
             (10, 1800000, 180000.0, 200000, 30000, 4, '2026-01-01 10:00:00',
-             '2026-01-05 20:00:00'),
+             '2026-01-05 20:00:00', 1, 8, 0),
             (2026, 1, 'Enero', 6, 1100000),
             (3, ),
             (2, ),
-            (1, 8, 0),
         ],
         fetchall_resultados=[
             [(10, 'Artista Principal', 0), (11, 'Artista Colaborador', 1)],

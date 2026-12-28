@@ -5,13 +5,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
+from test.test_fuentes import ARTISTA, GRABACION, artista, grabacion
 #--| Terceros
 import httpx
 import pytest
 #--| Mis imports
 from src.backend.catalogo import automatico, entidades, fuentes, remoto
-from test.helpers import crear_conexion_mock
-from test.test_fuentes import ARTISTA, GRABACION, artista, grabacion
 
 CONTACTO = 'https://example.org/instantwrapped'
 
@@ -117,7 +118,7 @@ def test_429_y_error_transitorio() -> None:
 
 def test_dependencias_y_reintentos() -> None:
     conexion = crear_conexion_mock([], [])
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     trabajo = ('buscar', '7', {}, 0, 10)
     with patch.object(automatico, '_encolar') as encolar:
         assert automatico._terminar(cursor, trabajo, {
@@ -184,7 +185,7 @@ def test_migracion_aditiva() -> None:
 
 def test_sincronizacion_respeta_niveles_y_conserva_parametros() -> None:
     conexion = crear_conexion_mock([], [])
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     automatico._sincronizar(cursor, 4)
     consultas = cursor.execute.call_args_list
     assert len(consultas) == 4
@@ -203,7 +204,7 @@ def test_sincronizacion_respeta_niveles_y_conserva_parametros() -> None:
 
 def test_siguiente_omite_trabajos_aplazados() -> None:
     conexion = crear_conexion_mock([None], [])
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     assert automatico._siguiente(cursor) is None
     consulta = cursor.execute.call_args.args[0]
     assert "t.parametros->>'habilitado' = 'true'" in consulta

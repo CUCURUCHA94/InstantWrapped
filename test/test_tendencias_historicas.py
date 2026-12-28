@@ -1,9 +1,9 @@
 """Prueba ventanas inclusivas, cambios desde cero y cobertura histórica."""
 from datetime import date
 from unittest.mock import MagicMock, patch
-
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
 from src.backend.analisis.tendencias import obtener_tendencias_historicas
-from test.helpers import crear_conexion_mock
 
 
 @patch('src.backend.analisis.tendencias.gestionar_conexion')
@@ -13,11 +13,11 @@ def test_compara_ventanas_inclusivas_y_conserva_cambios_desde_cero(
     mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[(date(2024, 12, 22), date(2026, 11, 20))],
         fetchall_resultados=[[
-            ('artistas', 8, 'Subida', 50, 0),
-            ('artistas', 4, 'Bajada', 1, 21),
-            ('artistas', 2, 'Empate', 20, 0),
-            ('artistas', 3, 'Cero', 0, 7),
-            ('canciones', 1, 'Otro tipo', 40, 0),
+            (8, 'Subida', 50, 0),
+            (4, 'Bajada', 1, 21),
+            (5, 'Otro empate', 21, 1),
+            (2, 'Empate', 20, 0),
+            (3, 'Cero', 0, 7),
         ]],
     )
     resultado = obtener_tendencias_historicas('artistas', 7, date(2026, 3, 1))
@@ -28,15 +28,17 @@ def test_compara_ventanas_inclusivas_y_conserva_cambios_desde_cero(
     assert resultado['subidas'] == [
         {'nombre': 'Subida', 'antes': 0, 'despues': 50, 'variacion': 50},
         {'nombre': 'Empate', 'antes': 0, 'despues': 20, 'variacion': 20},
+        {'nombre': 'Otro empate', 'antes': 1, 'despues': 21, 'variacion': 20},
     ]
     assert resultado['bajadas'] == [
         {'nombre': 'Bajada', 'antes': 21, 'despues': 1, 'variacion': -20},
         {'nombre': 'Cero', 'antes': 7, 'despues': 0, 'variacion': -7},
     ]
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(mock_conexion.return_value)
     assert cursor.execute.call_count == 2
     sql = cursor.execute.call_args_list[1].args[0]
-    assert 'ps_album.aplicada IS TRUE' in sql and 'COUNT(*) FILTER' in sql
+    assert 'analisis.artista_cancion' in sql and 'COUNT(*) FILTER' in sql
+    assert 'UNION ALL' not in sql and 'cache_spotify' not in sql
 
 
 @patch('src.backend.analisis.tendencias.gestionar_conexion')
@@ -50,7 +52,7 @@ def test_historial_insuficiente_no_devuelve_cambios(
     resultado = obtener_tendencias_historicas('albumes', 30, date(2026, 2, 1))
     assert resultado['cobertura']['completa'] is False
     assert resultado['subidas'] == resultado['bajadas'] == []
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(mock_conexion.return_value)
     assert cursor.execute.call_count == 1
 
 
@@ -61,8 +63,8 @@ def test_compara_tiempo_sumando_ms_played(
     mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[(date(2024, 12, 22), date(2026, 11, 20))],
         fetchall_resultados=[[
-            ('artistas', 8, 'Subida', 3_600_000, 900_000),
-            ('artistas', 4, 'Bajada', 600_000, 1_800_000),
+            (8, 'Subida', 3_600_000, 900_000),
+            (4, 'Bajada', 600_000, 1_800_000),
         ]],
     )
     resultado = obtener_tendencias_historicas(
@@ -75,7 +77,7 @@ def test_compara_tiempo_sumando_ms_played(
         {'nombre': 'Bajada', 'antes': 1_800_000, 'despues': 600_000,
          'variacion': -1_200_000},
     ]
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(mock_conexion.return_value)
     assert 'SUM(ms_played)' in cursor.execute.call_args_list[1].args[0]
 
 

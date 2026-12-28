@@ -1,16 +1,19 @@
 """Aísla las pruebas de la configuración privada y los servicios reales"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import logging
 import os
+import re
 import socket
 import sys
 import urllib.request
 #--| Terceros
 import psycopg2
+from psycopg2.extensions import parse_dsn
 import pytest
 
 
@@ -40,9 +43,12 @@ def pytest_configure(config) -> None:
     """Prepara rutas temporales y bloquea servicios durante la verificación."""
     if config.option.markexpr == 'ejecucion_real':
         return
-    config._instant_temporal = TemporaryDirectory(ignore_cleanup_errors=True)
+    with ExitStack() as recursos:
+        carpeta = recursos.enter_context(TemporaryDirectory(ignore_cleanup_errors=True))
+        config.add_cleanup(recursos.pop_all().close)
+    config._instant_temporal = Path(carpeta).resolve()
     config._instant_entorno = os.environ.get('INSTANTWRAPPED_TEST_DIR')
-    os.environ['INSTANTWRAPPED_TEST_DIR'] = config._instant_temporal.name
+    os.environ['INSTANTWRAPPED_TEST_DIR'] = carpeta
     fallo = RuntimeError('Servicio externo deshabilitado en pruebas')
     config._instant_bloqueos = [
         patch.object(psycopg2, 'connect', side_effect=fallo),
@@ -59,7 +65,7 @@ def pytest_unconfigure(config) -> None:
     """Cierra los archivos temporales y restaura el entorno de pruebas."""
     if not hasattr(config, '_instant_temporal'):
         return
-    carpeta = Path(config._instant_temporal.name).resolve()
+    carpeta = config._instant_temporal
     for logger in logging.root.manager.loggerDict.values():
         if isinstance(logger, logging.Logger):
             for handler in list(logger.handlers):
@@ -73,4 +79,22 @@ def pytest_unconfigure(config) -> None:
         os.environ.pop('INSTANTWRAPPED_TEST_DIR', None)
     else:
         os.environ['INSTANTWRAPPED_TEST_DIR'] = config._instant_entorno
-    config._instant_temporal.cleanup()
+
+
+#----| Conexión reservada a las pruebas de integración
+@pytest.fixture
+def dsn_postgres():
+    """Exige una base local desechable antes de crear los esquemas de prueba.
+
+    Solo acepta un puerto explícito y nombres con el prefijo instantwrapped_test_.
+    Cada grupo de pruebas comprueba además que sus esquemas estén libres.
+    """
+    dsn = os.environ.get('INSTANTWRAPPED_TEST_PG_DSN')
+    if not dsn:
+        pytest.skip('Falta una base local desechable de pruebas')
+    opciones = parse_dsn(dsn)
+    if (set(opciones) - {'host', 'port', 'dbname', 'user', 'password'}
+            or opciones.get('host') != '127.0.0.1' or not opciones.get('port')
+            or not re.fullmatch(r'instantwrapped_test_[a-z0-9_]+', opciones.get('dbname', ''))):
+        pytest.fail('El DSN debe identificar una base local de pruebas explícita')
+    return dsn

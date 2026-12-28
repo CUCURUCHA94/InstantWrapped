@@ -3,13 +3,14 @@
 #--| Librerias Python
 from pathlib import Path
 from unittest.mock import patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
+from test.test_fuentes import ARTISTA, GRABACION, artista, grabacion
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend.catalogo import almacen
 from src.backend.catalogo.paquetes import crear_paquete, verificar_paquete
-from test.helpers import crear_conexion_mock
-from test.test_fuentes import ARTISTA, GRABACION, artista, grabacion
 
 
 def test_migracion_aditiva() -> None:
@@ -35,7 +36,7 @@ def test_actualizacion_y_reanudacion(tmp_path: Path) -> None:
             insertar.assert_called_once()
             assert list(insertar.call_args.args[2])[0][:3] == (
                 8, GRABACION, GRABACION)
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     cambio = next(c for c in cursor.execute.call_args_list
                   if 'UPDATE catalogo.vinculo' in c.args[0])
     assert 'p.activo OR p.id_paquete' in cambio.args[0]
@@ -50,7 +51,7 @@ def test_etiqueta_wikidata_conserva_progreso(tmp_path: Path) -> None:
     with patch.object(almacen, 'gestionar_conexion', return_value=conexion), \
             patch.object(almacen, 'execute_values'):
         assert almacen.instalar_paquete(archivo)['estado'] == 'instalado'
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     assert 'catalogo.vinculo' not in str(cursor.execute.call_args_list)
 
 
@@ -65,7 +66,7 @@ def test_conserva_version_valida(tmp_path: Path, filas: list) -> None:
     with patch.object(almacen, 'gestionar_conexion', return_value=conexion):
         with patch.object(almacen, 'execute_values'), pytest.raises(ValueError):
             almacen.instalar_paquete(archivo)
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     assert 'UPDATE catalogo.paquete' not in str(cursor.execute.call_args_list)
     assert issubclass(conexion.__exit__.call_args.args[0], ValueError)
 
@@ -74,9 +75,9 @@ def test_sin_historial_ni_credenciales() -> None:
     creditos = [{'nombre': 'Eco', 'mbid': ARTISTA}]
     filas = [(GRABACION, GRABACION, 'creditos', creditos, 'musicbrainz',
               'uno', 1, 'CC0-1.0', '2026-01-01', 1.0, 'observado')]
-    artista = [(ARTISTA, 'Q123', 'etiqueta', 'Eco', 'wikidata', 'dos', 1,
+    etiquetas = [(ARTISTA, 'Q123', 'etiqueta', 'Eco', 'wikidata', 'dos', 1,
                 'CC0-1.0', '2026-01-01', 1.0, 'observado')]
-    conexion = crear_conexion_mock([], [filas, artista, [], [], [], []])
+    conexion = crear_conexion_mock([], [filas, etiquetas, [], [], [], []])
     with patch.object(almacen, 'gestionar_conexion', return_value=conexion):
         ficha = almacen.consultar_grabacion(GRABACION)
         assert [d['fuente'] for d in ficha['metadatos']] == [
@@ -84,5 +85,5 @@ def test_sin_historial_ni_credenciales() -> None:
         assert not ficha['catalogo_completo']
         assert not almacen.consultar_grabacion(GRABACION)['metadatos']
         assert not almacen.obtener_estado()['modulos']
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     assert 'analisis.' not in str(cursor.execute.call_args_list)

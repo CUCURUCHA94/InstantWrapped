@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.7.4**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.8.1**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan

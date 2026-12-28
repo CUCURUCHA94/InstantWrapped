@@ -4,13 +4,14 @@
 from unittest.mock import patch
 import json
 from pathlib import Path
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend import cli
 from src.backend.catalogo import almacen, identidades
 from src.backend.catalogo.paquetes import verificar_paquete
-from test.helpers import crear_conexion_mock
 
 
 def test_cli_calidad_y_tiempos(capsys):

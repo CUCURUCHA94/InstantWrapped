@@ -1,8 +1,21 @@
-"""Cálculos compartidos para los análisis de escucha
-Funciones de métricas reutilizables entre distintos archivos"""
+"""Criterios compartidos por las fichas, el resumen general y el análisis temporal."""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
+from datetime import date
 from typing import Dict
+
+#----| Fechas inclusivas y criterios de desempate
+Rango = tuple[date, date] | None
+RANGO_SQL = " AND r.ts >= %s::DATE AND r.ts < %s::DATE + INTERVAL '1 day' "
+ORDEN_REPRODUCCIONES = 'reproducciones DESC, tiempo_ms DESC, nombre, identidad'
+ORDEN_TIEMPO = 'tiempo_ms DESC, nombre, identidad'
+
+FILTRO_ARTISTA_SQL = """
+    AND EXISTS (
+        SELECT 1 FROM analisis.artista_cancion ac
+        WHERE ac.id_cancion = r.id_cancion AND ac.id_artista = %s
+    )
+"""
 
 #----| Secuencia global antes de aplicar filtros de entidad o fecha
 #ts es el final. El inicio estimado de la segunda escucha determina la pausa.
@@ -22,7 +35,7 @@ SECUENCIA_SQL = """
     WINDOW orden AS (ORDER BY r.ts, r.id_reproduccion)
 """
 
-#En el contexto, saltadas, fininalizadas y en incognito
+#----| Saltos, finalizaciones y escuchas en incógnito
 FINALIZADA_SQL = "ctx.reason_end = 'trackdone' AND ctx.skipped IS NOT TRUE"
 COMPORTAMIENTO_SQL = f"""
     COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos,
@@ -30,29 +43,30 @@ COMPORTAMIENTO_SQL = f"""
     COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito
 """
 
-PATRONES_SQL = f"""
-    SELECT
-        COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE)::BIGINT AS shuffle,
-        COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS skipped,
-        COUNT(*) FILTER (WHERE ctx.incognito IS TRUE)::BIGINT AS incognito,
-        COUNT(*) FILTER (WHERE {FINALIZADA_SQL})::BIGINT AS finalizadas
-    FROM analisis.reproduccion r
-    LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-    WHERE TRUE
-"""
 
-PLATAFORMAS_SQL = """
-    SELECT COALESCE(ctx.platform, 'desconocida') AS plataforma,
-           COUNT(*)::BIGINT AS total
-    FROM analisis.reproduccion r
-    LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-    WHERE TRUE
-"""
+def obtener_patrones(cursor, condicion: str = '', parametros: tuple = ()) -> dict:
+    """Calcula los patrones y el reparto por plataforma en una sola consulta.
 
-AGRUPAR_PLATAFORMAS_SQL = """
-    GROUP BY plataforma
-    ORDER BY total DESC, plataforma ASC
-"""
+    Cada reproducción pertenece a una plataforma. Si falta el contexto se
+    asigna a 'desconocida'. Los contadores se suman sobre todas las filas.
+    """
+    cursor.execute("""
+        SELECT COALESCE(ctx.platform, 'desconocida') AS plataforma,
+               COUNT(*) AS total, COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE),
+               """ + COMPORTAMIENTO_SQL + """
+        FROM analisis.reproduccion r
+        LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
+        """ + condicion + """
+        GROUP BY plataforma ORDER BY total DESC, plataforma ASC
+    """, parametros)
+    filas = cursor.fetchall()
+    return {
+        'plataformas': [fila[:2] for fila in filas],
+        'shuffle': sum(f[2] for f in filas),
+        'skipped': sum(f[3] for f in filas),
+        'incognito': sum(f[5] for f in filas),
+        'finalizadas': sum(f[4] for f in filas),
+    }
 
 
 #----| Tasas y tiempos derivados
@@ -76,7 +90,8 @@ def actividad_diaria(tiempo_ms: int, dias: int) -> Dict:
     return {'dias_activos': dias, 'media_diaria_ms': ratio(tiempo_ms, dias)}
 
 
-#Fragmentos internos fijos. Fechas, identificadores y límites viajan como parámetros.
+## -- ## -- ## -- ## --| RANKINGS |-- ## -- ## -- ## -- ##
+#----| Fragmentos internos fijos. Fechas, identificadores y límites viajan como parámetros.
 _RANKINGS = {
     'canciones': ('c.nombre', 'vi.id_cancion_identidad', """
         JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
@@ -89,46 +104,71 @@ _RANKINGS = {
 }
 
 
-def ranking(cursor, entidad: str, medida: str, limite: int, condicion: str = '',
-            parametros: tuple = ()) -> list:
-    """Ordena canciones o artistas y conserva los desempates del historial."""
-    nombre, clave, union = _RANKINGS[entidad]
-    tiempo = 'COALESCE(SUM(r.ms_played), 0)'
-    total, desempate = {
-        'reproducciones': ('COUNT(*)', tiempo + ' DESC, '),
-        'tiempo_ms': (tiempo, ''),
-    }[medida]
+def ordenar_ranking(cursor, consulta: str, parametros: tuple, limite: int) -> tuple[list, list]:
+    """Limita cada clasificación en PostgreSQL, incluso si sus ganadores difieren.
+
+    Las cuatro primeras columnas son identidad, nombre, reproducciones y tiempo.
+    Las columnas adicionales pertenecen al detalle por canción.
+    """
     cursor.execute(f"""
-        SELECT {nombre}, {total}::BIGINT AS total
+        WITH grupos AS ({consulta}), puestos AS (
+            SELECT *,
+                ROW_NUMBER() OVER (ORDER BY {ORDEN_REPRODUCCIONES}) AS por_rep,
+                ROW_NUMBER() OVER (ORDER BY {ORDEN_TIEMPO}) AS por_ms
+            FROM grupos
+        )
+        SELECT * FROM puestos WHERE por_rep <= %s OR por_ms <= %s ORDER BY por_rep
+    """, (*parametros, limite, limite))
+    filas = cursor.fetchall()
+    detalle = [fila[:-2] for fila in filas if fila[-2] <= limite]
+    tiempo = [(f[1], f[3]) for f in sorted(filas, key=lambda f: f[-1]) if f[-1] <= limite]
+    return detalle, tiempo
+
+
+def rankings(cursor, entidad: str, limite: int, condicion: str = '',
+             parametros: tuple = (), *, solo_tiempo: bool = False) -> tuple[list, list]:
+    """Agrupa por grabación o artista y obtiene los tops por escuchas y tiempo.
+
+    Cada top aplica su propio límite. Con solo_tiempo se omite la clasificación
+    por escuchas y se devuelve una lista vacía en su lugar.
+    """
+    nombre, clave, union = _RANKINGS[entidad]
+    consulta = f"""
+        SELECT {clave} AS identidad, {nombre} AS nombre, COUNT(*) AS reproducciones,
+               COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
         FROM analisis.reproduccion r
         {union} {condicion}
         GROUP BY {clave}, {nombre}
-        ORDER BY total DESC, {desempate}{nombre} ASC, {clave} ASC
-        LIMIT %s
-    """, (*parametros, limite))
-    return cursor.fetchall()
+    """
+    if solo_tiempo:
+        cursor.execute(consulta + f' ORDER BY {ORDEN_TIEMPO} LIMIT %s',
+                       (*parametros, limite))
+        return [], [(fila[1], fila[3]) for fila in cursor.fetchall()]
+    detalle, tiempo = ordenar_ranking(cursor, consulta, parametros, limite)
+    return [fila[1:3] for fila in detalle], tiempo
 
 
+#----| Preferencias de calendario y reparto semanal
 def momentos_escucha(cursor, condicion: str = '', parametros: tuple = ()) -> dict:
-    """Busca la primera hora, día y mes entre los que empatan en reproducciones."""
-    resultado = {}
-    for clave, valor, orden in (
-            ('hora_mas_escuchada', 'EXTRACT(HOUR FROM r.ts)::INT', '1'),
-            ('dia_semana_mas_escuchado', "TO_CHAR(r.ts, 'TMDay')", 'MIN(EXTRACT(ISODOW FROM r.ts))'),
-            ('mes_mas_activo', "TO_CHAR(r.ts, 'TMMonth')", 'MIN(EXTRACT(MONTH FROM r.ts))')):
-        cursor.execute(f"""
-            SELECT {valor}, COUNT(*)::BIGINT AS total
-            FROM analisis.reproduccion r {condicion}
-            GROUP BY 1
-            ORDER BY total DESC, {orden} ASC
-            LIMIT 1
-        """, parametros)
-        fila = cursor.fetchone()
-        resultado[clave] = fila[0] if fila else None
+    """Resume el calendario una vez y desempata por hora, día y mes más tempranos."""
     cursor.execute("""
-        SELECT COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) IN (6, 7))::BIGINT,
-               COUNT(*) FILTER (WHERE EXTRACT(ISODOW FROM r.ts) NOT IN (6, 7))::BIGINT
-        FROM analisis.reproduccion r
-    """ + condicion, parametros)
-    resultado['finde'], resultado['entre_semana'] = cursor.fetchone() or (0, 0)
-    return resultado
+        WITH calendario AS (
+            SELECT EXTRACT(HOUR FROM r.ts)::INT AS hora,
+                   EXTRACT(ISODOW FROM r.ts)::INT AS dia, TO_CHAR(r.ts, 'TMDay') AS dia_nombre,
+                   EXTRACT(MONTH FROM r.ts)::INT AS mes, TO_CHAR(r.ts, 'TMMonth') AS mes_nombre,
+                   COUNT(*) AS rep
+            FROM analisis.reproduccion r """ + condicion + """
+            GROUP BY 1, 2, 3, 4, 5
+        )
+        SELECT (SELECT hora FROM calendario GROUP BY hora ORDER BY SUM(rep) DESC, hora LIMIT 1),
+               (SELECT dia_nombre FROM calendario GROUP BY dia_nombre
+                ORDER BY SUM(rep) DESC, MIN(dia) LIMIT 1),
+               (SELECT mes_nombre FROM calendario GROUP BY mes_nombre
+                ORDER BY SUM(rep) DESC, MIN(mes) LIMIT 1),
+               COALESCE(SUM(rep) FILTER (WHERE dia IN (6, 7)), 0)::BIGINT,
+               COALESCE(SUM(rep) FILTER (WHERE dia NOT IN (6, 7)), 0)::BIGINT
+        FROM calendario
+    """, parametros)
+    hora, dia, mes, finde, semana = cursor.fetchone()
+    return {'hora_mas_escuchada': hora, 'dia_semana_mas_escuchado': dia,
+            'mes_mas_activo': mes, 'finde': finde, 'entre_semana': semana}

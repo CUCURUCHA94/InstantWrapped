@@ -80,7 +80,8 @@ def test_logros_ocultan_secretos_y_conservan_evidencia():
     assert vista['coleccion']['obtenidos'] <= total
     vacia = evaluar_logros([], descripciones, ZONA, {})
     inicial = mostrar_logros({}, vacia['progreso'], date(2023, 1, 1))
-    secretos = [f for f in inicial['logros'] if f['clase'] == 'secreto' and f['id'] != 'ocultos_pendientes']
+    secretos = [f for f in inicial['logros']
+                if f['clase'] == 'secreto' and f['id'] != 'ocultos_pendientes']
     assert secretos and all('pista' in f and 'progreso' not in f for f in secretos)
     assert all(f['clase'] != 'ultrasecreto' for f in inicial['logros'])
 
@@ -271,7 +272,8 @@ def test_actualizar_es_idempotente_y_consultas_no_escriben(tmp_path, monkeypatch
     opciones = perfil_personal.OpcionesIdentidad(fecha=date(2023, 1, 1))
     antiguos = perfil_personal.ejecutar_identidad('logros', ruta, zona='UTC', opciones=opciones)
     assert not next(f for f in antiguos['logros'] if f['id'] == 'artista_01')['desbloqueado']
-    assert {f['id'] for f in antiguos['logros'] if f['clase'] == 'ultrasecreto'} == {'cambio_de_anio'}
+    ocultos = {f['id'] for f in antiguos['logros'] if f['clase'] == 'ultrasecreto'}
+    assert ocultos == {'cambio_de_anio'}
     personal = perfil_personal.ejecutar_identidad('personalizacion', ruta, zona='UTC',
                                                    opciones=opciones)
     assert personal['equipado']['avatar'] == 'nota'

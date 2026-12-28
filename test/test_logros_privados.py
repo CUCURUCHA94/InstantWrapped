@@ -20,7 +20,8 @@ def _regla(ident, metrica='canciones', periodo='dia', unidad='maximo', meta=3,
     """Crea reglas de prueba sin usar el catálogo del propietario."""
     return {'id': ident, 'clase': clase, 'titulo': 'Prueba ' + ident,
             'metrica': metrica, 'periodo': periodo, 'unidad': unidad, 'meta': meta,
-            'explicacion': 'Meta local alcanzada', 'umbral': umbral, 'recompensas': {'avatar': 'prueba'},
+            'explicacion': 'Meta local alcanzada', 'umbral': umbral,
+            'recompensas': {'avatar': 'prueba'},
             'pista': 'Pista de prueba' if clase == 'secreto' else None}
 
 
@@ -48,7 +49,8 @@ def _datos(cantidad):
 def test_lectura_y_validacion_catalogo(tmp_path):
     """Los archivos ausentes son opcionales y los inválidos se rechazan."""
     ruta = tmp_path / 'privados.json'
-    assert leer_logros_privados(ruta) == {}
+    catalogo = leer_logros_privados(ruta)
+    assert isinstance(catalogo, dict) and not catalogo
     regla = _regla('prueba_local')
     _escribir(ruta, [regla])
     assert leer_logros_privados(ruta)['prueba_local'] == regla

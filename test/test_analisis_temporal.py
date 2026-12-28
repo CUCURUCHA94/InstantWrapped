@@ -3,9 +3,31 @@
 #--| Librerias Python
 from datetime import date
 from unittest.mock import MagicMock, patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
 #--| Mis imports
-from test.helpers import crear_conexion_mock
+from src.backend.analisis.albumes import rankings_albumes
+from src.backend.analisis.metricas import FILTRO_ARTISTA_SQL
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
+
+
+def test_album_favorito_fuera_del_limite_por_tiempo_nulo():
+    """En un empate PostgreSQL antepone SUM nula en los tops, pero el resumen usa cero."""
+    cursor = MagicMock()
+    dia = date(2025, 1, 1)
+    cursor.fetchall.return_value = [('Sin tiempo', 2, 0, 1, 1, 2), ('Con tiempo', 2, 10, 2, 2, 1)]
+    tops, favorito = rankings_albumes(cursor, (dia, dia), FILTRO_ARTISTA_SQL, (4,), 1, artista=True)
+    assert tops == {'reproducciones': [('Sin tiempo', 2)], 'tiempo_ms': [('Sin tiempo', 0)]}
+    assert favorito == ('Con tiempo', 2, 10)
+    cursor.execute.assert_called_once()
+    consulta, parametros = cursor.execute.call_args.args
+    assert parametros == (dia, dia, 4, 1, 1)
+    assert 'ac.id_artista = %s' in consulta and 'ps_album.aplicada IS TRUE' in consulta
+    assert 'rep DESC, ms DESC, nombre, id_album' in consulta
+    assert 'rep DESC, COALESCE(ms, 0) DESC, nombre, id_album' in consulta
+    cursor.fetchall.return_value = []
+    assert rankings_albumes(cursor, (dia, dia), FILTRO_ARTISTA_SQL, (4,), 1, artista=True) == (
+        {'reproducciones': [], 'tiempo_ms': []}, (None, 0, 0))
 
 
 #----| Devuelve series, rankings y mapa de calor dentro del rango
@@ -16,29 +38,20 @@ def test_obtener_estadisticas_temporales_con_datos(
     mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             (date(2025, 1, 1), date(2025, 2, 28)),
-            (20, 8, 2, 3, 900000, 45000, 120000, 1000),
-            (19,),
-            ('lunes',),
-            ('enero',),
-            (12, 8),
-            (15, 2, 1, 16),
+            (20, 8, 2, 3, 900000, 45000, 120000, 1000, 7),
+            (19, 'lunes', 'enero', 12, 8),
             (50, 2500000),
-            (8, 0),
-            ('Album A', 8, 500000),
+            (8, 8, 0),
             (10, 10, 5, 5),
         ],
         fetchall_resultados=[
             [('2025-01', 10, 450000), ('2025-02', 10, 450000)],
-            [('Cancion A', 12)],
-            [('Cancion A', 600000)],
-            [('Artista A', 20)],
-            [('Artista A', 900000)],
-            [('Album A', 12)],
-            [('Album A', 600000)],
+            [(1, 'Cancion A', 12, 600000, 3, 1, 1, 1),
+             (2, 'Cancion B', 8, 300000, 2, 0, 2, 2)],
+            [(4, 'Artista A', 20, 900000, 1, 1)],
+            [('Album A', 8, 500000, 1, 2, 1), ('Album B', 5, 600000, 2, 1, 2)],
             [(1, 10, 5), (2, 11, 3)],
-            [('móvil', 12), ('web', 8)],
-            [('Cancion A', 12, 600000, 3, 1),
-             ('Cancion B', 8, 300000, 2, 0)],
+            [('móvil', 12, 9, 2, 10, 0), ('web', 8, 6, 0, 6, 1)],
         ],
     )
 
@@ -70,7 +83,7 @@ def test_obtener_estadisticas_temporales_con_datos(
         'reproducciones': 10,
         'tiempo_ms': 450000,
     }
-    assert resultado['tops']['canciones_reproducciones'] == [('Cancion A', 12)]
+    assert resultado['tops']['canciones_reproducciones'] == [('Cancion A', 12), ('Cancion B', 8)]
     assert resultado['momentos'] == {
         'hora_mas_escuchada': 19,
         'dia_semana_mas_escuchado': 'lunes',
@@ -100,7 +113,10 @@ def test_obtener_estadisticas_temporales_con_datos(
         'saltos': 1,
         'dominacion_porcentaje': 60.0,
     }
-    assert resultado['artista']['tops']['album_mas_escuchado']['nombre'] == 'Album A'
+    assert resultado['artista']['tops']['album_mas_escuchado'] == {
+        'nombre': 'Album A', 'reproducciones': 8, 'tiempo_ms': 500000}
+    assert resultado['tops']['albumes_reproducciones'] == [('Album A', 8), ('Album B', 5)]
+    assert resultado['tops']['albumes_tiempo_ms'] == [('Album B', 600000), ('Album A', 500000)]
     assert resultado['artista']['tops']['ranking_canciones'][1] == (
         'Cancion B', 8, 300000, 2, 0)
     assert resultado['artista']['patrones'] == {
@@ -111,10 +127,9 @@ def test_obtener_estadisticas_temporales_con_datos(
         'incognito_totales': 1,
     }
     assert resultado['artista']['cobertura_catalogo']['porcentaje_cobertura_total'] == 50.0
-    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value
-    cursor = cursor.__enter__.return_value
+    cursor = cursor_mock(mock_conexion.return_value)
     assert cursor.execute.call_args_list[5].args[1] == (
-        date(2025, 1, 1), date(2025, 2, 28), 4, 3)
+        date(2025, 1, 1), date(2025, 2, 28), 4, 3, 3)
     assert resultado['mapa_calor'][0] == {
         'dia_semana': 1,
         'hora': 10,
@@ -151,23 +166,12 @@ def test_obtener_estadisticas_diarias_usa_date_trunc_day(
     conexion_mock = crear_conexion_mock(
         fetchone_resultados=[
             (date(2025, 1, 1), date(2025, 1, 2)),
-            (2, 2, 0, 0, 120000, 60000, 60000, 60000),
-            (10,),
-            ('miércoles',),
-            ('enero',),
-            (0, 2),
-            (0, 0, 0, 0),
+            (2, 2, 0, 0, 120000, 60000, 60000, 60000, 2),
+            (10, 'miércoles', 'enero', 0, 2),
         ],
         fetchall_resultados=[
             [('2025-01-01', 1, 60000), ('2025-01-02', 1, 60000)],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
+            [], [], [], [], [],
         ],
     )
     mock_conexion.return_value = conexion_mock
@@ -178,7 +182,7 @@ def test_obtener_estadisticas_diarias_usa_date_trunc_day(
         granularidad='dia',
     )
 
-    cursor = conexion_mock.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(conexion_mock)
     parametros_serie = cursor.execute.call_args_list[2].args[1]
     assert parametros_serie[0] == 'day'
     assert parametros_serie[2] == 'day'
@@ -193,27 +197,18 @@ def test_obtener_estadisticas_temporales_filtra_cancion_y_devuelve_su_resumen(
     conexion_mock = crear_conexion_mock(
         fetchone_resultados=[
             (desde, hasta),
-            (2, 1, 1, 0, 120000, 60000, 60000, 60000),
-            (10,),
-            ('lunes',),
-            ('enero',),
-            (0, 2),
-            (0, 1, 0, 1),
-            (2, 1, 120000, 60000, 60000, 60000, desde, hasta, 1, 1, 0),
+            (2, 1, 1, 0, 120000, 60000, 60000, 60000, 1, desde, hasta),
+            (10, 'lunes', 'enero', 0, 2),
+            (2025, 1, 'enero', 2, 120000),
             (1,),
             (1,),
-            (2025, 'enero', 2, 120000),
         ],
         fetchall_resultados=[
             [('2025-01', 2, 120000)],
-            [('Cancion A', 2)],
-            [('Cancion A', 120000)],
-            [('Artista A', 2)],
-            [('Artista A', 120000)],
-            [],
-            [],
+            [(12, 'Cancion A', 2, 120000, 1, 1)],
+            [(4, 'Artista A', 2, 120000, 1, 1)],
             [(1, 10, 2)],
-            [('web', 2)],
+            [('web', 2, 0, 1, 1, 0)],
         ],
     )
     mock_conexion.return_value = conexion_mock
@@ -234,8 +229,12 @@ def test_obtener_estadisticas_temporales_filtra_cancion_y_devuelve_su_resumen(
         'primera_escucha': desde,
         'ultima_escucha': hasta,
     }
+    assert resultado['patrones']['plataformas'] == [('web', 2)]
+    tops = resultado['tops']
+    assert tops['albumes_reproducciones'] == tops['albumes_tiempo_ms'] == []
+    assert resultado['cancion_periodo']['tiempos_ms']['total'] == resultado['tiempos_ms']['total']
     assert resultado['cancion_periodo']['patrones']['tasa_saltos'] == 50.0
-    cursor = conexion_mock.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(conexion_mock)
     assert all(
         12 in llamada.args[1]
         for llamada in cursor.execute.call_args_list

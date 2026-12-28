@@ -1,8 +1,11 @@
 """Tendencias y rankings de afinidad por periodo."""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
 from datetime import date, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+#--| Mis imports
 from config.settings import settings
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.albumes import (
@@ -46,6 +49,7 @@ _EVENTOS_VALIDOS = """
 
 
 def _rango_valido(cursor) -> tuple[date | None, date | None]:
+    """Busca los extremos del historial tras deduplicar y validar las escuchas."""
     cursor.execute(_EVENTOS_VALIDOS + """
         SELECT MIN(fecha), MAX(fecha) FROM validas
     """)
@@ -53,7 +57,12 @@ def _rango_valido(cursor) -> tuple[date | None, date | None]:
 
 
 def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
-                      desde_actual: date, metrica: str) -> list[tuple[Any, ...]]:
+                      desde_actual: date, metrica: str, categoria: str) -> list[tuple[Any, ...]]:
+    """Compara dos ventanas contiguas para una sola categoría.
+
+    La fecha de inicio de la ventana actual pertenece a esa ventana. Cada fila
+    contiene ID, nombre, valor actual y valor anterior en escuchas o milisegundos.
+    """
     if metrica == 'tiempo':
         agregado = """
             COALESCE(SUM(ms_played) FILTER (WHERE fecha >= %s::DATE), 0)::BIGINT AS despues,
@@ -64,23 +73,25 @@ def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
             COUNT(*) FILTER (WHERE fecha >= %s::DATE)::BIGINT AS despues,
             COUNT(*) FILTER (WHERE fecha < %s::DATE)::BIGINT AS antes
         """
-    cursor.execute(_EVENTOS_VALIDOS + """
-        , entidades AS (
-            SELECT 'artistas'::TEXT AS categoria, a.id_artista AS id,
+    entidades = {
+        'artistas': """
+            SELECT a.id_artista AS id,
                    a.nombre, v.ms_played, v.fecha
             FROM validas v
             JOIN analisis.artista_cancion ac ON ac.id_cancion = v.id_cancion
             JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
             WHERE v.fecha >= %s::DATE AND v.fecha <= %s::DATE
-            UNION ALL
-            SELECT 'canciones'::TEXT, vi.id_cancion_identidad,
+        """,
+        'canciones': """
+            SELECT vi.id_cancion_identidad AS id,
                    c.nombre, v.ms_played, v.fecha
             FROM validas v
             JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = v.id_cancion
             JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
             WHERE v.fecha >= %s::DATE AND v.fecha <= %s::DATE
-            UNION ALL
-            SELECT 'albumes'::TEXT, al.id_album,
+        """,
+        'albumes': """
+            SELECT al.id_album AS id,
                    MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
                    MAX(v.ms_played) AS ms_played, v.fecha
             FROM validas v
@@ -89,21 +100,35 @@ def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
             WHERE v.fecha >= %s::DATE AND v.fecha <= %s::DATE
               AND """ + ALBUM_SPOTIFY_SQL + """
             GROUP BY al.id_album, v.id_reproduccion, v.fecha
+        """,
+    }
+    cursor.execute(_EVENTOS_VALIDOS + """
+        , entidades AS (""" + entidades[categoria] + """
         )
-        SELECT categoria, id, nombre,
+        SELECT id, nombre,
                """ + agregado + """
         FROM entidades
-        GROUP BY categoria, id, nombre
-        ORDER BY categoria, id
-    """, (desde_anterior, hasta, desde_anterior, hasta,
-          desde_anterior, hasta, desde_actual, desde_actual))
+        GROUP BY id, nombre
+    """, (desde_anterior, hasta, desde_actual, desde_actual))
     return cursor.fetchall()
 
 
+## -- ## -- ## -- ## --| FUNCIONES PÚBLICAS |-- ## -- ## -- ## -- ##
 def obtener_tendencias_historicas(categoria: str, dias: int, hasta: date,
                                   limite: int = 5,
                                   metrica: str = 'reproducciones') -> dict:
-    """Compara [D−N+1,D] con [D−2N+1,D−N], con fechas inclusivas."""
+    """Compara las escuchas válidas de dos intervalos de igual duración.
+
+    Args:
+        categoria: Artistas, canciones o álbumes.
+        dias: Duración de cada intervalo en días.
+        hasta: Último día incluido en el intervalo actual.
+        limite: Máximo de resultados por separado para subidas y bajadas.
+        metrica: Reproducciones o tiempo acumulado en milisegundos.
+    Returns:
+        Fechas, cobertura y cambios ordenados por magnitud e ID. Si el historial
+        no cubre ambos intervalos, las dos listas de cambios quedan vacías.
+    """
     if (categoria not in CATEGORIAS or dias not in DURACIONES or limite < 1
             or metrica not in METRICAS):
         raise ValueError('Categoría, duración o límite de tendencias inválidos.')
@@ -119,25 +144,21 @@ def obtener_tendencias_historicas(categoria: str, dias: int, hasta: date,
             if not completa:
                 filas = []
             else:
-                filas = _filas_comparadas(cursor, desde_anterior, hasta, desde_actual, metrica)
+                filas = _filas_comparadas(
+                    cursor, desde_anterior, hasta, desde_actual, metrica, categoria)
 
-    cambios = {tipo: [] for tipo in CATEGORIAS}
-    if completa:
-        for tipo, identidad, nombre, despues, antes in filas:
-            despues, antes = int(despues or 0), int(antes or 0)
-            variacion = despues - antes
-            if variacion:
-                cambios[tipo].append({
-                    '_id': int(identidad), 'nombre': str(nombre),
-                    'antes': antes, 'despues': despues, 'variacion': variacion,
-                })
+    subidas, bajadas = [], []
+    for identidad, nombre, despues, antes in filas:
+        variacion = despues - antes
+        if variacion:
+            lista = subidas if variacion > 0 else bajadas
+            lista.append((-abs(variacion), identidad, {
+                'nombre': str(nombre), 'antes': antes, 'despues': despues, 'variacion': variacion,
+            }))
 
-    mas = sorted((item for item in cambios[categoria] if item['variacion'] > 0),
-                 key=lambda item: (-item['variacion'], item['_id']))[:limite]
-    menos = sorted((item for item in cambios[categoria] if item['variacion'] < 0),
-                   key=lambda item: (item['variacion'], item['_id']))[:limite]
-    limpiar = lambda filas: [
-        {clave: valor for clave, valor in fila.items() if clave != '_id'} for fila in filas]
+    def primeros(cambios):
+        """Ordena por magnitud y después por ID sin exponerlo en la respuesta."""
+        return [fila for _, _, fila in sorted(cambios, key=lambda par: par[:2])[:limite]]
     return {
         'categoria': categoria,
         'dias': dias,
@@ -149,8 +170,8 @@ def obtener_tendencias_historicas(categoria: str, dias: int, hasta: date,
             'desde_disponible': disponible_desde,
             'hasta_disponible': disponible_hasta,
         },
-        'subidas': limpiar(mas),
-        'bajadas': limpiar(menos),
+        'subidas': primeros(subidas),
+        'bajadas': primeros(bajadas),
     }
 
 

@@ -3,32 +3,32 @@
 from contextlib import closing
 from datetime import date
 import json
-import os
 from pathlib import Path
-import re
-
+#--| Utilidades de pruebas
+from test.helpers import comprobar_esquemas_libres, valor_consulta
+from test.test_fuentes import grabacion
+#--| Terceros
 import psycopg2
-from psycopg2.extensions import parse_dsn
 import pytest
-
+#--| Mis imports
 from src.backend import conexdb
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
-from src.backend.analisis.artistas import _obtener_album_top
+from src.backend.analisis.albumes import album_favorito, rankings_albumes
+from src.backend.analisis.metricas import FILTRO_ARTISTA_SQL, RANGO_SQL
 from src.backend.analisis.artistas import _obtener_metricas_canciones
 from src.backend.analisis.canciones import _obtener_albumes_cancion
 from src.backend.analisis.catalogos import listar_canciones
 from src.backend.analisis.general import _obtener_albumes_distintos
 from src.backend.analisis.personales import BLOQUES, obtener_estadisticas_personales
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
-from src.backend.analisis.temporal import _obtener_album_top_artista_periodo, _obtener_totales
+from src.backend.analisis.temporal import _obtener_totales
 from src.backend.spotify.spotify_guardado import _guardar_album_track
 from src.backend.catalogo.portabilidad_bd import exportar_catalogo, instalar_directorio
 from src.backend.catalogo.paquetes import crear_paquete, verificar_paquete
 from src.backend.catalogo.entidades import proyectar_musicbrainz
-from test.test_fuentes import grabacion
 
 pytestmark = pytest.mark.ejecucion_real
 RAIZ = Path(__file__).resolve().parents[1]
@@ -38,25 +38,12 @@ EDICION = '10000000-0000-4000-8000-000000000001'
 
 
 @pytest.fixture
-def postgres_personal(monkeypatch):
+def postgres_personal(monkeypatch, dsn_postgres):
     """Exige una base local vacía creada expresamente para esta prueba."""
-    dsn = os.environ.get('INSTANTWRAPPED_TEST_PG_DSN')
-    if not dsn:
-        pytest.skip('Falta una base local desechable de pruebas')
-    opciones = parse_dsn(dsn)
-    if (set(opciones) - {'host', 'port', 'dbname', 'user', 'password'}
-            or opciones.get('host') != '127.0.0.1' or not opciones.get('port')
-            or not re.fullmatch(r'instantwrapped_test_[a-z0-9_]+',
-                                opciones.get('dbname', ''))):
-        pytest.fail('El DSN debe identificar una base local de pruebas explícita')
+    dsn = dsn_postgres
     with closing(psycopg2.connect(dsn, connect_timeout=3)) as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute("""
-                SELECT nspname FROM pg_namespace
-                WHERE nspname IN ('raw', 'analisis', 'catalogo')
-            """)
-            if cursor.fetchall():
-                pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
+            comprobar_esquemas_libres(cursor)
             for nombre in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
                            '9_identidad_grabacion.sql'):
@@ -67,20 +54,21 @@ def postgres_personal(monkeypatch):
                 VALUES ('spotify:track:AAAAAAAAAAAAAAAAAAAAAA', 'Pista A', 'Artista A', TRUE)
                 RETURNING id_cancion
             """)
-            cancion = cursor.fetchone()[0]
+            cancion = valor_consulta(cursor)
             cursor.execute("""
                 INSERT INTO analisis.dim_artista (nombre) VALUES ('Artista A')
                 RETURNING id_artista
             """)
-            artista = cursor.fetchone()[0]
-            cursor.execute('INSERT INTO analisis.artista_cancion (id_cancion, id_artista) VALUES (%s, %s)',
+            artista = valor_consulta(cursor)
+            cursor.execute('INSERT INTO analisis.artista_cancion (id_cancion, id_artista) '
+                           'VALUES (%s, %s)',
                            (cancion, artista))
             cursor.execute("""
                 INSERT INTO analisis.dim_album (nombre, spotify_uri, tipo_album)
                 VALUES ('Álbum A', 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA', 'album')
                 RETURNING id_album
             """)
-            album = cursor.fetchone()[0]
+            album = valor_consulta(cursor)
             cursor.execute('INSERT INTO analisis.cancion_album VALUES (%s, %s)',
                            (cancion, album))
             cursor.execute("""
@@ -94,7 +82,7 @@ def postgres_personal(monkeypatch):
                 INSERT INTO analisis.dim_contexto (platform, skipped, reason_end)
                 VALUES ('web', FALSE, 'trackdone') RETURNING id_contexto
             """)
-            contexto = cursor.fetchone()[0]
+            contexto = valor_consulta(cursor)
             cursor.execute("""
                 INSERT INTO catalogo.vinculo
                     (id_cancion, revision, nivel, estado, confianza, candidatos,
@@ -107,7 +95,7 @@ def postgres_personal(monkeypatch):
                 VALUES ('musicbrainz', 'sintetico', 1, 'CC0-1.0', '2025-01-01',
                         %s, 1, TRUE) RETURNING id_paquete
             """, ('0' * 64,))
-            paquete = cursor.fetchone()[0]
+            paquete = valor_consulta(cursor)
             ficha = {'mbid': GRABACION, 'titulo': 'Pista A', 'duracion_ms': 120000,
                      'primera_publicacion': '1995',
                      'creditos': [{'mbid': ARTISTA, 'nombre': 'Artista A'}],
@@ -133,7 +121,7 @@ def postgres_personal(monkeypatch):
                             FALSE, 'trackdone')
                     RETURNING hash_evento
                 """, (instante, ms, plataforma))
-                huella = cursor.fetchone()[0]
+                huella = valor_consulta(cursor)
                 cursor.execute("""
                     INSERT INTO analisis.reproduccion
                         (ts, hash_evento, id_cancion, id_contexto, ms_played)
@@ -184,9 +172,10 @@ def test_identidad_grabacion_y_creditos_con_postgres():
     with closing(conexdb.crear_conexion()) as conexion:
         with conexion.cursor() as cursor:
             cursor.execute("SELECT id_artista FROM analisis.dim_artista WHERE nombre = 'Artista A'")
-            artista_a = cursor.fetchone()[0]
-            cursor.execute("INSERT INTO analisis.dim_artista (nombre) VALUES ('Artista B') RETURNING id_artista")
-            artista_b = cursor.fetchone()[0]
+            artista_a = valor_consulta(cursor)
+            cursor.execute("INSERT INTO analisis.dim_artista (nombre) VALUES ('Artista B') "
+                           "RETURNING id_artista")
+            artista_b = valor_consulta(cursor)
             filas = (
                 ('BBBBBBBBBBBBBBBBBBBBBB', 'Tema', 120000, 'ESAAA2600001'),
                 ('CCCCCCCCCCCCCCCCCCCCCC', 'Tema', 121000, 'ESAAA2600001'),
@@ -202,7 +191,7 @@ def test_identidad_grabacion_y_creditos_con_postgres():
                         (uri_original, nombre, duracion_ms, artista_principal, isrc)
                     VALUES (%s, %s, %s, 'Artista A', %s) RETURNING id_cancion
                 """, ('spotify:track:' + uri, titulo, duracion, isrc))
-                ids.append(cursor.fetchone()[0])
+                ids.append(valor_consulta(cursor))
             for cancion in ids[:2]:
                 cursor.execute("""
                     INSERT INTO analisis.artista_cancion
@@ -252,14 +241,14 @@ def test_identidad_grabacion_y_creditos_con_postgres():
                     INSERT INTO analisis.dim_album (nombre, tipo_album)
                     VALUES (%s, %s) RETURNING id_album
                 """, (nombre, tipo))
-                album = cursor.fetchone()[0]
+                album = valor_consulta(cursor)
                 cursor.execute("INSERT INTO analisis.cancion_album VALUES (%s, %s)",
                                (ids[0] if tipo == 'single' else ids[1], album))
             cursor.execute("""
                 SELECT COUNT(DISTINCT id_album) FROM analisis.cancion_album
                 WHERE id_cancion = ANY(%s)
             """, (ids[:2],))
-            assert cursor.fetchone()[0] == 2
+            assert valor_consulta(cursor) == 2
         conexion.commit()
 
     # Una sola fila por grabación al buscar y paginar, también si hubo dos lanzamientos.
@@ -286,7 +275,7 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
             """, (modulo['fuente'], modulo['modulo'], modulo['version'],
                   modulo['licencia'], modulo['fecha'], modulo['sha256'],
                   modulo['cantidad']))
-            paquete = cursor.fetchone()[0]
+            paquete = valor_consulta(cursor)
             ficha = modulo['registros'][0]
             cursor.execute("""
                 INSERT INTO catalogo.registro (id_paquete, identificador, mbid, datos)
@@ -331,9 +320,9 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
     with closing(conexdb.crear_conexion()) as conexion:
         with conexion.cursor() as cursor:
             cursor.execute('SELECT id_cancion FROM analisis.dim_cancion LIMIT 1')
-            cancion = cursor.fetchone()[0]
+            cancion = valor_consulta(cursor)
             cursor.execute('SELECT id_artista FROM analisis.dim_artista LIMIT 1')
-            artista = cursor.fetchone()[0]
+            artista = valor_consulta(cursor)
             cursor.execute("""
                 UPDATE cache_spotify.peticion SET respuesta = %s::jsonb
                 WHERE clave = 'track:AAAAAAAAAAAAAAAAAAAAAA'
@@ -367,14 +356,15 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
                     VALUES (%s, %s, %s) RETURNING id_album
                 """, (f'Prueba {tipo}', tipo, f'spotify:album:prueba{numero}'))
                 cursor.execute('INSERT INTO analisis.cancion_album VALUES (%s, %s)',
-                               (cancion, cursor.fetchone()[0]))
+                               (cancion, valor_consulta(cursor)))
             assert _obtener_albumes_distintos(cursor) == 1
-            assert _obtener_album_top(cursor, artista)[1] == 'Álbum A'
-            assert _obtener_album_top_artista_periodo(
-                cursor, date(2025, 12, 31), date(2026, 1, 1), artista)[0] == 'Álbum A'
+            assert album_favorito(cursor, artista)[1] == 'Álbum A'
+            assert rankings_albumes(
+                cursor, (date(2025, 12, 31), date(2026, 1, 1)), FILTRO_ARTISTA_SQL,
+                (artista,), 5, artista=True)[1][0] == 'Álbum A'
             assert len(_obtener_albumes_cancion(cursor, cancion)) == 1
-            totales = _obtener_totales(cursor, date(2025, 12, 31), date(2026, 1, 1),
-                                      (None, None))
+            totales = _obtener_totales(cursor, 'WHERE TRUE' + RANGO_SQL,
+                                       (date(2025, 12, 31), date(2026, 1, 1)), incluir_fechas=False)
             assert totales[3] == 1
             _guardar_album_track(cursor, cancion, {
                 'uri': 'spotify:album:CCCCCCCCCCCCCCCCCCCCCC', 'name': 'Otro sencillo',
@@ -383,7 +373,7 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
                 SELECT tipo_album FROM analisis.dim_album
                 WHERE spotify_uri = 'spotify:album:AAAAAAAAAAAAAAAAAAAAAA'
             """)
-            assert cursor.fetchone()[0] == 'album'
+            assert valor_consulta(cursor) == 'album'
             cursor.execute("""
                 INSERT INTO raw.reproducciones
                     (ts, platform, ms_played, master_metadata_track_name,
@@ -416,6 +406,40 @@ def test_exportar_catalogo_portatil_es_reimportable(tmp_path):
 
 
 @pytest.mark.usefixtures('postgres_personal')
+def test_albumes_empatados_con_tiempo_nulo():
+    """Un crédito colaborativo entra en los tops aunque la duración sea nula."""
+    dia = date(2025, 12, 31)
+    with conexdb.gestionar_conexion() as conexion, conexion.cursor() as cursor:
+        clave = 'B' * 22
+        cursor.execute("""
+            INSERT INTO analisis.dim_cancion
+                (nombre, artista_principal, uri_original, enriquecida_api)
+            VALUES ('Pista B', 'Otro', %s, TRUE) RETURNING id_cancion
+        """, ('spotify:track:' + clave,))
+        pista = valor_consulta(cursor)
+        cursor.execute("""
+            INSERT INTO analisis.artista_cancion (id_cancion, id_artista, orden_credito)
+            VALUES (%s, 1, 1)
+        """, (pista,))
+        cursor.execute("""
+            INSERT INTO analisis.dim_album (nombre, spotify_uri, tipo_album)
+            VALUES ('Álbum B', %s, 'album')
+        """, ('spotify:album:' + clave,))
+        cursor.execute("""
+            INSERT INTO cache_spotify.peticion (clave, tipo, spotify_id, estado, respuesta, aplicada)
+            VALUES (%s, 'track', %s, 'ok', %s::jsonb, TRUE)
+        """, ('track:' + clave, clave, json.dumps({'album': {'id': clave, 'album_type': 'album'}})))
+        cursor.execute("""
+            INSERT INTO analisis.reproduccion (ts, hash_evento, id_cancion, ms_played)
+            VALUES (%s, 'sin-tiempo', %s, NULL)
+        """, (dia, pista))
+        tops, favorito = rankings_albumes(
+            cursor, (dia, dia), FILTRO_ARTISTA_SQL, (1,), 1, artista=True)
+        assert tops == {'reproducciones': [('Álbum B', 1)], 'tiempo_ms': [('Álbum B', 0)]}
+        assert favorito == ('Álbum A', 1, 120000)
+
+
+@pytest.mark.usefixtures('postgres_personal')
 def test_criterios_fichas():
     """Contrasta las fichas y los intervalos con motivos y saltos distintos."""
     with conexdb.gestionar_conexion() as conexion, conexion.cursor() as cursor:
@@ -431,11 +455,19 @@ def test_criterios_fichas():
             cursor.execute("""
                 INSERT INTO analisis.reproduccion (ts, hash_evento, id_cancion, id_contexto, ms_played)
                 VALUES (%s, %s, 1, %s, %s)
-            """, ('2026-01-01 ' + hora, hora, cursor.fetchone()[0], ms))
+            """, ('2026-01-01 ' + hora, hora, valor_consulta(cursor), ms))
     pista = obtener_estadisticas_cancion(1)
     artista = obtener_estadisticas_artistas(1)
     periodo = obtener_estadisticas_temporales(id_cancion=1)
-    grupo = obtener_estadisticas_temporales(id_artista=1)['artista']
+    ventana = obtener_estadisticas_temporales(id_artista=1)
+    grupo = ventana['artista']
+    assert grupo['tops']['ranking_canciones'] == artista['tops']['ranking_canciones']
+    assert ventana['tops']['canciones_reproducciones'] == [
+        fila[:2] for fila in grupo['tops']['ranking_canciones']]
+    assert grupo['cobertura_catalogo'] == artista['cobertura_catalogo']
+    assert grupo['patrones'] == artista['patrones']
+    for campo in ('totales', 'tiempos_ms', 'patrones'):
+        assert periodo['cancion_periodo'][campo] == pista[campo]
     assert periodo['totales']['reproducciones'] == 7
     for datos in (pista, periodo, periodo['cancion_periodo'], obtener_estadisticas_album(1)):
         assert datos['patrones']['finalizadas'] == 4

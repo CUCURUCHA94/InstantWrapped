@@ -1,5 +1,20 @@
 # Historial de cambios de InstantWrapped
 
+## v1.8.1 · Consultas de análisis compartidas
+
+- Las fichas y los análisis por periodo comparten los cálculos de artistas,
+  canciones y álbumes. Los rankings por reproducciones y tiempo reutilizan
+  los datos agrupados y conservan sus propios límites y desempates.
+- Las tendencias consultan solo la categoría solicitada. La validación de
+  Mi Wrapped lee el total de reproducciones, el tiempo y las fechas del
+  historial sin calcular todos los rankings.
+- Se conservan la API v1, la importación y la generación del panel.
+
+## v1.8.0 · Miniweb local
+
+- Se añade una miniweb de referencia para consultar las estadísticas
+  locales y un perfil opcional de Docker Compose para ejecutarla.
+
 ## v1.7.4 · Procesamiento unificado
 
 - `procesar ejecutar` concentra la importación y la transformación incremental.

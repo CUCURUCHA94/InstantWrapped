@@ -8,6 +8,7 @@ from src.backend.analisis import datos_personales
 
 def test_afinidad_periodo_reutiliza_el_ranking_y_devuelve_nombre_y_puntuacion(
         monkeypatch):
+    """Cuenta ambos extremos del intervalo y devuelve solo el nombre y la afinidad."""
     eventos = [object()]
     fichas = {1: {'nombre': 'Canción'}}
     llamadas = {}
@@ -19,7 +20,7 @@ def test_afinidad_periodo_reutiliza_el_ranking_y_devuelve_nombre_y_puntuacion(
     monkeypatch.setattr(tendencias, 'seleccionar',
                         lambda recibidos, desde, zona: recibidos)
 
-    def fake_rankings(seleccion, descripciones, zona, dias, limite):
+    def fake_rankings(seleccion, descripciones, _zona, dias, limite):
         llamadas.update(seleccion=seleccion, dias=dias, limite=limite,
                         categoria='artistas' if descripciones else '')
         return {'rankings': {'artistas': {'favoritos_estimados': [
@@ -43,8 +44,9 @@ def test_lectura_por_intervalo_limita_consulta_y_ajusta_zona():
     conexion.cursor.return_value.__enter__.return_value = cursor
     desde, hasta = date(2025, 1, 1), date(2025, 1, 7)
 
-    assert datos_personales._leer_eventos(
-        conexion, hasta, 'Europe/Madrid', 'UTC', desde) == []
+    eventos = datos_personales._leer_eventos(
+        conexion, hasta, 'Europe/Madrid', 'UTC', desde)
+    assert isinstance(eventos, list) and not eventos
 
     consulta, parametros = cursor.execute.call_args.args
     assert "r.ts >= %s::date - INTERVAL '1 day'" in consulta

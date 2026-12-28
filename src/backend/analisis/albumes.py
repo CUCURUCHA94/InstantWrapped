@@ -1,8 +1,12 @@
-"""Estadísticas históricas de álbumes Spotify confirmados."""
+"""Estadísticas y rankings de álbumes confirmados por Spotify."""
+## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
 from typing import Any, Dict
-
+#--| Mis imports
 from src.backend.conexdb import gestionar_conexion
-from src.backend.analisis.metricas import COMPORTAMIENTO_SQL, ratio
+from src.backend.analisis.metricas import (
+    COMPORTAMIENTO_SQL, FILTRO_ARTISTA_SQL, RANGO_SQL, Rango, ratio,
+)
 
 #----| Consultas limitadas a lanzamientos confirmados por Spotify
 ALBUM_URI_SQL = """COALESCE(
@@ -25,8 +29,84 @@ ALBUM_SPOTIFY_SQL = """
 """
 
 
+_ORDEN_FAVORITO = 'rep DESC, COALESCE(ms, 0) DESC, nombre, id_album'
+
+
+## -- ## -- ## -- ## --| CONSULTAS DE ÁLBUMES |-- ## -- ## -- ## -- ##
+def _albumes_agrupados(rango: Rango, filtro: str) -> str:
+    """Agrupa las escuchas por el ID del álbum asociado a la pista original.
+
+    Se conserva la suma nula hasta ordenar. El favorito del artista la trata
+    como cero y los rankings del periodo usan el orden de PostgreSQL.
+    """
+    return """
+        SELECT al.id_album, MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
+               COUNT(*) AS rep, SUM(r.ms_played) AS ms
+        FROM analisis.reproduccion r
+        JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
+        """ + ALBUM_SPOTIFY_JOIN_SQL + """
+        WHERE """ + ALBUM_SPOTIFY_SQL + (RANGO_SQL if rango else '') + filtro + """
+        GROUP BY al.id_album
+    """
+
+
+def album_favorito(cursor, id_artista: int, rango: Rango = None) -> tuple:
+    """Obtiene el álbum con más reproducciones del artista en el rango o historial.
+
+    Devuelve ID, nombre, reproducciones y milisegundos. Los empates se resuelven
+    por tiempo, nombre e ID. Sin álbum confirmado devuelve (None, None, 0, 0).
+    """
+    cursor.execute("""
+        SELECT id_album, nombre, rep, COALESCE(ms, 0)
+        FROM (""" + _albumes_agrupados(rango, FILTRO_ARTISTA_SQL) + """) albumes
+        ORDER BY """ + _ORDEN_FAVORITO + " LIMIT 1", (*(rango or ()), id_artista))
+    return cursor.fetchone() or (None, None, 0, 0)
+
+
+def rankings_albumes(cursor, rango: tuple, filtro: str, ids: tuple, limite: int,
+                     *, artista: bool) -> tuple[dict, tuple]:
+    """Calcula los dos tops del periodo y el álbum favorito con una sola agrupación.
+
+    Args:
+        cursor: Cursor de la consulta temporal.
+        rango: Primer y último día incluidos.
+        filtro: Condición SQL interna para limitar las reproducciones.
+        ids: Identificadores que completan los parámetros del filtro.
+        limite: Máximo de álbumes en cada clasificación.
+        artista: Indica si se necesita el favorito para la ficha del artista.
+    Returns:
+        Los tops por reproducciones y tiempo, y una tupla con nombre, escuchas
+        y milisegundos del favorito, aunque quede fuera de ambos tops.
+    """
+    favorita = f"ROW_NUMBER() OVER (ORDER BY {_ORDEN_FAVORITO})" if artista else 'NULL::BIGINT'
+    cursor.execute("""
+        WITH albumes AS (""" + _albumes_agrupados(rango, filtro) + """
+        ), puestos AS (
+            SELECT nombre, rep, COALESCE(ms, 0) AS tiempo,
+                   ROW_NUMBER() OVER (ORDER BY rep DESC, ms DESC, nombre, id_album) AS por_rep,
+                   ROW_NUMBER() OVER (ORDER BY ms DESC, nombre, id_album) AS por_ms,
+                   """ + favorita + """ AS por_artista
+            FROM albumes
+        )
+        SELECT nombre, rep, tiempo, por_rep, por_ms, por_artista
+        FROM puestos
+        WHERE por_rep <= %s OR por_ms <= %s OR por_artista = 1
+        ORDER BY por_rep
+        """, (*rango, *ids, limite, limite))
+    filas = cursor.fetchall()
+    tops = {
+        'reproducciones': [(f[0], f[1]) for f in filas if f[3] <= limite],
+        'tiempo_ms': [(f[0], f[2]) for f in sorted(filas, key=lambda f: f[4]) if f[4] <= limite],
+    }
+    return tops, next((f[:3] for f in filas if f[5] == 1), (None, 0, 0))
+
+
 def _pistas_album_cte() -> str:
-    """Materializa primero las pistas pequeñas del álbum y sus identidades."""
+    """Selecciona las pistas confirmadas antes de consultar sus escuchas.
+
+    Los eventos se vinculan por pista original. La identidad compartida sirve
+    para agrupar versiones dentro del álbum sin sumar escuchas de otros discos.
+    """
     return """
         WITH pistas AS MATERIALIZED (
             SELECT DISTINCT c.id_cancion
@@ -45,9 +125,19 @@ def _pistas_album_cte() -> str:
     """
 
 
+## -- ## -- ## -- ## --| FUNCIÓN PÚBLICA |-- ## -- ## -- ## -- ##
 def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
                                desplazamiento_canciones: int = 0) -> Dict[str, Any]:
-    """Resume un álbum confirmado con agregados por pista y páginas de canciones."""
+    """Calcula la ficha histórica del álbum y una página de sus canciones.
+
+    Args:
+        id_album: Identificador del álbum en dim_album.
+        limite_canciones: Tamaño de página entre 1 y 100.
+        desplazamiento_canciones: Número de canciones que se omiten al inicio.
+    Returns:
+        Metadatos, totales, mejor mes, patrones y ranking paginado. Los totales
+        abarcan el álbum completo. Si Spotify no confirma el álbum devuelve {}.
+    """
     if id_album < 1 or not 1 <= limite_canciones <= 100 or desplazamiento_canciones < 0:
         raise ValueError('El identificador y la página del álbum deben ser válidos.')
     with gestionar_conexion() as conexion:
@@ -84,11 +174,14 @@ def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
                        MIN(r.ts), MAX(r.ts),
                        (SELECT COUNT(DISTINCT ac.id_artista)::BIGINT
                         FROM (SELECT DISTINCT id_cancion FROM escuchas) e
-                        JOIN analisis.artista_cancion ac ON ac.id_cancion = e.id_cancion)
+                        JOIN analisis.artista_cancion ac ON ac.id_cancion = e.id_cancion),
+                       """ + COMPORTAMIENTO_SQL + """
                 FROM escuchas r
                 LEFT JOIN identidades i ON i.id_cancion = r.id_cancion
+                LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
                 """, (id_album,))
-            valores = cursor.fetchone() or (0, 0, 0, 0, 0, 0, 0, None, None, 0)
+            valores = cursor.fetchone()
+            assert valores is not None, 'La consulta de totales del álbum debe devolver una fila'
             cursor.execute(_pistas_album_cte() + """
                 SELECT TO_CHAR(r.ts, 'YYYY-MM'), COUNT(*)::BIGINT,
                        COALESCE(SUM(r.ms_played), 0)::BIGINT
@@ -111,14 +204,9 @@ def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
                 LIMIT %s OFFSET %s
                 """, (id_album, limite_canciones, desplazamiento_canciones))
             canciones = cursor.fetchall()
-            cursor.execute(_pistas_album_cte() + """
-                SELECT """ + COMPORTAMIENTO_SQL + """
-                FROM escuchas r
-                LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
-                """, (id_album,))
-            patrones = cursor.fetchone() or (0, 0, 0)
 
-    reproducciones, pistas, dias, tiempo, promedio, maximo, minimo, primera, ultima, artistas_escuchados = valores
+    (reproducciones, pistas, dias, tiempo, promedio, maximo, minimo, primera, ultima,
+     artistas_escuchados, saltos, finalizadas, incognito) = valores
     periodo, rep_mes, tiempo_mes = mes
     return {
         'album': {'id': album[0], 'nombre': album[1], 'tipo': album[2],
@@ -135,6 +223,5 @@ def obtener_estadisticas_album(id_album: int, limite_canciones: int = 20,
         'tops': {'canciones': canciones, 'total_canciones': pistas,
                  'limite_canciones': limite_canciones,
                  'desplazamiento_canciones': desplazamiento_canciones},
-        'patrones': {'saltos': patrones[0], 'finalizadas': patrones[1],
-                     'incognito': patrones[2]},
+        'patrones': {'saltos': saltos, 'finalizadas': finalizadas, 'incognito': incognito},
     }

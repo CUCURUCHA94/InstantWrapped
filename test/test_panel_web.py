@@ -41,6 +41,7 @@ def _informe(tmp_path, monkeypatch):
 def test_publicacion_agregada(informe):
     """Los tiempos, los totales y el calendario coinciden. No hay eventos en la salida."""
     datos = panel_web.leer_panel(2)
+    assert datos is not None
     assert datos['version'] == 1
     assert [s['titulo'] for s in datos['secciones']] == [
         'Perfil', 'Favoritos', 'Tendencias', 'Logros', 'Calendario']
@@ -75,7 +76,7 @@ def test_fechas_de_fila_se_normalizan_antes_del_contrato():
 
 
 def test_logros_publica_tarjetas_con_tier_y_oculta_identidad_secreta():
-    """Las familias y colores vienen del catálogo y los secretos pendientes solo muestran la pista."""
+    """Usa las familias del catálogo y solo revela la pista de los secretos pendientes."""
     datos = generar_panel._logros({'logros': [
         {'id': 'hora_2222', 'desbloqueado': False, 'clase': 'secreto', 'titulo': 'Nombre privado',
          'pista': 'Pista identificadora', 'progreso': 0, 'meta': 1},
@@ -85,7 +86,8 @@ def test_logros_publica_tarjetas_con_tier_y_oculta_identidad_secreta():
          'fecha': '2026-01-01', 'recompensas': {}},
         {'id': 'hora_espejo', 'desbloqueado': True, 'clase': 'secreto', 'titulo': 'Reencuentro',
          'fecha': '2026-01-02', 'recompensas': {'titulo': 'nostálgico'}},
-        {'id': 'dia_bisiesto', 'desbloqueado': True, 'clase': 'ultrasecreto', 'titulo': 'Día bisiesto',
+        {'id': 'dia_bisiesto', 'desbloqueado': True, 'clase': 'ultrasecreto',
+         'titulo': 'Día bisiesto',
          'fecha': '2024-02-29', 'recompensas': {'insignia': 'bisiesto'}},
     ]})
     pendientes = datos.series[1].filas
@@ -99,14 +101,17 @@ def test_logros_publica_tarjetas_con_tier_y_oculta_identidad_secreta():
     racha = next(item for item in obtenidos if item.nombre == 'Siete días seguidos')
     secreto = next(item for item in obtenidos if item.nombre == 'Reencuentro')
     extra = next(item for item in obtenidos if item.nombre == 'Día bisiesto')
-    assert (racha.icono, racha.nivel, racha.familia, racha.estado) == ('llama', 2, 'Rachas', 'conseguido')
-    assert (secreto.clase, secreto.figura, secreto.estado) == ('secreto', 'especial_b', 'conseguido')
+    assert (racha.icono, racha.nivel, racha.familia, racha.estado) == (
+        'llama', 2, 'Rachas', 'conseguido')
+    assert (secreto.clase, secreto.figura, secreto.estado) == (
+        'secreto', 'especial_b', 'conseguido')
     assert (extra.clase, extra.figura, extra.estado) == ('ultrasecreto', 'extra_a', 'conseguido')
     salida = datos.model_dump_json()
     assert 'Nombre privado' not in salida and 'Pista identificadora' in salida
 
 
-def test_catalogo_cambiado_marca_informe_obsoleto(informe, monkeypatch):
+@pytest.mark.usefixtures('informe')
+def test_catalogo_cambiado_marca_informe_obsoleto(monkeypatch):
     """La huella de catálogo detecta cambios aunque el total no varíe."""
     monkeypatch.setattr(panel_web, 'huella_catalogo_actual', lambda: 'b' * 64)
     estado = panel_web.inspeccionar_panel(2)
@@ -119,8 +124,9 @@ def test_informe_anterior_sin_perfiles_anuales_sigue_valido(informe):
     datos = json.loads(informe.read_text(encoding='utf-8'))
     datos.pop('perfiles_anuales', None)
     informe.write_text(json.dumps(datos), encoding='utf-8')
-    assert panel_web.leer_panel(2)['version'] == 1
-    assert 'perfiles_anuales' not in panel_web.leer_panel(2)
+    publicado = panel_web.leer_panel(2)
+    assert publicado is not None and publicado['version'] == 1
+    assert 'perfiles_anuales' not in publicado
 
 
 def test_informe_anterior_con_icono_y_nivel_legacy_sigue_valido(informe):
@@ -132,59 +138,61 @@ def test_informe_anterior_con_icono_y_nivel_legacy_sigue_valido(informe):
         'detalles': [], 'icono': 'album', 'nivel': 'bronce',
     }]
     informe.write_text(json.dumps(datos), encoding='utf-8')
-    assert panel_web.leer_panel(2)['secciones'][-2]['titulo'] == 'Logros'
+    publicado = panel_web.leer_panel(2)
+    assert publicado is not None and publicado['secciones'][-2]['titulo'] == 'Logros'
+
+
+#----| Datos sintéticos de las ventanas de tendencias
+def _cambio(nombre, anterior=1, actual=2):
+    """Calcula la variación y marca las entidades sin escuchas en la ventana anterior."""
+    return {'nombre': nombre, 'anterior': anterior, 'actual': actual,
+            'cambio': actual - anterior, 'desde_cero': anterior == 0}
 
 
 def test_tendencias_web_conserva_crecimiento_desde_cero_y_ventanas_incompletas():
     """La vista web conserva ceros, caídas a cero y oculta solo ventanas incompletas."""
-    from src.backend.generar_panel import _tendencias
-    cambio = lambda nombre, anterior, actual: {
-        'nombre': nombre, 'anterior': anterior, 'actual': actual,
-        'cambio': actual-anterior, 'desde_cero': anterior == 0,
-    }
-    tipos = {name: {'subidas': [cambio('Desde cero', 0, 3), cambio('Sube', 2, 5)],
-                    'bajadas': [cambio('Cae a cero', 4, 0)]}
+    tipos = {name: {'subidas': [_cambio('Desde cero', 0, 3), _cambio('Sube', 2, 5)],
+                    'bajadas': [_cambio('Cae a cero', 4, 0)]}
              for name in ('canciones', 'artistas', 'albumes')}
     ventana = {'desde': date(2025, 1, 8), 'hasta': date(2025, 1, 14),
         'desde_anterior': date(2025, 1, 1), 'hasta_anterior': date(2025, 1, 7),
         'cobertura': {'ventana_anterior_precede_historial': False}, 'tipos': tipos}
-    datos = _tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': []})
+    datos = generar_panel._tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': []})
     subidas = next(s for s in datos.series if s.titulo == '7 días · Artistas · Subidas')
     bajadas = next(s for s in datos.series if s.titulo == '7 días · Artistas · Bajadas')
     assert [row.nombre for row in subidas.filas] == ['Desde cero', 'Sube']
     assert [row.nombre for row in bajadas.filas] == ['Cae a cero']
 
     ventana['cobertura']['ventana_anterior_precede_historial'] = True
-    incompleta = _tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': []})
+    incompleta = generar_panel._tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': []})
     assert all(not series.filas for series in incompleta.series)
 
 
 def test_tendencias_web_prepara_maximos_mensuales_por_categoria():
     """Los máximos por categoría no compiten por un límite global de cinco."""
-    from src.backend.generar_panel import _tendencias
-    cambio = lambda nombre: {'nombre': nombre, 'anterior': 1, 'actual': 2,
-                             'cambio': 1, 'desde_cero': False}
-    tipos = {name: {'subidas': [cambio(name)], 'bajadas': []}
+    tipos = {name: {'subidas': [_cambio(name)], 'bajadas': []}
              for name in ('canciones', 'artistas', 'albumes')}
     ventana = {'desde': date(2025, 1, 8), 'hasta': date(2025, 1, 14),
         'desde_anterior': date(2025, 1, 1), 'hasta_anterior': date(2025, 1, 7),
         'cobertura': {'ventana_anterior_precede_historial': False}, 'tipos': tipos}
-    maximo = lambda nombre: {
-        'nombre': nombre, 'reproducciones': 20,
-        'maximo_mensual': {'anio': 2025, 'mes': 1, 'total': 4},
-        'maxima_cuota_personal': {'cuota_personal': .2}, 'meses_activos': 3,
-        'retornos': [], 'etapas_dominantes': [],
-    }
-    datos = _tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': [],
+    def maximo(nombre):
+        return {
+            'nombre': nombre, 'reproducciones': 20,
+            'maximo_mensual': {'anio': 2025, 'mes': 1, 'total': 4},
+            'maxima_cuota_personal': {'cuota_personal': .2}, 'meses_activos': 3,
+            'retornos': [], 'etapas_dominantes': [],
+        }
+
+    datos = generar_panel._tendencias({'ventanas': {'7': ventana}, 'etapas_historicas': [],
         'etapas_historicas_por_tipo': {
             'artistas': [maximo('Artista')], 'canciones': [maximo('Canción')],
             'albumes': [maximo('Álbum')],
         }})
-    assert [s.titulo for s in datos.series if s.titulo.startswith('Máximos mensuales')] == [
+    maximos = [s for s in datos.series if s.titulo.startswith('Máximos mensuales')]
+    assert [s.titulo for s in maximos] == [
         'Máximos mensuales · Canciones', 'Máximos mensuales · Artistas',
         'Máximos mensuales · Álbumes']
-    assert [s.filas[0].nombre for s in datos.series if s.titulo.startswith('Máximos mensuales')] == [
-        'Canción', 'Artista', 'Álbum']
+    assert [s.filas[0].nombre for s in maximos] == ['Canción', 'Artista', 'Álbum']
 
 
 def test_opcional_por_cliente(informe, monkeypatch):

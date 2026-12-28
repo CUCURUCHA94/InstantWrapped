@@ -5,12 +5,13 @@ from hashlib import sha256
 import json
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
+#--| Utilidades de pruebas
+from test.test_fuentes import ARTISTA, EDICION, GRABACION, OBRA
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend.catalogo import entidades, paquetes, remoto
 from src.backend import cli
-from test.test_fuentes import ARTISTA, EDICION, GRABACION, OBRA
 
 CONTACTO = 'https://example.org/instantwrapped'
 

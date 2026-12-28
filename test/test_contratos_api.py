@@ -3,6 +3,8 @@
 #--| Librerias Python
 from datetime import datetime
 from unittest.mock import patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
 #--| Terceros
 from fastapi.testclient import TestClient
 #--| Mis imports
@@ -12,7 +14,6 @@ from src.backend.contratos_api import (
     PaginaArtistas, PaginaCanciones,
     ResumenGeneral, ResumenTemporal,
 )
-from test.helpers import crear_conexion_mock
 
 cliente = TestClient(app)
 
@@ -32,9 +33,9 @@ def test_contrato_general() -> None:
     """Conserva unidades, orden de rankings y parámetros del resumen."""
     conexion = crear_conexion_mock(
         [(4, 2, 400000, 100000.0, 100000, 100000), (2,), (1,),
-         (10,), ('lunes',), ('enero',), (1, 3), (2, 0, 0)],
-        [[('B', 300000), ('A', 100000)], [('B', 3), ('A', 1)],
-         [('X', 400000)], [('web', 4)]])
+         (10, 'lunes', 'enero', 1, 3)],
+        [[(1, 'B', 3, 300000, 1, 1), (2, 'A', 1, 100000, 2, 2)],
+         [(1, 'X', 4, 400000)], [('web', 4, 2, 0, 4, 0)]])
     with patch('src.backend.analisis.general.gestionar_conexion',
                return_value=conexion):
         respuesta = cliente.get('/api/v1/analisis/general?limite_top=2')
@@ -44,7 +45,7 @@ def test_contrato_general() -> None:
     assert datos['totales']['porcentaje_bucle'] == 50.0
     assert datos['tiempos_ms']['total'] == 400000
     assert datos['tops']['canciones_tiempo'] == [['B', 300000], ['A', 100000]]
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(conexion)
     assert (2,) in [llamada.args[1] for llamada in cursor.execute.call_args_list
                     if len(llamada.args) > 1]
 
@@ -111,9 +112,9 @@ def test_contrato_albumes_confirmados() -> None:
 def test_contrato_artista() -> None:
     """Conserva los datos de artista, sus rankings y la respuesta inexistente."""
     conexion = crear_conexion_mock(
-        [(1, 'A'), (10, 1000000), (2, 200000, 100000.0, 100000, 100000),
-         (1, 1, 0), (3, 'C', 2, 200000), (4, 'D', 2, 200000),
-         (0, 2, 0), (4, 4, 1, 1)], [[('C', 2, 200000, 1, 0)]])
+        [(1, 'A'), (2, 200000, 100000.0, 100000, 100000, 1, 0, 2, 0),
+         (4, 'D', 2, 200000), (10, 1000000), (1, 1, 0), (4, 4, 1, 1)],
+        [[(3, 'C', 2, 200000, 1, 0)]])
     with patch('src.backend.analisis.artistas.gestionar_conexion',
                side_effect=[conexion, crear_conexion_mock([None], [])]):
         respuesta = cliente.get('/api/v1/artistas/1/estadisticas?limite_top=2')
@@ -122,6 +123,7 @@ def test_contrato_artista() -> None:
     EstadisticasArtista.model_validate(datos)
     assert respuesta.status_code == 200
     assert datos['artista'] == {'id': 1, 'nombre': 'A'}
+    assert datos['tops']['cancion_mas_escuchada']['id'] == 3
     assert datos['tops']['ranking_canciones'] == [['C', 2, 200000, 1, 0]]
     assert datos['cobertura_catalogo']['porcentaje_cobertura_total'] == 25.0
     assert ausente.status_code == 404
@@ -132,8 +134,8 @@ def test_contrato_cancion() -> None:
     conexion = crear_conexion_mock(
         [(1, 'C', 100000, None, None, 'A', None, 1, False),
          (2, 200000, 100000.0, 100000, 100000, 1,
-          datetime(2025, 1, 1, 12), datetime(2025, 1, 1, 13)),
-         (2025, 1, 'enero', 2, 200000), (1,), (1,), (0, 2, 0)],
+          datetime(2025, 1, 1, 12), datetime(2025, 1, 1, 13), 0, 2, 0),
+         (2025, 1, 'enero', 2, 200000), (1,), (1,)],
         [[(1, 'A', 0)], []])
     with patch('src.backend.analisis.canciones.gestionar_conexion',
                side_effect=[conexion, crear_conexion_mock([None], [])]):

@@ -2,8 +2,9 @@
 from datetime import date
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from unittest.mock import MagicMock, patch
-from src.backend.analisis.general import obtener_estadisticas_generales
-from test.helpers import crear_conexion_mock
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
+from src.backend.analisis.general import obtener_estadisticas_generales, resumen_para_validar_panel
 
 
 #----| Test de estadísticas generales con datos poblados y cálculo de bucle
@@ -17,17 +18,12 @@ def test_obtener_estadisticas_generales_con_datos(
              date(2024, 1, 2), date(2026, 11, 20)),
             (2, ),
             (3, ),
-            (21, ),
-            ('Lunes', ),
-            ('Noviembre', ),
-            (6, 4),
-            (7, 2, 1),
+            (21, 'Lunes', 'Noviembre', 6, 4),
         ],
         fetchall_resultados=[
-            [('Cancion A', 900000), ('Cancion B', 600000)],
-            [('Cancion A', 5), ('Cancion B', 3)],
-            [('Artista X', 1400000), ('Artista Y', 600000)],
-            [('android', 7), ('windows', 3)],
+            [(1, 'Cancion A', 5, 900000, 1, 1), (2, 'Cancion B', 3, 600000, 2, 2)],
+            [(1, 'Artista X', 7, 1400000), (2, 'Artista Y', 3, 600000)],
+            [('android', 7, 5, 2, 4, 1), ('windows', 3, 2, 0, 3, 0)],
         ],
     )
 
@@ -75,18 +71,9 @@ def test_obtener_estadisticas_generales_vacio(
             (0, 0, 0, 0.0, 0, 0),
             (0, ),
             (0, ),
-            None,
-            None,
-            None,
-            (0, 0),
-            (0, 0, 0),
+            (None, None, None, 0, 0),
         ],
-        fetchall_resultados=[
-            [],
-            [],
-            [],
-            [],
-        ],
+        fetchall_resultados=[[], [], []],
     )
 
     resultado = obtener_estadisticas_generales()
@@ -97,3 +84,15 @@ def test_obtener_estadisticas_generales_vacio(
     assert resultado['momentos']['dia_semana_mas_escuchado'] is None
     assert resultado['momentos']['mes_mas_activo'] is None
     assert resultado['patrones']['plataformas'] == []
+
+
+@patch('src.backend.analisis.general.gestionar_conexion')
+def test_validacion_panel_solo_lee_total_tiempo_y_fechas(mock_conexion):
+    """Valida las cuatro cifras del panel con una sola consulta al historial."""
+    inicio, fin = date(2025, 1, 1), date(2026, 1, 1)
+    mock_conexion.return_value = crear_conexion_mock([(4, 300000, inicio, fin)], [])
+    assert resumen_para_validar_panel() == {
+        'totales': {'reproducciones': 4}, 'tiempos_ms': {'total': 300000},
+        'rango_disponible': {'desde': inicio, 'hasta': fin},
+    }
+    cursor_mock(mock_conexion.return_value).execute.assert_called_once()

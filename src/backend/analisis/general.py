@@ -1,18 +1,24 @@
 """Realiza las consultas para un análisis general de los datos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+#--| Librerias Python
 from datetime import date
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Tuple
+#--| Mis imports
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.albumes import ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL
 from src.backend.analisis.metricas import (
-    AGRUPAR_PLATAFORMAS_SQL, PATRONES_SQL, PLATAFORMAS_SQL,
-    actividad_diaria, momentos_escucha, porcentaje_repeticion, ranking,
+    actividad_diaria, momentos_escucha, obtener_patrones, porcentaje_repeticion, rankings,
 )
 
 
 #----| Subconsultas auxiliares para aislar variables locales
-def _obtener_totales(cursor) -> Tuple[int, int, int, float, int, int, int, date | None, date | None]:
-    """Calcula los totales y tiempos globales de reproducción."""
+def _obtener_totales(
+        cursor) -> Tuple[int, int, int, float, int, int, int, date | None, date | None]:
+    """Calcula las escuchas, tiempos y días activos de todo el historial.
+
+    El LEFT JOIN conserva las escuchas sin pista identificada. Estas aportan
+    tiempo y reproducciones, pero no aumentan el número de canciones distintas.
+    """
     cursor.execute("""
         SELECT
             COUNT(*)::BIGINT AS total_reproducciones,
@@ -56,32 +62,33 @@ def _obtener_albumes_distintos(cursor) -> int:
     return fila[0] if fila and fila[0] is not None else 0
 
 
-def _obtener_tops(cursor, limite_top: int) -> Dict[str, List[Tuple[str, Any]]]:
-    """Obtiene los rankings top de canciones y artistas."""
-    return {
-        'canciones_tiempo': ranking(cursor, 'canciones', 'tiempo_ms', limite_top),
-        'canciones_reproducciones': ranking(cursor, 'canciones', 'reproducciones', limite_top),
-        'artistas_tiempo': ranking(cursor, 'artistas', 'tiempo_ms', limite_top),
-    }
+def _obtener_tops(cursor, limite_top: int) -> dict:
+    """El resumen histórico solo publica el ranking de artistas por tiempo."""
+    rep, tiempo = rankings(cursor, 'canciones', limite_top)
+    _, artistas = rankings(cursor, 'artistas', limite_top, solo_tiempo=True)
+    return {'canciones_tiempo': tiempo, 'canciones_reproducciones': rep,
+            'artistas_tiempo': artistas}
 
 
-def _obtener_patrones(cursor) -> Dict[str, Any]:
-    """Calcula patrones técnicos como plataformas, shuffle, saltos e incógnito."""
-    cursor.execute(PLATAFORMAS_SQL + AGRUPAR_PLATAFORMAS_SQL)
-    plataformas = cursor.fetchall()
-    cursor.execute(PATRONES_SQL)
-    fila = cursor.fetchone()
-    shuffle_total, skipped_total, incognito_total = fila[:3] if fila else (0, 0, 0)
+## -- ## -- ## -- ## --| FUNCIONES PÚBLICAS |-- ## -- ## -- ## -- ##
+def resumen_para_validar_panel() -> dict:
+    """Obtiene los datos del historial que leer_panel compara con el informe.
 
-    return {
-        'plataformas': plataformas,
-        'shuffle': shuffle_total,
-        'skipped': skipped_total,
-        'incognito': incognito_total,
-    }
+    Mantiene las claves del resumen general para validar el número de escuchas,
+    los milisegundos y las fechas extremas sin calcular rankings ni patrones.
+    """
+    with gestionar_conexion() as conexion, conexion.cursor() as cursor:
+        cursor.execute("""
+            SELECT COUNT(*), COALESCE(SUM(ms_played), 0)::BIGINT, MIN(ts)::DATE, MAX(ts)::DATE
+            FROM analisis.reproduccion
+        """)
+        fila = cursor.fetchone()
+        assert fila is not None, 'La consulta de totales del historial debe devolver una fila'
+        reproducciones, tiempo, desde, hasta = fila
+    return {'totales': {'reproducciones': reproducciones}, 'tiempos_ms': {'total': tiempo},
+            'rango_disponible': {'desde': desde, 'hasta': hasta}}
 
 
-#----| Resumen global de reproducciones, tiempos, tops, momentos y contexto
 def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
     """Calcula métricas globales del historial de reproducciones en el esquema analisis.
 
@@ -104,7 +111,8 @@ def obtener_estadisticas_generales(limite_top: int = 5) -> Dict[str, Any]:
             albumes_dist = _obtener_albumes_distintos(cursor)
             tops = _obtener_tops(cursor, limite_top)
             momentos = momentos_escucha(cursor)
-            patrones = _obtener_patrones(cursor)
+            patrones = obtener_patrones(cursor)
+            del patrones['finalizadas']
 
     porcentaje_bucle = porcentaje_repeticion(total_repro, canciones_dist)
 

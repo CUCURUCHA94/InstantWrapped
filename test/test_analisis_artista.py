@@ -1,11 +1,10 @@
 """Se encarga de los test de analisis por artista"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from unittest.mock import MagicMock, patch
-from src.backend.analisis.artistas import (
-    _obtener_top_canciones_artista,
-    obtener_estadisticas_artistas,
-)
+#--| Utilidades de pruebas
 from test.helpers import crear_conexion_mock
+from src.backend.analisis.artistas import obtener_estadisticas_artistas
+from src.backend.analisis.canciones import ranking_canciones_artista
 
 
 #----| Test de estadísticas por artista con datos poblados
@@ -16,17 +15,15 @@ def test_obtener_estadisticas_artistas_con_datos(
     mock_conexion.return_value = crear_conexion_mock(
         fetchone_resultados=[
             ('art_1', 'Artista Ejemplo'),
-            (100, 10000000),             # Globales: 100 rep, 10.000.000 ms
-            (10, 1000000, 100000.0, 200000, 50000, 4), # Artista: rep, ms total, avg, max, min
-            (5, 4, 1),                   # Canciones: distintas, principales, colabs
-            ('c_1', 'Cancion Top', 6, 600000), # Cancion top: id, nombre, rep, ms
-            ('al_1', 'Album Top', 8, 800000),  # Album top: id, nombre, rep, ms
-            (2, 7, 0),                   # Patrones: saltos, finalizadas, incognito
+            (10, 1000000, 100000.0, 200000, 50000, 4, 2, 7, 0),
+            ('al_1', 'Album Top', 8, 800000),
+            (100, 10000000),
+            (5, 4, 1),
             (10, 8, 5, 4),               # Cobertura: cat_tot, cat_principal, esc_tot, esc_principal
         ],
         fetchall_resultados=[
-            [('Cancion Top', 6, 600000, 2, 1),
-             ('Cancion B', 4, 400000, 1, 0)],
+            [(11, 'Cancion Top', 6, 600000, 2, 1),
+             (12, 'Cancion B', 4, 400000, 1, 0)],
         ],
     )
 
@@ -53,6 +50,7 @@ def test_obtener_estadisticas_artistas_con_datos(
     assert resultado['patrones']['tasa_finalizacion'] == 70.0
     assert resultado['cobertura_catalogo']['porcentaje_cobertura_total'] == 50.0
     assert resultado['cobertura_catalogo']['porcentaje_cobertura_principal'] == 50.0
+    assert resultado['tops']['cancion_mas_escuchada']['id'] == 11
     assert resultado['tops']['ranking_canciones'][0] == (
         'Cancion Top', 6, 600000, 2, 1)
 
@@ -74,12 +72,12 @@ def test_obtener_estadisticas_artistas_no_encontrado(
 def test_ranking_artista_incluye_reproducciones_bucles_y_saltos() -> None:
     """Calcula conteos base de bucles y saltos por canción."""
     cursor = MagicMock()
-    cursor.fetchall.return_value = [('Cancion Top', 6, 600000, 2, 1)]
+    cursor.fetchall.return_value = [(11, 'Cancion Top', 6, 600000, 2, 1)]
 
-    resultado = _obtener_top_canciones_artista(cursor, 4, 5)
+    resultado, _ = ranking_canciones_artista(cursor, 4, 5)
 
     consulta, parametros = cursor.execute.call_args.args
     assert 'LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion))' in consulta
     assert 'ctx.skipped IS TRUE' in consulta
     assert parametros == (4, 5)
-    assert resultado == [('Cancion Top', 6, 600000, 2, 1)]
+    assert resultado == [(11, 'Cancion Top', 6, 600000, 2, 1)]

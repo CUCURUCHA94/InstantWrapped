@@ -5,11 +5,12 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from unittest.mock import patch
+#--| Utilidades de pruebas
+from test.test_fuentes import artista, grabacion
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend.catalogo import paquetes
-from test.test_fuentes import artista, grabacion
 
 
 def test_paquete_independiente() -> None:

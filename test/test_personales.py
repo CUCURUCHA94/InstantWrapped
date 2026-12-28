@@ -1,7 +1,9 @@
 """Comprueba los bloques personales con historiales sintéticos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
+import json
 from copy import deepcopy
-from datetime import date, datetime, timezone
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,7 +12,7 @@ from src.backend import cli
 from src.backend.analisis.datos_personales import Escucha, describir_canciones, leer_ediciones
 from src.backend.analisis.estado_personal import leer_estado
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
-from src.backend.analisis import personales
+from src.backend.analisis import personales, perfil_personal
 from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
 )
@@ -97,7 +99,6 @@ def test_bucle_exige_misma_grabacion_consecutiva():
 
 def test_record_de_sesiones_ordena_todo_el_historial_por_tiempo_musical():
     """El Top 5 puede incluir una sesión antigua y suma música, no las pausas."""
-    from datetime import timedelta
     inicio = datetime.fromisoformat('2025-01-01T00:00:00+00:00')
     eventos = [_evento(i, (inicio + timedelta(minutes=4 * (i - 1))).isoformat(), ms=60000)
                for i in range(1, 5)]
@@ -145,7 +146,6 @@ def test_perfil_anual_exige_cobertura_previa_y_conserva_muestra_pequena():
 
 def test_perfil_anual_normaliza_umbral_y_desempata_por_clave(monkeypatch):
     """Elige dos rasgos elegibles por distancia normalizada, con orden estable."""
-    from src.backend.analisis import perfil_personal
     evento = _evento(1, '2024-01-01T10:00:00+00:00')
     preparar([evento], _canciones())
     medidas = {
@@ -203,14 +203,18 @@ def test_albumes_no_reutiliza_escuchas_y_exige_lista_completa():
     descripciones = describir_canciones(canciones)
     lista = {EDICION: {'pistas': [GRABACION_A, GRABACION_B],
                        'lista_completa': True, 'tipo': 'estandar', 'version': '1'}}
-    album = personales.obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
+    def primer_album():
+        resultado = personales.obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)
+        return resultado['albumes'][0]
+
+    album = primer_album()
     assert album['cobertura']['proporcion'] == 1
     assert album['ciclos']['cobertura'] == 2
     assert album['ciclos']['orden_original'] == 2
     assert album['ciclos']['escucha_integra'] == 2
     assert album['escucha_integra'] is True
     lista[EDICION]['lista_completa'] = False
-    parcial = personales.obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
+    parcial = primer_album()
     assert parcial['cobertura'] is None and parcial['ciclos'] is None
 
 
@@ -248,7 +252,6 @@ def test_rankings_diversidad_y_datos_ausentes():
 
 def test_las_tres_clasificaciones_de_favoritos_admiten_cien_resultados():
     """El límite de la web cubre Escuchas, Tiempo y Afinidad sin cambiar el top común."""
-    from dataclasses import replace
     descripciones = {
         i: {
             'cancion': {'id': i, 'nombre': f'Canción {i}', 'duracion_ms': 120000},
@@ -304,7 +307,8 @@ def test_estado_incremental_equivale_a_recalculo_tras_insercion_tardia(
     assert incremental['secuencia'] == {'reutilizados': 1, 'recalculados': 2}
     assert incremental['resultado'] == completo['resultado']
     assert personales.ultimo_resultado(bloque, estado)['estado'] == 'ultimo_coherente'
-    assert leer_estado(estado)[0]['resultado']['bloque'] == bloque
+    guardado, _ = leer_estado(estado)
+    assert guardado is not None and guardado['resultado']['bloque'] == bloque
 
 
 def test_estado_conserva_ultimo_resultado_si_falla(tmp_path, monkeypatch):
@@ -334,7 +338,6 @@ def test_cli_personales_y_zona_invalida(monkeypatch, capsys):
 
 def test_manifiesto_rechaza_posiciones_duplicadas(tmp_path):
     """Evita contar dos veces una posición de edición."""
-    import json
     pista = {'disco': 1, 'numero': 1, 'grabacion': GRABACION_A}
     datos = {'formato': 1, 'fuente': 'musicbrainz', 'licencia': 'CC0-1.0', 'version': '1',
              'ediciones': [{'mbid': EDICION, 'titulo': 'A', 'tipo': 'estandar',
@@ -347,7 +350,6 @@ def test_manifiesto_rechaza_posiciones_duplicadas(tmp_path):
 
 def test_jerarquia_generos_reparte_y_rechaza_ciclos(tmp_path):
     """Conserva el peso de géneros compartidos y rechaza ciclos."""
-    import json
     ruta = tmp_path / 'generos.json'
     datos = {'formato': 1, 'fuente': 'wikidata', 'licencia': 'CC0-1.0',
              'version': '1', 'padres': {'Q1': ['Q4'], 'Q2': ['Q4'], 'Q4': ['Q5']}}
@@ -356,7 +358,8 @@ def test_jerarquia_generos_reparte_y_rechaza_ciclos(tmp_path):
     eventos = [_evento(1, '2025-01-01T10:00:00+00:00')]
     canciones = _canciones()
     preparar(eventos, canciones)
-    salida = personales.obtener_diversidad(eventos, describir_canciones(canciones), ZONA, 10, jerarquia)
+    salida = personales.obtener_diversidad(
+        eventos, describir_canciones(canciones), ZONA, 10, jerarquia)
     niveles = salida['jerarquia_generos']['niveles']
     assert niveles['1']['distribucion'][0]['valor'] == 'Q4'
     assert niveles['1']['cobertura'] == pytest.approx(1)

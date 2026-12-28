@@ -2,13 +2,14 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from unittest.mock import patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
+from test.test_fuentes import ARTISTA, EDICION, GRABACION, grabacion
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend.catalogo import identidades
 from src.backend.catalogo.fuentes import proyectar
-from test.helpers import crear_conexion_mock
-from test.test_fuentes import ARTISTA, EDICION, GRABACION, grabacion
 
 
 def test_identidad_y_edicion() -> None:
@@ -59,7 +60,7 @@ def test_lote_priorizado_y_reanudacion() -> None:
             assert identidades.enriquecer(3)['procesadas'] == 0
             guardar.assert_called_once()
             assert guardar.call_args.args[2][0][:3] == (1, 7, 3)
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+    cursor = cursor_mock(conexion)
     sql, parametros = cursor.execute.call_args.args
     assert parametros == (None, None, None, [5, 25, 100, 500], 3)
     assert 't.veces DESC, t.dias DESC' in sql and 't.tiempo DESC' in sql
@@ -73,7 +74,7 @@ def test_ampliacion_y_seleccion_manual() -> None:
                                    [[], [('Eco', 'Sol', ficha)]])
     with patch.object(identidades, 'gestionar_conexion', return_value=conexion):
         identidades.enriquecer(10, 4)
-        cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+        cursor = cursor_mock(conexion)
         assert cursor.execute.call_args.args[1][:3] == (4, 4, 4)
         with patch.object(identidades, 'execute_values') as guardar:
             datos = identidades.vincular(9, GRABACION)
@@ -87,7 +88,7 @@ def test_niveles_y_revision(nivel: int) -> None:
     conexion = crear_conexion_mock([fila + (True,), fila + (False,), None], [[]])
     with patch.object(identidades, 'gestionar_conexion', return_value=conexion):
         assert identidades.consultar_cancion(1)['nivel'] == nivel
-        cursor = conexion.__enter__.return_value.cursor.return_value.__enter__()
+        cursor = cursor_mock(conexion)
         campos = cursor.execute.call_args.args[1][2]
         assert ('duracion_ms' in campos) == (nivel >= 1)
         assert ('ediciones' in campos) == (nivel >= 2)

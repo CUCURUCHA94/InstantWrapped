@@ -2,11 +2,12 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from unittest.mock import patch
+#--| Utilidades de pruebas
+from test.helpers import crear_conexion_mock, cursor_mock
 #--| Terceros
 import pytest
 #--| Mis imports
 from src.backend.analisis.general import obtener_diagnostico_calidad
-from test.helpers import crear_conexion_mock
 
 
 @pytest.mark.parametrize(('duracion', 'revisar'), [
@@ -25,7 +26,7 @@ def test_maximo_exacto_y_catalogo(duracion, revisar):
     assert resultado['maximo']['tiempo_ms'] == 888000
     assert resultado['maximo']['revisar'] is revisar
     assert resultado['conteos']['negativos'] == 1
-    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor = cursor_mock(conexion)
     consulta = cursor.execute.call_args_list[1].args[0]
     assert 'cat.spotify_uri = c.uri_original' in consulta
     assert 'IS NOT DISTINCT FROM ctx.reason_end' in consulta

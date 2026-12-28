@@ -137,7 +137,8 @@ def test_perdida_acceso_conserva_cola_y_pausa():
         pila.enter_context(patch.object(enriquecimiento, 'siguientes_pendientes',
                                        return_value=['abc']))
         pila.enter_context(patch.object(enriquecimiento.settings, 'SPOTIFY_CLIENT_ID', 'prueba'))
-        pila.enter_context(patch.object(enriquecimiento.settings, 'SPOTIFY_CLIENT_SECRET', 'prueba'))
+        pila.enter_context(
+            patch.object(enriquecimiento.settings, 'SPOTIFY_CLIENT_SECRET', 'prueba'))
         pila.enter_context(patch.object(enriquecimiento, 'ClienteSpotify'))
         pila.enter_context(patch.object(enriquecimiento, '_procesar_tipo',
                                        side_effect=spotify.PermisoSpotify()))

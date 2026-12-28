@@ -15,12 +15,13 @@ from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
-from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.general import obtener_estadisticas_generales, resumen_para_validar_panel
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.analisis.tendencias import obtener_afinidad_periodo, obtener_tendencias_historicas
 from src.backend.conexdb import verificar_conexion
 from src.backend.contratos_api import (
-    AfinidadPeriodo, EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes, PaginaArtistas, PaginaCanciones,
+    AfinidadPeriodo, EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion,
+    PaginaAlbumes, PaginaArtistas, PaginaCanciones,
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
@@ -196,7 +197,8 @@ def analisis_tendencias(
         categoria: Literal['artistas', 'canciones', 'albumes'] = Query(),
         dias: int = Query(),
         hasta: date = Query(),
-        metrica: Literal['reproducciones', 'tiempo'] = Query(default='reproducciones')) -> Dict[str, Any]:
+        metrica: Literal['reproducciones', 'tiempo'] = Query(default='reproducciones')
+        ) -> Dict[str, Any]:
     """Compara dos ventanas agregadas cuando Mi Wrapped está autorizado."""
     permitidos = {'categoria', 'dias', 'hasta', 'metrica'}
     recibidos = request.query_params.multi_items()
@@ -218,7 +220,7 @@ def analisis_tendencias(
         Returns:
             Tendencias históricas o None si el panel no es válido.
         """
-        resumen = obtener_estadisticas_generales(limite_top=1)
+        resumen = resumen_para_validar_panel()
         if not leer_panel(resumen):
             return None
         return obtener_tendencias_historicas(categoria, dias, hasta, 5, metrica=metrica)

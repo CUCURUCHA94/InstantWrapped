@@ -5,12 +5,11 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
-import re
-
+#--| Utilidades de pruebas
+from test.helpers import comprobar_esquemas_libres, valor_consulta
+#--| Terceros
 import psycopg2
-from psycopg2.extensions import parse_dsn
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,24 +21,12 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(name='base_v16')
-def _base_v16(monkeypatch):
+def _base_v16(monkeypatch, dsn_postgres):
     """Exige una base local vacía creada para esta prueba."""
-    dsn = os.environ.get('INSTANTWRAPPED_TEST_PG_DSN')
-    if not dsn:
-        pytest.skip('Falta una base local desechable')
-    opciones = parse_dsn(dsn)
-    if (set(opciones) - {'host', 'port', 'dbname', 'user', 'password'}
-            or opciones.get('host') != '127.0.0.1' or not opciones.get('port')
-            or not re.fullmatch(r'instantwrapped_test_[a-z0-9_]+', opciones.get('dbname', ''))):
-        pytest.fail('El DSN debe identificar una base local de pruebas explícita')
+    dsn = dsn_postgres
     with closing(psycopg2.connect(dsn, connect_timeout=3)) as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute("""
-                SELECT nspname FROM pg_namespace
-                WHERE nspname IN ('raw', 'analisis', 'catalogo', 'procesamiento')
-            """)
-            if cursor.fetchall():
-                pytest.fail('La base de pruebas ya contiene esquemas del proyecto')
+            comprobar_esquemas_libres(cursor, procesamiento=True)
             for archivo in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
                             '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
                             '10_creditos_artista.sql'):
@@ -199,12 +186,14 @@ def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) 
         with conexdb.gestionar_conexion() as conexion:
             with conexion.cursor() as cursor:
                 cursor.execute('SHOW transaction_read_only')
-                assert cursor.fetchone()[0] == 'on'
+                assert valor_consulta(cursor) == 'on'
                 cursor.execute('SHOW statement_timeout')
-                assert cursor.fetchone()[0] == '1234ms'
+                assert valor_consulta(cursor) == '1234ms'
 
 
-def test_ejecutar_mueve_archivo_publicado(base_v16, tmp_path) -> None:
+@pytest.mark.usefixtures('base_v16')
+def test_ejecutar_mueve_archivo_publicado(tmp_path) -> None:
+    """Comprueba que el fichero se mueve después de publicar sus escuchas en PostgreSQL."""
     entrada = tmp_path / 'entrada'
     destino = tmp_path / 'procesado'
     entrada.mkdir()
