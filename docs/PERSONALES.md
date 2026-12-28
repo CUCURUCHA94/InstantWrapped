@@ -115,6 +115,11 @@ escucha a un día y una hora; no se reparte entre intervalos.
   y alcance. La primera y última fecha disponible no demuestran que el historial
   esté completo. Las rachas se limitan al periodo seleccionado; los grupos que
   empiezan antes lo indican.
+  El tiempo del récord diario une los intervalos positivos estimados a partir
+  del final y la duración, y los divide en cada medianoche local. Respeta los
+  cambios de hora. Las escuchas y repeticiones se asignan al día de finalización.
+  El calendario y las sesiones conservan las duraciones acumuladas. El panel
+  reutiliza el primer día de escucha válida de cada artista del calendario.
 
 La evidencia del catálogo es la vigente al consultar. No representa una copia
 histórica de los metadatos. Los vínculos ambiguos se mantienen locales y las

@@ -97,6 +97,36 @@ def test_bucle_exige_misma_grabacion_consecutiva():
     assert [e.bucle for e in eventos] == [False, False, False, True]
 
 
+def test_record_diario_separa_medianoche_y_une_solapes_sin_perder_escuchas():
+    eventos = [
+        _evento(1, '2025-01-01T23:59:30+01:00', ms=30000),
+        _evento(2, '2025-01-02T00:01:00+01:00'),
+        _evento(3, '2025-01-02T00:01:00+01:00'),
+        _evento(4, '2025-01-02T00:02:00+01:00'),
+        _evento(5, '2025-01-02T00:02:05+01:00', ms=5000)]
+    preparar(eventos, _canciones())
+    fichas = describir_canciones(_canciones())
+    records = obtener_records(eventos, eventos, fichas, ZONA, 5)
+    assert records['dias_por_tiempo'] == [
+        {'fecha': date(2025, 1, 2), 'tiempo_ms': 125000, 'reproducciones': 3},
+        {'fecha': date(2025, 1, 1), 'tiempo_ms': 60000, 'reproducciones': 1}]
+    assert records['sesiones_por_tiempo'][0]['tiempo_ms'] == 395000
+    limitados = obtener_records(eventos, eventos[1:], fichas, ZONA, 5, desde=date(2025, 1, 2))
+    assert limitados['dias_por_tiempo'] == records['dias_por_tiempo'][:1]
+
+
+@pytest.mark.parametrize('medianoche,horas', [
+    ('2025-03-31T00:00:00+02:00', 23), ('2025-10-27T00:00:00+01:00', 25)])
+def test_record_diario_respeta_el_cambio_de_hora(medianoche, horas):
+    dia = datetime.fromisoformat(medianoche).date() - timedelta(days=1)
+    eventos = [_evento(1, medianoche, ms=horas * 3600000)]
+    preparar(eventos, _canciones())
+    records = obtener_records(eventos, eventos, describir_canciones(_canciones()), ZONA, 5, desde=dia)
+    assert records['dias_por_tiempo'] == [
+        {'fecha': dia, 'tiempo_ms': horas * 3600000, 'reproducciones': 0}]
+    assert records['dias_por_reproducciones'][0]['fecha'] == dia + timedelta(days=1)
+
+
 def test_record_de_sesiones_ordena_todo_el_historial_por_tiempo_musical():
     """El Top 5 puede incluir una sesión antigua y suma música, no las pausas."""
     inicio = datetime.fromisoformat('2025-01-01T00:00:00+00:00')

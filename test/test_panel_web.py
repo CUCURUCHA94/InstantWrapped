@@ -21,7 +21,8 @@ def _informe(tmp_path, monkeypatch):
         for i in [1, 2]
     ]
     fichas = {1: {'artista_principal': 'Artista', 'nombre': 'Pista',
-                  'artistas_locales': [], 'albumes_locales': [], 'enriquecida_api': False,
+                  'artistas_locales': [{'id': 1, 'nombre': 'Artista'}],
+                  'albumes_locales': [], 'enriquecida_api': False,
                   'estado': None, 'grabacion': None, 'edicion': None, 'datos': {},
                   'entidades': {}}}
     monkeypatch.setattr(generar_panel, 'obtener_datos_personales', lambda _: (eventos, fichas))
@@ -49,6 +50,12 @@ def test_publicacion_agregada(informe):
     assert 'exploracion' not in datos['perfiles_anuales'][0]['disponibles']
     assert datos['calendario'][0]['tiempo_ms'] == 120000
     assert datos['calendario'][0]['escuchas_validas'] == 2
+    dias = {s['titulo']: s['filas'] for s in datos['secciones'][0]['series']
+            if s['titulo'].startswith('Días ')}
+    assert dias['Días por tiempo sin solapes'][0]['valor'] == 120000
+    assert dias['Días con más escuchas'][0]['valor'] == 2
+    assert dias['Días con más bucles'][0]['valor'] == 1
+    assert dias['Días con más artistas nuevos'][0]['valor'] == 1
     sesiones = datos['calendario'][0]['sesiones']
     assert len(sesiones) == 1
     assert sesiones[0]['tiempo_ms'] == 120000

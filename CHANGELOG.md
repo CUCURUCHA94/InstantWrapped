@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.2 · Días destacados
+
+- Los récords diarios cuentan una sola vez el tiempo simultáneo y reparten
+  las escuchas entre días locales. Se conservan los totales del calendario.
+- El panel incluye los cinco días con más artistas nuevos y explica cada criterio.
+
 ## v1.9.1 · Personalidades musicales
 
 - La CLI y el informe anual comparten doce combinaciones de seis indicadores

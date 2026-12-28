@@ -79,7 +79,7 @@ def obtener_estadisticas_personales(
     elif bloque == 'diversidad':
         resultado = obtener_diversidad(seleccion, descripciones, tz, limite, jerarquia)
     else:
-        resultado = obtener_records(eventos, seleccion, descripciones, tz, limite)
+        resultado = obtener_records(eventos, seleccion, descripciones, tz, limite, desde=primera)
     resultado = {'version_metricas': '1.4.0', 'bloque': bloque,
             'periodo': {'desde': primera, 'hasta': ultima, 'zona': zona},
             'zona_origen_sin_offset': zona_origen,

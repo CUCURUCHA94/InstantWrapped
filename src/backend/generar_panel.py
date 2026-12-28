@@ -319,17 +319,30 @@ def _diversidad(v, artistas, canciones, areas):
     return seccion('Diversidad', series)
 
 
-def _records(r, zona):
-    series = []
-    for campo, titulo, valor, unidad in [
-            ('dias_por_tiempo', 'Días con más tiempo', 'tiempo_ms', 'ms'),
-            ('dias_por_reproducciones', 'Días con más escuchas', 'reproducciones', 'numero'),
-            ('dias_por_bucles', 'Días con más bucles', 'bucles', 'numero')]:
-        series.append(serie(titulo, [
-            fila(str(x['fecha']), x[valor], unidad,
-                 dato('Escuchas válidas', x.get('reproducciones')),
-                 dato('Tiempo', x.get('tiempo_ms'), 'ms')) for x in r[campo]],
-            'El tiempo acumulado suma las reproducciones, incluso si se solapan.'))
+def _records(r, zona, dias):
+    descubrimientos = sorted((d for d in dias if d['artistas_nuevos']),
+                             key=lambda d: (-d['artistas_nuevos'], d['fecha']))[:5]
+    series = [
+        serie('Días por tiempo sin solapes', [
+            fila(str(x['fecha']), x['tiempo_ms'], 'ms',
+                 dato('Escuchas válidas', x['reproducciones'])) for x in r['dias_por_tiempo']],
+            'Si dos canciones suenan a la vez, ese minuto cuenta una sola vez. '
+            'Si una cruza la medianoche, cada día recibe su parte. El calendario suma las duraciones completas.'),
+        serie('Días con más escuchas', [
+            fila(str(x['fecha']), x['reproducciones'], 'numero',
+                 dato('Tiempo sin solapes', x['tiempo_ms'], 'ms')) for x in r['dias_por_reproducciones']],
+            'Cada escucha de al menos 30 segundos cuenta el día que termina, aunque repitas canción. '
+            'También cuentan las pistas más cortas que se pudieron verificar como completas.'),
+        serie('Días con más bucles', [
+            fila(str(x['fecha']), x['bucles'], 'numero', dato('Escuchas válidas', x['reproducciones']),
+                 dato('Tiempo sin solapes', x['tiempo_ms'], 'ms')) for x in r['dias_por_bucles']],
+            'Cada vez que repites la misma grabación sin otra pista entre medias y con una pausa de hasta '
+            '60 segundos sumas una repetición. Tres escuchas válidas seguidas suman dos.'),
+        serie('Días con más artistas nuevos', [
+            fila(str(x['fecha']), x['artistas_nuevos'], 'numero',
+                 dato('Escuchas válidas', x['escuchas_validas'])) for x in descubrimientos],
+            'Cada artista cuenta solo el día de su primera escucha válida en tu historial. '
+            'Una colaboración puede sumar varios artistas nuevos.')]
     series.append(serie('Rachas de canciones', [
         fila(x['nombre'], x['dias'], 'numero', dato('Inicio', x['desde'], 'fecha'),
              dato('Fin', x['hasta'], 'fecha')) for x in r['rachas_canciones']],
@@ -481,7 +494,7 @@ def construir_panel():
         secciones=[
             seccion('Perfil', perfil_seccion.series +
                     _diversidad(diversidad, artistas, canciones, areas).series +
-                    _records(records, zona).series),
+                    _records(records, zona, dias).series),
             _rankings(rankings), tendencias_seccion,
             _logros(logros),
             seccion('Calendario', [

@@ -1,7 +1,7 @@
 """Agrega favoritos, tendencias, récords y recuerdos a partir de escuchas clasificadas"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from collections import Counter, defaultdict
-from datetime import date, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from math import sqrt
 from zoneinfo import ZoneInfo
 
@@ -268,16 +268,40 @@ def obtener_tendencias(historia: list[Escucha], seleccion: list[Escucha],
             'seleccion_validas': sum(e.valido for e in seleccion)}
 
 
+def _tiempo_diario(eventos: list[Escucha], zona: ZoneInfo, desde: date) -> Counter:
+    """Cuenta una sola vez cada intervalo y lo reparte entre medianoches locales."""
+    intervalos = []
+    for evento in eventos:
+        if evento.ms and evento.ms > 0:
+            fin = evento.instante.astimezone(timezone.utc)
+            intervalos.append((fin - timedelta(milliseconds=evento.ms), fin))
+    tiempos = Counter()
+    cubierto = datetime.combine(desde, time.min, zona).astimezone(timezone.utc)
+    for inicio, fin in sorted(intervalos):
+        if fin <= cubierto:
+            continue
+        inicio = max(inicio, cubierto)
+        while inicio < fin:
+            dia = inicio.astimezone(zona).date()
+            # El día local puede durar 23 o 25 horas al cambiar la hora.
+            manana = datetime.combine(dia + timedelta(days=1), time.min, zona)
+            corte = min(fin, manana.astimezone(timezone.utc))
+            tiempos[dia] += (corte - inicio) // timedelta(milliseconds=1)
+            inicio = corte
+        cubierto = fin
+    return tiempos
+
+
 def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
-                    descripciones: dict, zona: ZoneInfo, limite: int) -> dict:
+                    descripciones: dict, zona: ZoneInfo, limite: int,
+                    desde: date | None = None) -> dict:
     """Da evidencia de máximos observados y conserva los empates."""
-    dias = defaultdict(list)
-    for e in historia:
-        dias[fecha_local(e, zona)].append(e)
+    dias = {fecha_local(e, zona) for e in historia}
     elegidos = {e.id for e in seleccion}
-    jornadas = [{'fecha': d, 'tiempo_ms': sum(e.ms for e in es if e.ms and e.ms > 0),
-                 'reproducciones': sum(e.valido for e in es)}
-                for d, es in dias.items() if any(e.id in elegidos for e in es)]
+    validas = Counter(fecha_local(e, zona) for e in seleccion if e.valido)
+    tiempos = _tiempo_diario(seleccion, zona, desde or min(dias)) if seleccion else Counter()
+    jornadas = [{'fecha': d, 'tiempo_ms': tiempos[d], 'reproducciones': validas[d]}
+                for d in tiempos.keys() | validas.keys()]
     por_entidad = resumir(seleccion, descripciones, 'canciones', zona)
     rachas = []
     for g in por_entidad.values():
@@ -320,9 +344,9 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
         sesiones_tiempo.append({'inicio': inicio, 'fin': grupo[-1].instante.astimezone(zona),
             'tiempo_ms': sum(e.ms for e in grupo), 'escuchas': len(grupo)})
     return {'alcance': 'máximos observados en el historial disponible',
-            'dias_por_tiempo': sorted(jornadas, key=lambda f: (-f['tiempo_ms'],
+            'dias_por_tiempo': sorted((j for j in jornadas if j['tiempo_ms']), key=lambda f: (-f['tiempo_ms'],
                 f['fecha']))[:limite],
-            'dias_por_reproducciones': sorted(jornadas,
+            'dias_por_reproducciones': sorted((j for j in jornadas if j['reproducciones']),
                 key=lambda f: (-f['reproducciones'], f['fecha']))[:limite],
             'rachas_canciones': sorted(rachas, key=lambda f: (-f['dias'],
                 f['desde'], f['id']))[:limite],
@@ -330,7 +354,8 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
                 key=lambda f: (-f['tiempo_ms'], f['desde']))[:limite],
             'sesiones_por_tiempo': sorted(sesiones_tiempo,
                 key=lambda f: (-f['tiempo_ms'], f['inicio']))[:limite],
-            'dias_por_bucles': [{'fecha': d, 'bucles': n} for d, n in
+            'dias_por_bucles': [{'fecha': d, 'bucles': n, 'reproducciones': validas[d],
+                                 'tiempo_ms': tiempos[d]} for d, n in
                 sorted(bucles_dia.items(), key=lambda x: (-x[1], x[0]))[:limite]],
             'primera_fecha_disponible': min(dias, default=None),
             'ultima_fecha_disponible': max(dias, default=None),
