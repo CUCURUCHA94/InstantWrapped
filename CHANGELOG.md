@@ -1,5 +1,20 @@
 # Historial de cambios de InstantWrapped
 
+## v1.7.3 · CLI y Docker Compose
+
+- Se retiran `artista`, `cancion`, `temporal` y `buscar` de la CLI. TakeChi y
+  las rutas de lectura v1 conservan esas consultas. `general --top` resume
+  el historial y los favoritos por tiempo. `--version` muestra la versión.
+- Siguen disponibles `personales` e `identidad`, incluidos filtros avanzados,
+  archivos propios y preferencias que la web solo cubre parcialmente.
+- El Compose normal toma la conexión de `DB_*` y admite el perfil opcional
+  `web`. Revisa `DB_HOST` y `DB_PORT` al actualizar. La API recibe únicamente
+  su configuración. Para integraciones opcionales usa la CLI de Python
+  con el entorno del propietario.
+- La copia de desarrollo y el servidor de lectura conservan sus propios
+  ajustes. No se crean bases ni se aplican migraciones al arrancar.
+- Se actualizan las guías de procesamiento y configuración del servidor.
+
 ## v1.7.2 · Refactorización del backend
 
 - Se agrupan las consultas comunes y se reúnen el catálogo de logros,
@@ -45,7 +60,7 @@
 - La CLI procesa archivos estables, recupera importaciones interrumpidas y
   publica agregados diarios incrementales. Incluye exportaciones portátiles
   versionadas con vistas previas y opciones de privacidad. Consulta la
-  [guía de procesamiento](docs/PROCESAMIENTO_V1_6.md).
+  [guía de procesamiento](docs/PROCESAMIENTO.md).
 - Las publicaciones de una misma grabación se agrupan con ISRC válido y
   metadatos de título, créditos y duración compatibles, sin cambiar sus
   relaciones de álbum ni el número de escuchas.

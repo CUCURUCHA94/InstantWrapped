@@ -31,11 +31,57 @@ de salud. Por compatibilidad se aceptan `IW_API_CLIENTES_JSON` e
 despliegues existentes mantengan sus tokens. Usa una sola pareja de variables.
 Conserva el mismo token de la pasarela en TakeChi.
 
-El archivo privado no publica el puerto 8000. `docker-compose.yml` sigue siendo
-la configuración local. No uses `config` sin `--quiet` para compartir resultados,
+El archivo privado no publica el puerto 8000. Usa `IW_DB_HOST` como nombre
+del servicio PostgreSQL, `IW_DB_PORT` como puerto interno e `IW_DB_NETWORK`
+como red Docker externa. Los valores habituales son `postgres_db`, `5432`
+y `postgres_dbnet`. El nombre de la base se indica por separado en
+`IW_READONLY_DB_NAME`. La red del proxy es `TAKECHI_STATS_NETWORK`
+(por defecto `takechi_net`). Desde ella, el destino es
+`instantwrapped-api:8000`. No es necesario que el proxy tenga acceso a PostgreSQL.
+
+Al volver al servidor, comprueba los nombres con `docker compose ls` y
+`docker network ls`. Verifica la existencia del rol de lectura, sus permisos,
+las migraciones y la copia de seguridad. Conserva el entorno del servidor.
+Si el origen cambia, regenera el informe con la misma dirección, puerto y
+base que usará la API. Cambiar solo el nombre de la red no mueve datos.
+
+`docker-compose.yml` sirve para el uso local. No uses `config` sin `--quiet` para compartir resultados,
 ya que puede mostrar secretos.
 
 ## Configuración
+
+### Primera instalación con Docker
+
+Si ya tienes clientes válidos, conserva sus tokens. Para una instalación nueva,
+configura primero la conexión PostgreSQL en `.env` y ejecuta desde la raíz de
+InstantWrapped en PowerShell. Este comando genera valores aleatorios localmente
+y los imprime en tu terminal. No escribe en la base ni en tus archivos.
+No compartas la salida.
+
+```powershell
+@'
+import hashlib, json, secrets
+salud, web = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+def cliente(token, permisos):
+    return {'token_sha256': hashlib.sha256(token.encode()).hexdigest(), 'permisos': permisos}
+permisos = ['health', 'analisis:general', 'analisis:temporal',
+            'artistas:listar', 'artistas:estadisticas', 'canciones:listar',
+            'canciones:estadisticas', 'albumes:listar', 'albumes:estadisticas']
+clientes = {'salud': cliente(salud, ['health']), 'web': cliente(web, permisos)}
+print("API_CLIENTES_JSON='" + json.dumps(clientes) + "'")
+print('API_HEALTH_TOKEN=' + salud)
+print('INSTANTWRAPPED_PRIVATE_TOKEN=' + web)
+'@ | docker run --rm -i python:3.12-slim python -
+```
+
+Sustituye las tres entradas en tu `.env`. El perfil opcional `web` usa el
+token de lectura desde Caddy, incluido el permiso de salud. La API recibe
+los hashes y el token de su propia comprobación. Si ejecutas TakeChi por
+separado, configura su `INSTANTWRAPPED_PRIVATE_TOKEN` en el entorno de TakeChi.
+No uses el prefijo `PUBLIC_` para ese token. Para una pasarela pública, limita
+los permisos y revisa quién puede ver el panel antes de activarlo.
+
+### Añadir un cliente con permisos limitados
 
 Cada cliente usa un token aleatorio independiente. Genera uno en un entorno
 privado y conserva el token para el cliente y su hash para la API.
@@ -108,7 +154,8 @@ Con clientes de API configurados e `IW_PANEL_WEB=true`, `GET /api/v1/analisis/ge
 puede incluir el campo opcional `panel`. Comparte el permiso `analisis:general`.
 **Todos los lectores del resumen podrán ver el informe**, incluso los visitantes
 de una pasarela pública que use el token del servicio. Actívalo solo si ese grupo
-está autorizado. El Compose privado lo desactiva por defecto. El local lo activa.
+está autorizado. El Compose privado y el normal lo desactivan por defecto. La extensión de
+desarrollo lo activa salvo que indiques `IW_LOCAL_PANEL_WEB=false`.
 
 1. En un entorno de procesamiento con el historial completo y el catálogo, ejecuta
    `python -m src.backend.generar_panel`. Reemplaza de forma atómica el archivo

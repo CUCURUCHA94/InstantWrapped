@@ -28,13 +28,17 @@ def test_cli_calidad_y_tiempos(capsys):
     assert '0d 0h 14m 48s' in salida
 
 
-@pytest.mark.parametrize('comando', ['artista', 'cancion', 'temporal', 'buscar'])
-def test_consultas_trasladadas_a_takechi(comando, capsys):
+@pytest.mark.parametrize('args', [
+    ['artista', '--id', '1'], ['cancion', '--id', '1'],
+    ['temporal'], ['buscar', 'artistas', 'Sol'],
+])
+def test_consultas_trasladadas_a_takechi(args):
     """Las consultas de pantalla ya no son subcomandos ni aparecen en el uso."""
+    parser = cli.construir_parser()
     with pytest.raises(SystemExit) as error:
-        cli.main([comando])
+        parser.parse_args(args)
     assert error.value.code == 2
-    assert comando not in capsys.readouterr().err.split('}', 1)[0].split('{')[-1].split(',')
+    assert args[0] not in parser.format_usage()
 
 
 @pytest.mark.parametrize('argumentos', [
@@ -77,7 +81,7 @@ def test_cli_general(capsys):
         assert cli.main(['general', '--top', '7']) == 0
     consultar.assert_called_once_with(limite_top=7)
     assert capsys.readouterr().out.splitlines() == [
-        '11 reproducciones · 0d 0h 1m 5s', '4 canciones · 2 artistas · 3 álbumes',
+        'Reproducciones 11 · Tiempo 0d 0h 1m 5s', 'Canciones 4 · Artistas 2 · Álbumes 3',
         'Top canciones por tiempo', '  1. Sol · 0d 0h 0m 5s',
         'Top artistas por tiempo', '  1. Luz · 0d 0h 1m 0s',
     ]

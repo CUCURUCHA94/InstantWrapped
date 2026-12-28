@@ -4,7 +4,7 @@ El catálogo es opcional y se gestiona desde la CLI. La API sigue siendo de lect
 
 ## Preparación
 
-Desde v1.2.0 se necesitan [la migración 6](sql/6_catalogo_abierto.sql) y [la migración 7](sql/7_catalogo_trabajos.sql), en ese orden. Si ya tienes la 6, aplica solo la 7. La 7 añade la cola, las evidencias de entidades y las relaciones de ediciones. Conserva las tablas y el progreso de Spotify.
+Desde v1.2.0 se necesitan [la migración 6](../sql/6_catalogo_abierto.sql) y [la migración 7](../sql/7_catalogo_trabajos.sql), en ese orden. Si ya tienes la 6, aplica solo la 7. La 7 añade la cola, las evidencias de entidades y las relaciones de ediciones. Conserva las tablas y el progreso de Spotify.
 
 Valida primero en una copia desechable de PostgreSQL con datos ficticios. El nombre de la base del ejemplo es ficticio.
 
@@ -192,6 +192,8 @@ python -m src.backend.cli catalogo instalar modulo-v2.json
 La suma verifica integridad, pero no acredita autoría ni licencia. Esta entrega no aloja ni publica módulos. No compartas la base, los historiales, las respuestas privadas ni las fichas locales.
 
 ### Exportar e importar el enriquecimiento local
+
+Para Docker, consulta los [comandos de traslado del catálogo y la caché de Spotify](PROCESAMIENTO.md#transportar-el-enriquecimiento).
 
 Una carpeta exportada reúne los módulos CC0 activos, las relaciones públicas
 entre grabaciones y ediciones, y las entidades públicas obtenidas por consultas

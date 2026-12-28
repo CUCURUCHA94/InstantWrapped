@@ -1,25 +1,15 @@
-# Solo desarrollo. Usar junto con docker-compose.yml (puerto y healthcheck).
+# Extensión para npm run dev:local. Conserva la copia de desarrollo separada.
 services:
   api:
-    # Inyectar solo lo necesario para la API, sin credenciales de otros servicios.
-    env_file: !reset []
     environment:
       DB_HOST: ${IW_DB_HOST:?Define el host de PostgreSQL en Docker}
       DB_PORT: ${IW_LOCAL_DB_PORT:-5432}
       DB_NAME: ${IW_LOCAL_DB_NAME:-instantwrapped_local}
-      DB_USER: ${DB_USER:?Define el usuario de PostgreSQL local}
-      DB_PASSWORD: ${DB_PASSWORD-}
       API_AUTH_REQUERIDA: "true"
       API_CLIENTES_JSON: ${API_CLIENTES_JSON:?Define los clientes de la API}
       API_HEALTH_TOKEN: ${API_HEALTH_TOKEN:?Define el token de salud}
-      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:4321,http://127.0.0.1:4321}
-      API_CONCURRENCIA: ${API_CONCURRENCIA:-4}
-      API_CONSULTAS_POR_MINUTO: ${API_CONSULTAS_POR_MINUTO:-120}
-      API_TIMEOUT_SQL_MS: ${API_TIMEOUT_SQL_MS:-10000}
-      IW_ZONA: ${IW_ZONA:-Europe/Madrid}
-      IW_ZONA_ORIGEN: ${IW_ZONA_ORIGEN:-UTC}
+      IW_PANEL_WEB: ${IW_LOCAL_PANEL_WEB:-true}
       ENVIRONMENT: development
-      IW_PANEL_WEB: "true"
       WATCHFILES_FORCE_POLLING: "true"
     command: >-
       uvicorn src.backend.api:app --host 0.0.0.0 --port 8000

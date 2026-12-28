@@ -1,165 +1,147 @@
 # InstantWrapped
 
-InstantWrapped importa historiales de Spotify en PostgreSQL y calcula analiticas
-de reproducciones. La API web permite probar en modo de solo lectura los
-analisis existentes desde TakeChi.
+InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
+[TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.7.3**
+mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
-El [catálogo abierto opcional](docs/CATALOGO.md) permite consultar MusicBrainz y
-Wikidata sin Spotify Premium. Consulta el [historial de cambios](CHANGELOG.md)
-para ver las novedades de cada versión.
+**Una base corresponde a un propietario.** Los clientes de la API controlan
+permisos de lectura. No separan historiales. La web no admite subidas de archivos.
 
-La guía del catálogo incluye el [mapa de tablas y metadatos](docs/CATALOGO.md#tablas-y-metadatos)
-y ejemplos de consulta en PostgreSQL.
+## Qué instalación elegir
 
-Los bloques de [estadísticas personales](docs/PERSONALES.md) se consultan desde la CLI.
-La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros y recuerdos.
+| Uso | Compose | Host y puerto de PostgreSQL | Base de datos |
+| --- | --- | --- | --- |
+| API, CLI y web opcional | `docker-compose.yml` | `DB_HOST`, `DB_PORT` | `DB_NAME` |
+| Desarrollo con Astro | Base y `docker-compose.local.yml` | `IW_DB_HOST`, `IW_LOCAL_DB_PORT` | `IW_LOCAL_DB_NAME` (por defecto `instantwrapped_local`) |
+| Servidor de lectura | Solo `docker-compose.private.yml` | `IW_DB_HOST`, `IW_DB_PORT` | `IW_READONLY_DB_NAME` |
 
-## Procesamiento local y exportación
+Los dos primeros modos usan `DB_USER` y `DB_PASSWORD`. El privado usa
+`IW_READONLY_USER` e `IW_READONLY_PASSWORD`. Python directo usa `DB_*`.
+Cada equipo conserva su propio `.env`. Cambiar de rama no sincroniza bases,
+archivos privados ni paneles. No subas el `.env` ni los datos a Git.
 
-La versión 1.7.2 reorganiza el backend y conserva Mi Wrapped con perfiles anuales, favoritos, tendencias,
-calendario y logros, además de consultas de álbumes desde TakeChi. Conserva el
-procesamiento recuperable, los agregados diarios y los archivos
-portátiles con distintos niveles de detalle. Consulta la
-[guía de procesamiento](docs/PROCESAMIENTO_V1_6.md) para preparar la migración,
-procesar historiales y revisar una exportación antes de compartirla.
-Las [decisiones de despliegue pendientes](docs/PENDIENTES_V1_6.md) se mantienen
-por separado.
+## Inicio rápido con Docker Compose
 
-La API agrupa publicaciones de una misma grabación solo cuando convergen ISRC,
-título, créditos y duración; conserva cada publicación para sus estadísticas de
-álbum. Las fichas de artista muestran canciones principales y colaboraciones.
-La [guía privada de API](docs/API_PRIVADA.md) documenta sus métricas y permisos;
-la guía del [catálogo](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local)
-incluye el transporte del catálogo local.
+Necesitas Docker Compose v2 reciente y una base PostgreSQL accesible. El
+arranque no crea PostgreSQL ni ejecuta migraciones ni importa archivos.
 
-## Mi Wrapped en TakeChi
-
-La pestaña **Mi Wrapped** se activa con un [informe personal válido](docs/API_PRIVADA.md#mi-wrapped).
-En este entorno, con la API local en marcha y el historial completo en `test`,
-ejecuta lo siguiente desde PowerShell para prepararlo o regenerarlo.
-
-```powershell
-docker exec -e DB_NAME=test instantwrapped-api-1 python -m src.backend.generar_panel
-```
-
-En TakeChi abre **Explorar datos → Mi Wrapped**. **Actualizar** vuelve a leer
-el informe generado. La copia de estadísticas `instantwrapped_local` y el informe
-se actualizan por separado. Tras cambiar de historial comprueba que la copia de
-estadísticas corresponde al mismo periodo y origen.
-
-## Beta web local
-
-1. Copia `.env.example` a `.env` y configura la conexion PostgreSQL. Las
-   credenciales de Spotify y Telegram no son necesarias para iniciar la API de
-   analisis.
-2. Instala las dependencias e inicia la API:
-
-   ```powershell
-   pip install -r requirements.txt
-   python -m src.backend.api
-   ```
-
-3. En TakeChi, copia su `.env.example` a `.env` y ejecuta:
-
-   ```powershell
-   npm install
-   npm run dev
-   ```
-
-4. Abre `http://localhost:4321/instantwrapped`. Astro reenvía las consultas a
-   `http://127.0.0.1:8000` con el token privado de su servidor. La documentación está en
-   `http://127.0.0.1:8000/docs` cuando activas `API_DOCUMENTACION_LOCAL=true`
-   en desarrollo y la autenticación está desactivada.
-
-La API escucha por defecto solo en `127.0.0.1:8000` y permite los origenes de
-desarrollo de Astro (`localhost:4321` y `127.0.0.1:4321`). Al alojar una
-instancia para otras personas, configura `API_HOST`, `API_PORT` y
-`API_CORS_ORIGINS` para el origen exacto de su web. No compartas el archivo
-`.env`: contiene credenciales de la base de datos. Configura los clientes y el
-token de salud siguiendo la [guía de acceso privado](docs/API_PRIVADA.md).
-El modo sin autenticación sigue disponible para migraciones locales. CORS no
-protege la API.
-
-## Desarrollo con una copia local de las estadísticas
-
-La extensión `docker-compose.local.yml` usa la red `IW_DB_NETWORK`, el host
-`IW_DB_HOST` y las credenciales `DB_USER` y `DB_PASSWORD`. Dentro de Docker,
-`IW_LOCAL_DB_PORT` vale 5432 e `IW_LOCAL_DB_NAME` vale `instantwrapped_local`
-por defecto. Estos ajustes son exclusivos del Compose local. La CLI de Windows
-sigue usando `DB_NAME`, `DB_HOST` y `DB_PORT`.
-
-La base de desarrollo es una copia puntual de `analisis` y `cache_spotify`
-con la estructura de `logs`. Sirve para explorar la web. Las importaciones
-posteriores en la base original no se sincronizan con la copia.
-Para arrancar con PostgreSQL en marcha, ejecuta `npm run dev:local` desde
-la carpeta hermana TakeChi o inicia solo la API desde aquí:
+1. Si todavía no hay un `.env`, copia [la plantilla](.env.example).
+   En PowerShell ejecuta `if (!(Test-Path .env)) { Copy-Item .env.example .env }`.
+2. Elige la conexión. Si PostgreSQL está en otra pila Docker, usa el nombre
+   de su servicio como `DB_HOST`, su puerto interno y la red existente
+   `IW_DB_NETWORK`. Por defecto se usa `postgres_dbnet`. Para PostgreSQL en
+   el propio equipo usa `DB_HOST=host.docker.internal`, el puerto accesible
+   desde Docker, `IW_DB_EXTERNA=false` e `IW_DB_NETWORK=instantwrapped_host`
+   con un nombre de red libre. Dentro del contenedor, `localhost` es la API.
+3. Completa `DB_NAME`, `DB_USER` y `DB_PASSWORD`. Si ya tenías una instalación,
+   revisa `DB_HOST` y `DB_PORT`. Antes Compose imponía `postgres_db:5432`.
+4. Configura los [tokens de lectura y salud](docs/API_PRIVADA.md#primera-instalación-con-docker).
+   Activa `IW_PANEL_WEB=true` solo si todos los lectores del resumen pueden ver
+   tu informe personal. Tras cambiar el entorno, vuelve a ejecutar `up`.
 
 ```powershell
-docker compose -p instantwrapped -f docker-compose.yml -f docker-compose.local.yml up -d --wait api
+docker compose config --quiet
+docker compose up -d --build --wait api
+docker compose exec api python -m src.backend.cli --version
+docker compose exec api python -c "from config.settings import settings as s; print(s.DB_HOST, s.DB_PORT, s.DB_NAME, s.DB_USER)"
 ```
 
-La API escucha en `127.0.0.1:8000` y recarga cambios de Python en `src` y
-`config`. Añade `--build` si cambian las dependencias. Los archivos SQL
-se montan sin ejecutarse automáticamente. Para detener solo esta API:
+La última orden muestra el destino sin imprimir la contraseña. Compruébalo
+antes de cualquier escritura. La salud comprueba la conexión. Si el usuario de
+PostgreSQL solo tiene permiso de lectura, importa en el entorno de procesamiento.
+
+### Preparar datos
+
+**Solo en una base nueva y vacía**, con un usuario autorizado para crear
+esquemas, ejecuta `docker compose exec api python -m src.backend.cli init-db`.
+En una instalación anterior, revisa las migraciones y haz una copia de seguridad
+antes de aplicar las pendientes. `procesar preparar` aplica las migraciones
+8 a 10 sobre las anteriores.
+
+Para importar, descomprime el historial extendido y coloca los JSON de música de
+un solo propietario directamente en `data/entrante/`. Espera diez segundos
+desde la última escritura y ejecuta lo siguiente.
 
 ```powershell
-docker compose -p instantwrapped -f docker-compose.yml -f docker-compose.local.yml stop api
+docker compose exec api python -m src.backend.cli procesar ejecutar --panel
+docker compose exec api python -m src.backend.cli procesar estado
+docker compose exec api python -m src.backend.cli general --top 5
 ```
 
-Si preparas otra copia, aplica en ella las migraciones 8 a 10 con
-`python -m src.backend.cli procesar preparar` y actualiza las estadísticas
-de PostgreSQL con `ANALYZE`. El estado de salud solo comprueba la conexión.
-Si el panel devuelve 503, revisa `logs/db.log`. Un error `UndefinedTable`
-puede indicar que falta la vista `analisis.v_cancion_identidad`.
+Si tu historial ya está procesado, basta con regenerar el informe. El archivo
+queda en `data/panel/musica-v1.json` y reemplaza la versión anterior.
 
-## API con Docker
-
-1. Copia `.env.example` a `.env` y configura las credenciales de tu PostgreSQL
-   y los clientes HTTP de la [guía de acceso privado](docs/API_PRIVADA.md).
-   `DB_HOST` debe ser un hostname o una IP accesible desde el
-   contenedor; `localhost` apunta al propio contenedor. Compose no crea ni
-   publica la base de datos.
-2. Construye la imagen e inicia la API:
-
-   ```powershell
-   docker compose build api
-   docker compose up -d api
-   ```
-
-La API local queda disponible en `http://localhost:8000` y Compose comprueba
-`/api/v1/health`. Para detener el servicio ejecuta `docker compose down`.
-
-Para desplegar la API privada conectada a TakeChi, usa el archivo de la raíz
-`docker-compose.private.yml`. Requiere el usuario PostgreSQL de lectura, los
-clientes HTTP y las redes descritos en la [guía privada](docs/API_PRIVADA.md).
-Desde la raíz de InstantWrapped, usando el nombre de proyecto existente:
-
-```sh
-docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml config --quiet
-docker compose --env-file .env -p instantwrapped -f docker-compose.private.yml up -d --build --no-deps api
+```powershell
+docker compose exec api python -m src.backend.cli panel generar
+docker compose exec api python -m src.backend.cli panel estado
 ```
 
-Rutas de analisis:
+### Abrir la web opcional
 
-- `GET /api/v1/health`
-- `GET /api/v1/analisis/general`
-- `GET /api/v1/analisis/temporal`
-- `GET /api/v1/analisis/tendencias`
-- `GET /api/v1/artistas` y `GET /api/v1/artistas/{id}/estadisticas`
-- `GET /api/v1/canciones` y `GET /api/v1/canciones/{id}/estadisticas`
-- `GET /api/v1/albumes` y `GET /api/v1/albumes/{id}/estadisticas`
+Para servir TakeChi con Docker, coloca su repositorio en `../TakeChi` o ajusta
+`IW_TAKECHI_DIR`. Usa el token del proxy en `INSTANTWRAPPED_PRIVATE_TOKEN`.
 
-Los catalogos aceptan `buscar`, `limite` y `desplazamiento`; los rankings
-aceptan `limite_top`. El analisis temporal acepta `desde`, `hasta`,
-`granularidad` (`mes` o `dia`) e `id_artista` o `id_cancion` (no ambos); el agrupamiento diario requiere
-ambas fechas y admite intervalos de hasta 366 dias; el mensual admite hasta 20
-anos. Devuelve tendencias, rankings del intervalo y reproducciones por dia de
-la semana/hora, ademas de totales, tiempos, momentos y patrones de escucha
-calculados solo dentro del rango seleccionado. Si se indica `id_artista`, estas
-metricas y rankings se limitan a las reproducciones asociadas al artista, e
-incluye sus porcentajes frente al total del mismo intervalo, mejores canciones
-y albumes, tasas de escucha y cobertura del catalogo en ese rango. Los endpoints
-no permiten importar, modificar ni borrar datos. Con `id_cancion`, las series,
-rankings, momentos, patrones y mapa de calor se limitan a esa canción; la
-respuesta incluye además sus métricas de reproducciones, racha, bucles, saltos,
-tiempos y mes principal del intervalo.
+```powershell
+docker compose --profile web up -d --build --wait
+```
+
+Abre [Mi Wrapped](http://127.0.0.1:4321/instantwrapped#instantwrapped-beta).
+La API y la web se publican en el equipo local. Puedes cambiar los puertos
+con `API_PORT` e `IW_PUERTO_WEB`. Si usas Astro en el 4321, elige otro puerto
+o usa el modo de desarrollo. Para detener esta instalación ejecuta
+`docker compose --profile web down`. Los datos y los registros quedan en
+`data/` y `logs/`.
+
+## Desarrollo con una copia local
+
+Desde la carpeta de TakeChi, `npm run dev:local` usa el Compose de desarrollo
+de la carpeta hermana InstantWrapped y arranca Astro. Requiere la red externa
+`IW_DB_NETWORK` y la base de desarrollo ya creada. Conserva los valores de
+`IW_LOCAL_DB_NAME` e `IW_LOCAL_DB_PORT` en el entorno local. El panel se activa
+por defecto en este modo y se puede desactivar con `IW_LOCAL_PANEL_WEB=false`.
+
+Para iniciar solo esa API desde InstantWrapped, usa el mismo proyecto y archivos
+en todas las órdenes. No ejecutes simultáneamente dos API en el mismo puerto.
+
+```powershell
+$iw = @('compose','--env-file','.env','-p','instantwrapped','-f','docker-compose.yml','-f','docker-compose.local.yml')
+docker @iw up -d --build --wait api
+docker @iw exec api python -m src.backend.cli panel generar
+docker @iw exec api python -m src.backend.cli panel estado
+```
+
+También puedes ejecutar la API con Python mediante `python -m pip install -r requirements.txt` y `python -m src.backend.api`. Usa una dirección de PostgreSQL
+accesible desde ese proceso. En TakeChi, `npm run dev` usa su proxy configurado
+sin iniciar Compose.
+
+## Servidor existente
+
+Sigue la [guía del Compose privado](docs/API_PRIVADA.md#despliegue-con-docker-compose).
+El servidor mantiene su propio entorno, su red PostgreSQL y el rol de lectura.
+TakeChi se conecta al alias interno `instantwrapped-api:8000` por la red de
+estadísticas. El Compose privado no publica ningún puerto.
+Usa el mismo nombre de proyecto que antes. No lances el perfil local `web`
+como sustituto del proxy de producción. Revisa las migraciones y permisos antes
+de actualizar. Regenera el panel con el mismo origen de datos que valida la API.
+
+## Referencia rápida de la CLI
+
+Añade cada comando a `docker compose exec api python -m src.backend.cli` o a
+`python -m src.backend.cli` fuera de Docker. Usa `--help` para ver las opciones.
+
+| Tarea | Comando |
+| --- | --- |
+| Resumen y comprobaciones | `general --top 5`, `calidad`, `panel estado` |
+| [Importación y archivos portátiles](docs/PROCESAMIENTO.md) | `procesar ejecutar --panel`, `exportar --vista-previa` |
+| Flujo clásico | `importar`, `transformar`, `pipeline` |
+| [Catálogo abierto](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local) | `catalogo exportar`, `catalogo instalar-carpeta`, `catalogo enriquecer --solo-local` |
+| Caché privada de Spotify | `spotify-cache exportar`, `spotify-cache importar`, `spotify-estado`, `spotify-reanudar-pausa` |
+| [Bloques avanzados](docs/PERSONALES.md) | `personales sesiones`, `personales rankings`, `personales diversidad` |
+| [Identidad y preferencias](docs/IDENTIDAD.md) | `identidad perfil`, `identidad actualizar`, `identidad equipar` |
+
+Desde 1.7.3, `buscar`, `artista` y `cancion` se consultan en **Explorar datos**
+de TakeChi. Para sustituir `temporal` selecciona un periodo en la web. Los
+scripts pueden usar las [rutas GET de la API](docs/API_PRIVADA.md#configuración).
+El resumen de consola conserva `--top` y muestra los favoritos por tiempo.
+Las consultas avanzadas mantienen sus filtros, archivos privados y resultados JSON.

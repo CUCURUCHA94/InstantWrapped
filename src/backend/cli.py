@@ -135,11 +135,11 @@ def comando_general(args: argparse.Namespace) -> None:
     """Resume el historial y sus favoritos por tiempo de escucha."""
     datos = obtener_estadisticas_generales(limite_top=args.top)
     totales = datos['totales']
-    print(f"{totales['reproducciones']} reproducciones · "
-          f"{formatear_ms(datos['tiempos_ms']['total'])}")
-    print(f"{totales['canciones_distintas']} canciones · "
-          f"{totales['artistas_distintos']} artistas · "
-          f"{totales['albumes_distintos']} álbumes")
+    print(f"Reproducciones {totales['reproducciones']} · "
+          f"Tiempo {formatear_ms(datos['tiempos_ms']['total'])}")
+    print(f"Canciones {totales['canciones_distintas']} · "
+          f"Artistas {totales['artistas_distintos']} · "
+          f"Álbumes {totales['albumes_distintos']}")
     for tipo in ('canciones', 'artistas'):
         filas = datos['tops'][tipo + '_tiempo']
         if filas:
@@ -520,28 +520,16 @@ def construir_parser() -> argparse.ArgumentParser:
     cache_importar.add_argument('--permitir-legacy', action='store_true',
         help='Acepta filas v1 ausentes, sin permitir reemplazar datos recientes.')
 
-    p_imp = subparsers.add_parser(
-        'importar', help='Importa JSON de ENTR_DIR a raw y mueve a PROC_DIR.')
-    p_imp.add_argument('--lote',
-                        type=_entero_positivo,
-                        default=BATCH_DEF,
-                        help='Tamaño de lote.')
-    p_imp.add_argument('--sin-mover',
-                        action='store_true',
-                        help='No mueve archivos a PROC_DIR.')
-
-    subparsers.add_parser('transformar',
-                            help='Ejecuta 3_transformacion.sql hacia analisis.')
-
-    p_pipe = subparsers.add_parser(
-        'pipeline', help='Ejecuta importar y después transformar.')
-    p_pipe.add_argument('--lote',
-                        type=_entero_positivo,
-                        default=BATCH_DEF,
-                        help='Tamaño de lote.')
-    p_pipe.add_argument('--sin-mover',
-                        action='store_true',
-                        help='No mueve archivos a PROC_DIR.')
+    for nombre, ayuda in (
+        ('importar', 'Importa JSON en raw y mueve los archivos procesados.'),
+        ('pipeline', 'Ejecuta importar y después transformar.'),
+    ):
+        comando = subparsers.add_parser(nombre, help=ayuda)
+        comando.add_argument('--lote', type=_entero_positivo, default=BATCH_DEF,
+                              help='Tamaño de lote.')
+        comando.add_argument('--sin-mover', action='store_true',
+                              help='Conserva los archivos en la carpeta de entrada.')
+    subparsers.add_parser('transformar', help='Transforma los eventos de raw en analisis.')
 
     general = subparsers.add_parser('general', help='Resume escuchas y favoritos por tiempo.')
     general.add_argument('--top', type=_entero_positivo, default=5,

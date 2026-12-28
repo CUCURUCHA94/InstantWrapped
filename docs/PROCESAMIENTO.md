@@ -1,0 +1,79 @@
+# Procesamiento y exportación
+
+Elige primero [la conexión y el modo de ejecución](../README.md#qué-instalación-elegir).
+Los ejemplos usan el servicio `api` del Compose normal con un rol que puede
+escribir en la base de procesamiento. Para Python directo omite `docker compose exec api`
+y cambia `/app/data/` por `./data/`. Comprueba qué base utiliza cada entorno.
+
+## Historial de un propietario
+
+En una base vacía, `init-db` crea los esquemas. Para una instalación anterior
+con las migraciones 0 a 7 ya aplicadas, haz una copia de seguridad antes de
+ejecutar `docker compose exec api python -m src.backend.cli procesar preparar`.
+Se aplican las migraciones 8, 9 y 10. Arrancar Compose no las ejecuta.
+
+```powershell
+docker compose exec api python -m src.backend.cli procesar ejecutar --panel
+docker compose exec api python -m src.backend.cli procesar estado
+docker compose exec api python -m src.backend.cli procesar resumen --desde 2026-01-01 --hasta 2026-01-31
+```
+
+`procesar ejecutar` conserva los originales. Lee archivos JSON de música de
+hasta 256 MiB en `data/entrante`, sin subdirectorios. Espera al menos diez
+segundos tras copiarlos. Revisa los contadores de archivos inválidos o
+inestables. La repetición de una carga ya publicada no duplica eventos. La
+huella de una reproducción depende de la fecha original, URI, duración y
+plataforma. Al cambiar uno de esos campos puede aparecer una escucha distinta.
+
+Para observar la entrada usa `procesar vigilar --intervalo 30`. Para detener
+la vigilancia pulsa Ctrl+C. Evita ejecutar a la vez el flujo clásico
+`importar` o `pipeline`, que mueve los archivos salvo que se indique
+`--sin-mover`. Si cambias `IW_ZONA` o `IW_ZONA_ORIGEN`, revisa las fechas y
+reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
+
+## Panel o archivo portátil
+
+- `panel generar` reemplaza el informe de la web en `data/panel/musica-v1.json`.
+  La API verifica la base, los totales y el catálogo. Consulta
+  [Mi Wrapped](API_PRIVADA.md#mi-wrapped) antes de publicarlo.
+- `exportar` requiere una publicación de `procesar ejecutar` sin correcciones
+  pendientes. La salida debe ser un archivo nuevo en una carpeta existente.
+
+```powershell
+docker compose exec api python -m src.backend.cli exportar --nivel social --vista-previa
+docker compose exec api python -m src.backend.cli exportar --nivel social --salida /app/data/resumen.json
+```
+
+El nivel `basico` contiene resumen y tops. `social` añade días y `completo`
+incluye eventos individuales con fecha y hora. Las fechas `--desde` y
+`--hasta` son inclusivas. Las plataformas y las escuchas de incógnito
+requieren `--incluir-plataformas` y `--incluir-incognito` respectivamente.
+Revisa la vista previa y evita publicar datos privados.
+
+## Transportar el enriquecimiento
+
+Ejecuta estas órdenes en el origen. El catálogo requiere una carpeta nueva.
+El segundo comando indica el nombre del archivo privado de Spotify.
+
+```powershell
+docker compose exec api python -m src.backend.cli catalogo exportar --destino /app/data/catalogo-portatil
+docker compose exec api python -m src.backend.cli spotify-cache exportar
+```
+
+En otra instalación, copia la carpeta completa y el JSONL al directorio
+`data` correspondiente. Con el historial del destino ya procesado, sustituye
+el nombre de ejemplo por el que obtuviste al exportar. Estas órdenes escriben
+en el destino. Si sigues usando la misma base, cambiar de rama no requiere
+importar de nuevo.
+
+```powershell
+docker compose exec api python -m src.backend.cli spotify-cache importar /app/data/spotify/cache_FECHA_HORA_ID.jsonl
+docker compose exec api python -m src.backend.cli catalogo instalar-carpeta /app/data/catalogo-portatil
+docker compose exec api python -m src.backend.cli catalogo enriquecer --solo-local
+docker compose exec api python -m src.backend.cli panel generar
+```
+
+La caché de Spotify se aplica localmente. El [catálogo abierto](CATALOGO.md)
+recalcula los vínculos con las canciones de destino. Si solo tienes una de las
+dos exportaciones, ejecuta las órdenes correspondientes. Ninguna sustituye una
+copia de seguridad de PostgreSQL.

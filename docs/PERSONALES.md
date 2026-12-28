@@ -1,4 +1,4 @@
-# Estadísticas personales · v1.4.0
+# Estadísticas personales
 
 Los seis bloques se calculan por separado desde el historial local. La CLI devuelve
 JSON y no consulta servicios externos. No modifica las estadísticas anteriores ni
@@ -7,7 +7,7 @@ sin él se usan las identidades locales y se indica la falta de evidencia.
 
 La CLI permite personalizar el periodo, las ediciones y las jerarquías. La
 web muestra una selección de los resultados calculados de antemano mediante
-`python -m src.backend.generar_panel`. Cada petición lee un informe acotado y
+`python -m src.backend.cli panel generar`. Cada petición lee un informe acotado y
 evita recorrer el historial completo. Consulta los [permisos y límites del
 informe](API_PRIVADA.md#mi-wrapped) antes de habilitarlo.
 

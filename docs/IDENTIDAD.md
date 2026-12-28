@@ -1,6 +1,7 @@
 # Identidad musical
 
-La identidad se calcula localmente sobre las escuchas válidas de la versión 1.4.
+La identidad se calcula localmente sobre las [escuchas válidas](PERSONALES.md).
+La CLI conserva los cortes históricos, las ediciones y la personalización local.
 No requiere Spotify Premium ni consultas externas. La CLI utiliza PostgreSQL en
 modo de lectura y mantiene las preferencias y recompensas en un archivo privado.
 
