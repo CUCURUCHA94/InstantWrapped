@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" role="img" aria-labelledby="title">
+  <title id="title">TakeChi — T y lobo</title>
+  <defs>
+    <linearGradient id="tile" x2="0.85" y2="1">
+      <stop stop-color="#23232c"/>
+      <stop offset="1" stop-color="#0b0c12"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2="1">
+      <stop stop-color="#673139"/>
+      <stop offset="1" stop-color="#28232d"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="0.8" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c5c8d3"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="1056" height="1056" rx="260" fill="url(#tile)" stroke="url(#edge)" stroke-width="16"/>
+  <g transform="translate(63 37)">
+    <path fill="url(#silver)" d="M80.5 235.5H403.5L620 54.5V232.5Q620 234 621.2 235L723.5 323.5 738 393Q738.6 395.5 740.5 397.4L834 480 876.5 519.5Q875.5 525.5 867 538.5Q862.5 545.5 855 552.5L800.3 595.5Q799.5 596 797.8 596L729.5 588.5Q727.6 588.2 726 587.2L646.5 537.4 581.2 552.5 640 575Q657 581.5 666.5 587.6L703.6 621.5Q704.5 622.3 707 622L770 614.8 751.5 646Q750.6 647.7 748.5 648.3L685.5 665.5 642 626Q640.6 624.8 638.8 624.3L560.2 601.8 505.6 662Q504.8 663 504.8 665.3V882.7Q504.8 884 503.5 884.8L320 989.5V434.1Q320 431.6 317.5 431.6H80.5Z"/>
+    <path fill="#171820" d="M205.5 293.2H406.7L586 128.2V254L692.8 340.8 708.7 409Q709.4 412.2 712.4 414.8L816.8 503.3 808.5 511.8 809.6 552.6 792.5 514.8Q791.8 513 790 511.8L684 455.4Q681.9 454.2 679 454.7L607 468Q604.7 468.4 602.7 466.9L549.5 420Q548.4 419 546.7 419.7L525.2 427Q522.1 428.2 519.7 430.4L431.2 541.7 528.7 525.5 455.5 594.7Q447.7 602.4 443 608.6L382.8 728.6V485.2L347.4 494.5 427.4 377Z"/>
+    <path fill="#ff4946" d="M586 128.2V254L549.8 278.5 552.8 248.9 499.1 288.1Z"/>
+    <path fill="#ff4946" d="M581.7 347.1L666.4 380.4 686.6 423.4 634.4 405.6Z"/>
+  </g>
+</svg>

@@ -15,6 +15,7 @@ from src.backend.analisis.sesiones_personales import preparar, seleccionar
 ## -- ## -- ## -- ## --| CONSULTAS DE TENDENCIAS POR INTERVALO |-- ## -- ## -- ## -- ##
 DURACIONES = frozenset({7, 30, 90, 365})
 CATEGORIAS = frozenset({'artistas', 'canciones', 'albumes'})
+METRICAS = frozenset({'reproducciones', 'tiempo'})
 
 _EVENTOS_VALIDOS = """
     WITH unicos AS MATERIALIZED (
@@ -29,7 +30,7 @@ _EVENTOS_VALIDOS = """
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         ORDER BY r.hash_evento, r.ts, r.id_reproduccion
     ), validas AS MATERIALIZED (
-        SELECT u.id_reproduccion, u.id_cancion, u.ts::DATE AS fecha
+        SELECT u.id_reproduccion, u.id_cancion, u.ms_played, u.ts::DATE AS fecha
         FROM unicos u
         JOIN analisis.dim_cancion c ON c.id_cancion = u.id_cancion
         LEFT JOIN analisis.catalogo_cancion cat ON cat.spotify_uri = c.uri_original
@@ -52,25 +53,36 @@ def _rango_valido(cursor) -> tuple[date | None, date | None]:
 
 
 def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
-                      desde_actual: date) -> list[tuple[Any, ...]]:
+                      desde_actual: date, metrica: str) -> list[tuple[Any, ...]]:
+    if metrica == 'tiempo':
+        agregado = """
+            COALESCE(SUM(ms_played) FILTER (WHERE fecha >= %s::DATE), 0)::BIGINT AS despues,
+            COALESCE(SUM(ms_played) FILTER (WHERE fecha < %s::DATE), 0)::BIGINT AS antes
+        """
+    else:
+        agregado = """
+            COUNT(*) FILTER (WHERE fecha >= %s::DATE)::BIGINT AS despues,
+            COUNT(*) FILTER (WHERE fecha < %s::DATE)::BIGINT AS antes
+        """
     cursor.execute(_EVENTOS_VALIDOS + """
         , entidades AS (
             SELECT 'artistas'::TEXT AS categoria, a.id_artista AS id,
-                   a.nombre, v.fecha
+                   a.nombre, v.ms_played, v.fecha
             FROM validas v
             JOIN analisis.artista_cancion ac ON ac.id_cancion = v.id_cancion
             JOIN analisis.dim_artista a ON a.id_artista = ac.id_artista
             WHERE v.fecha >= %s::DATE AND v.fecha <= %s::DATE
             UNION ALL
             SELECT 'canciones'::TEXT, vi.id_cancion_identidad,
-                   c.nombre, v.fecha
+                   c.nombre, v.ms_played, v.fecha
             FROM validas v
             JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = v.id_cancion
             JOIN analisis.dim_cancion c ON c.id_cancion = vi.id_cancion_identidad
             WHERE v.fecha >= %s::DATE AND v.fecha <= %s::DATE
             UNION ALL
             SELECT 'albumes'::TEXT, al.id_album,
-                   MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre, v.fecha
+                   MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
+                   MAX(v.ms_played) AS ms_played, v.fecha
             FROM validas v
             JOIN analisis.dim_cancion c ON c.id_cancion = v.id_cancion
             """ + ALBUM_SPOTIFY_JOIN_SQL + """
@@ -79,8 +91,7 @@ def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
             GROUP BY al.id_album, v.id_reproduccion, v.fecha
         )
         SELECT categoria, id, nombre,
-               COUNT(*) FILTER (WHERE fecha >= %s::DATE)::BIGINT AS despues,
-               COUNT(*) FILTER (WHERE fecha < %s::DATE)::BIGINT AS antes
+               """ + agregado + """
         FROM entidades
         GROUP BY categoria, id, nombre
         ORDER BY categoria, id
@@ -90,9 +101,11 @@ def _filas_comparadas(cursor, desde_anterior: date, hasta: date,
 
 
 def obtener_tendencias_historicas(categoria: str, dias: int, hasta: date,
-                                  limite: int = 5) -> dict:
+                                  limite: int = 5,
+                                  metrica: str = 'reproducciones') -> dict:
     """Compara [D−N+1,D] con [D−2N+1,D−N], con fechas inclusivas."""
-    if categoria not in CATEGORIAS or dias not in DURACIONES or limite < 1:
+    if (categoria not in CATEGORIAS or dias not in DURACIONES or limite < 1
+            or metrica not in METRICAS):
         raise ValueError('Categoría, duración o límite de tendencias inválidos.')
     desde_actual = hasta - timedelta(days=dias - 1)
     hasta_anterior = desde_actual - timedelta(days=1)
@@ -106,7 +119,7 @@ def obtener_tendencias_historicas(categoria: str, dias: int, hasta: date,
             if not completa:
                 filas = []
             else:
-                filas = _filas_comparadas(cursor, desde_anterior, hasta, desde_actual)
+                filas = _filas_comparadas(cursor, desde_anterior, hasta, desde_actual, metrica)
 
     cambios = {tipo: [] for tipo in CATEGORIAS}
     if completa:

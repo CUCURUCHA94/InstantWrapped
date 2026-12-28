@@ -1,0 +1,13 @@
+{
+  "name": "instantwrapped-miniweb",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "vite": "~6.3.5"
+  }
+}

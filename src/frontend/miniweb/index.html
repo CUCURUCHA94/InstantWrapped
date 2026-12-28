@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0c10" />
+    <meta name="description" content="Una referencia local para consultar tu historial musical de InstantWrapped." />
+    <link rel="icon" type="image/svg+xml" href="/miniweb/takechi-logo.svg" />
+    <title>InstantWrapped · CUCURUCHA94</title>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="wordmark" href="/miniweb/" aria-label="InstantWrapped, inicio">
+          <img class="takechi-mark" src="/miniweb/takechi-logo.svg" width="34" height="34" alt="" />
+          <span id="brand-name">InstantWrapped</span>
+        </a>
+        <span class="local-label"><span class="local-dot" aria-hidden="true"></span>Referencia local</span>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <div>
+            <p class="kicker">Tu historial, en pocas cifras</p>
+            <h1 id="page-title">Música que<br /><span>te acompaña.</span></h1>
+            <p class="intro-copy">Una vista breve de tu perfil, tus tendencias y los logros del historial.</p>
+          </div>
+          <img class="intro-disc" src="/miniweb/instantwrapped-disco.svg" width="240" height="240" alt="" />
+        </section>
+
+        <nav class="section-nav" aria-label="Secciones">
+          <button type="button" data-tab="resumen" aria-current="page">Resumen</button>
+          <button type="button" data-tab="tendencias">Tendencias</button>
+          <button type="button" data-tab="logros">Logros</button>
+        </nav>
+
+        <p id="status" class="status" role="status" aria-live="polite">Conectando con tu instancia…</p>
+
+        <section class="view" id="view-resumen" aria-labelledby="summary-title">
+          <div class="view-heading">
+            <div><p class="kicker">Tu sonido</p><h2 id="summary-title">Resumen</h2></div>
+            <p id="history-range" class="range-label"></p>
+          </div>
+          <article class="profile-panel">
+            <div class="profile-copy">
+              <span class="profile-mark" aria-hidden="true">Perfil musical</span>
+              <h3 id="profile-name">—</h3>
+              <p id="profile-secondary" class="secondary-profile"></p>
+            </div>
+            <div class="total-reading"><strong id="total-minutes">—</strong><span>minutos escuchados</span></div>
+          </article>
+          <div id="summary-metrics" class="summary-metrics" aria-label="Resumen general"></div>
+          <section class="summary-block" aria-labelledby="highlights-title">
+            <div class="block-heading"><h3 id="highlights-title">Cifras destacadas</h3></div>
+            <div id="highlights" class="highlight-grid"></div>
+          </section>
+          <section class="summary-block" aria-labelledby="favorites-title">
+            <div class="block-heading">
+              <h3 id="favorites-title">Favoritos</h3>
+              <div class="ranking-controls" role="group" aria-label="Ordenar favoritos">
+                <button type="button" data-ranking-mode="Escuchas" aria-pressed="true">Escuchas</button>
+                <button type="button" data-ranking-mode="Tiempo" aria-pressed="false">Tiempo</button>
+                <button type="button" data-ranking-mode="Afinidad" aria-pressed="false">Afinidad</button>
+              </div>
+            </div>
+            <div id="favorite-rankings" class="ranking-grid"></div>
+          </section>
+          <section class="summary-block" aria-labelledby="general-details-title">
+            <div class="block-heading"><h3 id="general-details-title">Actividad y hábitos</h3></div>
+            <div id="general-details" class="general-details"></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-tendencias" aria-labelledby="trends-title" hidden>
+          <div class="view-heading">
+            <div><p class="kicker">Dos ventanas, una comparación</p><h2 id="trends-title">Tendencias</h2></div>
+            <label class="select-wrap">Duración
+              <select id="duration-select" aria-label="Duración de la comparación">
+                <option value="7">7 días</option><option value="30">30 días</option>
+                <option value="90">90 días</option><option value="365">365 días</option>
+              </select>
+            </label>
+          </div>
+          <div class="category-nav" role="group" aria-label="Categoría">
+            <button type="button" data-category="artistas" aria-pressed="true">Artistas</button>
+            <button type="button" data-category="canciones" aria-pressed="false">Canciones</button>
+            <button type="button" data-category="albumes" aria-pressed="false">Álbumes</button>
+          </div>
+          <div class="category-nav metric-nav" role="group" aria-label="Medir por">
+            <span>Medida</span>
+            <button type="button" data-metric="reproducciones" aria-pressed="true">Reproducciones</button>
+            <button type="button" data-metric="tiempo" aria-pressed="false">Tiempo</button>
+          </div>
+          <p id="trend-window" class="trend-window"></p>
+          <div id="trend-results" class="trend-grid"></div>
+        </section>
+
+        <section class="view" id="view-logros" aria-labelledby="awards-title" hidden>
+          <div class="view-heading">
+            <div><p class="kicker">Pequeños hitos</p><h2 id="awards-title">Logros</h2></div>
+            <p id="award-count" class="range-label"></p>
+          </div>
+          <div id="awards-content" class="awards-list"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div><strong>InstantWrapped</strong><span> · CUCURUCHA94</span></div>
+        <div class="footer-links">
+          <span>TakeChi · InstantWrapped</span>
+          <nav id="social-links" aria-label="Enlaces de CUCURUCHA94"></nav>
+        </div>
+        <p>Interfaz basica para tus datos.</p>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

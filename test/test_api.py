@@ -210,12 +210,15 @@ def test_tendencias_historicas_validan_query_y_proyectan_datos_sinteticos(
         'subidas': [{'nombre': 'Artista', 'antes': 0, 'despues': 4, 'variacion': 4}],
         'bajadas': [],
     }
-    monkeypatch.setattr(modulo_api, 'obtener_tendencias_historicas', lambda *args: esperado)
+    monkeypatch.setattr(
+        modulo_api, 'obtener_tendencias_historicas', lambda *args, **kwargs: esperado)
     headers = {'Authorization': 'Bearer ' + token}
     base = '/api/v1/analisis/tendencias?categoria=artistas&dias=7&hasta=2026-01-08'
     respuesta = cliente.get(base, headers=headers)
     assert respuesta.status_code == 200
     assert respuesta.json()['subidas'][0]['variacion'] == 4
+    assert cliente.get(base + '&metrica=tiempo', headers=headers).status_code == 200
+    assert cliente.get(base + '&metrica=duracion', headers=headers).status_code == 422
     assert cliente.get(base + '&categoria=canciones', headers=headers).status_code == 422
     assert cliente.get(base + '&privado=1', headers=headers).status_code == 422
 

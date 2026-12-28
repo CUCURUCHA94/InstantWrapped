@@ -54,11 +54,39 @@ def test_historial_insuficiente_no_devuelve_cambios(
     assert cursor.execute.call_count == 1
 
 
+@patch('src.backend.analisis.tendencias.gestionar_conexion')
+def test_compara_tiempo_sumando_ms_played(
+        mock_conexion: MagicMock) -> None:
+    """La medida de tiempo compara la duración agregada de cada entidad."""
+    mock_conexion.return_value = crear_conexion_mock(
+        fetchone_resultados=[(date(2024, 12, 22), date(2026, 11, 20))],
+        fetchall_resultados=[[
+            ('artistas', 8, 'Subida', 3_600_000, 900_000),
+            ('artistas', 4, 'Bajada', 600_000, 1_800_000),
+        ]],
+    )
+    resultado = obtener_tendencias_historicas(
+        'artistas', 7, date(2026, 3, 1), metrica='tiempo')
+    assert resultado['subidas'] == [
+        {'nombre': 'Subida', 'antes': 900_000, 'despues': 3_600_000,
+         'variacion': 2_700_000},
+    ]
+    assert resultado['bajadas'] == [
+        {'nombre': 'Bajada', 'antes': 1_800_000, 'despues': 600_000,
+         'variacion': -1_200_000},
+    ]
+    cursor = mock_conexion.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    assert 'SUM(ms_played)' in cursor.execute.call_args_list[1].args[0]
+
+
 def test_rechaza_categoria_duracion_y_limite_invalidos() -> None:
     """La consulta solo admite las tres categorías y cuatro ventanas aprobadas."""
-    for categoria, dias, limite in (('generos', 7, 5), ('artistas', 14, 5), ('albumes', 30, 0)):
+    for categoria, dias, limite, metrica in (
+            ('generos', 7, 5, 'reproducciones'), ('artistas', 14, 5, 'reproducciones'),
+            ('albumes', 30, 0, 'reproducciones'), ('artistas', 7, 5, 'duracion')):
         try:
-            obtener_tendencias_historicas(categoria, dias, date(2026, 2, 1), limite)
+            obtener_tendencias_historicas(
+                categoria, dias, date(2026, 2, 1), limite, metrica)
         except ValueError:
             continue
         raise AssertionError('Se aceptó un filtro inválido.')

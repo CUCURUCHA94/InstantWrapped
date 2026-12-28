@@ -1,5 +1,7 @@
 #NO GUARDAR LOS DATOS DEL HISTORIAL
 data/*
+src/frontend/miniweb/node_modules/
+src/frontend/miniweb/dist/
 /config/logros_privados.json
 .gooseignore
 .goosehints

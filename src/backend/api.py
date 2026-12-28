@@ -8,6 +8,7 @@ import psycopg2
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
@@ -47,6 +48,16 @@ app.add_middleware(
     allow_methods=['GET'],
     allow_headers=['*'],
 )
+
+
+def _panel_web_disponible() -> bool:
+    """Permite el panel a clientes autorizados o al perfil local explícito."""
+    return settings.IW_PANEL_WEB and (bool(CLIENTES_API) or settings.IW_MINIWEB_LOCAL)
+
+
+_MINIWEB_DIR = settings.BASE_DIR / 'src' / 'frontend' / 'miniweb' / 'dist'
+app.mount('/miniweb', StaticFiles(directory=str(_MINIWEB_DIR), html=True,
+                                 check_dir=False), name='miniweb')
 
 
 #----| Traduce errores de PostgreSQL a respuestas seguras para el cliente
@@ -98,7 +109,7 @@ def analisis_general(
             Resumen general y datos del panel disponible.
         """
         datos = obtener_estadisticas_generales(limite_top=limite_top)
-        if settings.IW_PANEL_WEB and CLIENTES_API:
+        if _panel_web_disponible():
             datos.update(respuesta_panel(datos))
         return datos
 
@@ -184,9 +195,10 @@ def analisis_tendencias(
         request: Request,
         categoria: Literal['artistas', 'canciones', 'albumes'] = Query(),
         dias: int = Query(),
-        hasta: date = Query()) -> Dict[str, Any]:
+        hasta: date = Query(),
+        metrica: Literal['reproducciones', 'tiempo'] = Query(default='reproducciones')) -> Dict[str, Any]:
     """Compara dos ventanas agregadas cuando Mi Wrapped está autorizado."""
-    permitidos = {'categoria', 'dias', 'hasta'}
+    permitidos = {'categoria', 'dias', 'hasta', 'metrica'}
     recibidos = request.query_params.multi_items()
     claves = [clave for clave, _ in recibidos]
     if any(clave not in permitidos for clave in claves) or len(claves) != len(set(claves)):
@@ -194,7 +206,7 @@ def analisis_tendencias(
                             detail='Parámetros desconocidos o repetidos.')
     if dias not in (7, 30, 90, 365):
         raise HTTPException(status_code=422, detail='La duración debe ser 7, 30, 90 o 365 días.')
-    if not settings.IW_PANEL_WEB or not CLIENTES_API:
+    if not _panel_web_disponible():
         raise HTTPException(status_code=404, detail='Tendencias privadas no disponibles.')
 
     def consultar():
@@ -209,7 +221,7 @@ def analisis_tendencias(
         resumen = obtener_estadisticas_generales(limite_top=1)
         if not leer_panel(resumen):
             return None
-        return obtener_tendencias_historicas(categoria, dias, hasta, 5)
+        return obtener_tendencias_historicas(categoria, dias, hasta, 5, metrica=metrica)
 
     resultado = _consultar_bd(consultar)
     if resultado is None:

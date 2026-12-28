@@ -97,6 +97,62 @@ API. El panel contiene estadísticas personales: activa su lectura solo para
 clientes a los que hayas decidido mostrárselas. Consulta la
 [configuración privada de la API](API_PRIVADA.md).
 
+## Miniweb local de referencia
+
+La miniweb es una vista pequeña de Resumen, Tendencias y Logros. Usa el panel
+generado y las rutas de análisis existentes. TakeChi conserva la interfaz
+completa de **Explorar datos**; la miniweb no ofrece calendario, fichas ni
+exploración avanzada. No necesita el repositorio de TakeChi.
+
+Para compilar los archivos estáticos fuera de Docker, instala Node.js 20 o
+posterior y ejecuta desde `src/frontend/miniweb/`:
+
+```powershell
+npm install
+npm run build
+```
+
+El resultado queda en `src/frontend/miniweb/dist/`; FastAPI lo sirve bajo `/miniweb/`. Para
+compilar la misma web dentro de la imagen y levantar el perfil local, añade a
+`.env`:
+
+```dotenv
+IW_MINIWEB_LOCAL=true
+IW_MINIWEB_PANEL_WEB=true
+IW_MINIWEB_PORT=8001
+```
+
+Después ejecuta desde la raíz de InstantWrapped:
+
+```powershell
+docker compose config --quiet
+docker compose --profile miniweb up -d --build miniweb
+```
+
+Abre [http://127.0.0.1:8001/miniweb/](http://127.0.0.1:8001/miniweb/). El perfil
+usa el `DB_*` y la carpeta `data/` ya configurados, y escucha solo en el equipo
+local. `IW_MINIWEB_LOCAL=true` desactiva la autenticación únicamente dentro de
+ese servicio para que el navegador no necesite ni reciba un token. No actives
+esta opción para publicar la API en una red ni cambies el puerto enlazado a
+`127.0.0.1`. El servicio `api` normal conserva su autenticación configurada y
+el perfil `web` existente de TakeChi no cambia. Si otra API ya ocupa el puerto
+8001, elige otro `IW_MINIWEB_PORT` local.
+
+La miniweb espera `data/panel/musica-v1.json`. Si el panel falta o está
+obsoleto, actualízalo con:
+
+```powershell
+docker compose exec miniweb python -m src.backend.cli procesar ejecutar --panel
+```
+
+El nombre `InstantWrapped` y los enlaces de promoción se muestran fijos en la
+interfaz. El pie enlaza GitHub `CUCURUCHA94`, Instagram y X `@cucurucha94_tk`,
+y acredita en texto a TakeChi como interfaz completa de Explorar datos. El
+crédito a TakeChi no tiene enlace. No hay campos para cambiar el nombre ni las
+cuentas desde la web.
+
+Para detener el perfil ejecuta `docker compose --profile miniweb stop miniweb`.
+
 ## Respaldo y restauración
 
 La base PostgreSQL es la copia principal del historial y las estadísticas.

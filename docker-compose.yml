@@ -65,6 +65,53 @@ services:
       - source: caddy
         target: /etc/caddy/Caddyfile
 
+  miniweb:
+    profiles: [miniweb]
+    build: .
+    environment:
+      DB_HOST: ${DB_HOST:-postgres_db}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Define DB_NAME en .env}
+      DB_USER: ${DB_USER:?Define DB_USER en .env}
+      DB_PASSWORD: ${DB_PASSWORD-}
+      API_AUTH_REQUERIDA: ${API_AUTH_REQUERIDA:-true}
+      API_CLIENTES_JSON: ${API_CLIENTES_JSON:-}
+      API_HEALTH_TOKEN: ${API_HEALTH_TOKEN:-}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:4321,http://127.0.0.1:4321}
+      API_CONCURRENCIA: ${API_CONCURRENCIA:-4}
+      API_CONSULTAS_POR_MINUTO: ${API_CONSULTAS_POR_MINUTO:-120}
+      API_TIMEOUT_SQL_MS: ${API_TIMEOUT_SQL_MS:-10000}
+      API_DOCUMENTACION_LOCAL: ${API_DOCUMENTACION_LOCAL:-false}
+      IW_ZONA: ${IW_ZONA:-Europe/Madrid}
+      IW_ZONA_ORIGEN: ${IW_ZONA_ORIGEN:-UTC}
+      IW_PANEL_WEB: ${IW_MINIWEB_PANEL_WEB:-true}
+      IW_MINIWEB_LOCAL: ${IW_MINIWEB_LOCAL:-false}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+    ports:
+      - "127.0.0.1:${IW_MINIWEB_PORT:-8001}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [default, dbnet]
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, urllib.request as http
+          token = os.getenv('API_HEALTH_TOKEN')
+          headers = {'Authorization': 'Bearer ' + token} if token else {}
+          req = http.Request('http://127.0.0.1:8000/api/v1/health', headers=headers)
+          http.urlopen(req, timeout=4).close()
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 # El proxy de desarrollo solo sirve las consultas GET de InstantWrapped.
 configs:
   caddy:

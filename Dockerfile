@@ -1,3 +1,10 @@
+FROM node:20-alpine AS miniweb-build
+WORKDIR /miniweb
+COPY src/frontend/miniweb/package.json ./
+RUN npm install
+COPY src/frontend/miniweb/ ./
+RUN npm run build
+
 #----| Imagen base ligera para la API
 FROM python:3.12-slim
 
@@ -14,6 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY config ./config
 COPY src ./src
 COPY sql ./sql
+COPY --from=miniweb-build /miniweb/dist ./src/frontend/miniweb/dist
 
 #----| Ejecución con un usuario sin privilegios
 RUN useradd --create-home --uid 10001 appuser \

@@ -55,7 +55,10 @@ def cargar_clientes(configuracion: str, requerida: bool = False) -> dict[str, fr
     return clientes
 
 
-CLIENTES_API = cargar_clientes(settings.API_CLIENTES_JSON, settings.API_AUTH_REQUERIDA)
+# La opción solo llega al servicio del perfil miniweb, cuyo puerto Compose se
+# publica en 127.0.0.1. El servicio API habitual conserva la autenticación.
+CLIENTES_API = ({} if settings.IW_MINIWEB_LOCAL else
+                cargar_clientes(settings.API_CLIENTES_JSON, settings.API_AUTH_REQUERIDA))
 
 
 #----| Comprueba el token y el permiso antes de consultar datos

@@ -97,6 +97,12 @@ o usa el modo de desarrollo. Para detener esta instalación ejecuta
 `docker compose --profile web down`. Los datos y los registros quedan en
 `data/` y `logs/`.
 
+La [miniweb de referencia](docs/INSTALACION.md#miniweb-local-de-referencia)
+se sirve desde FastAPI en `http://127.0.0.1:8001/miniweb/`, sin depender de
+TakeChi. El perfil independiente `miniweb` compila archivos estáticos y usa
+`IW_MINIWEB_LOCAL=true` para el acceso local sin token del navegador; esa
+instancia queda ligada a `127.0.0.1` y no se debe exponer a una red.
+
 ## Desarrollo con una copia local
 
 Desde la carpeta de TakeChi, `npm run dev:local` usa el Compose de desarrollo
