@@ -7,15 +7,15 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from src.backend.analisis.albumes_personales import obtener_albumes
-from src.backend.analisis.datos_personales import leer_ediciones, obtener_datos_personales
+from src.backend.analisis.datos_personales import (
+    describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
+    obtener_datos_personales,
+)
 from src.backend.analisis.diversidad_personal import (
     leer_jerarquia_generos, obtener_diversidad,
 )
 from src.backend.analisis.estado_personal import (
-    anotaciones_eventos, guardar_estado, huellas_eventos, leer_estado, prefijo_comun,
-)
-from src.backend.analisis.identidades_personales import (
-    describir_canciones, incorporar_primeras_escuchas,
+    FORMATO, anotaciones_eventos, guardar_estado, huellas_eventos, leer_estado, prefijo_comun,
 )
 from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
@@ -92,7 +92,7 @@ def obtener_estadisticas_personales(
             'coste': {'eventos_leidos': len(eventos),
                       'calculo_ms': round((perf_counter() - inicio) * 1000, 2)}}
     if estado:
-        guardar_estado(estado, {'formato': 'instantwrapped-personales-1',
+        guardar_estado(estado, {'formato': FORMATO,
             'configuracion': configuracion, 'huellas': huellas,
             'anotaciones': anotaciones_eventos(eventos), 'resultado': resultado},
             huella_previa)

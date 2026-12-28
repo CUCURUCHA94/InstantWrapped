@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.backend.analisis.identidades_personales import _album
+from src.backend.analisis.datos_personales import _album
 from src.backend.spotify.spotify_guardado import _guardar_album_track
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes

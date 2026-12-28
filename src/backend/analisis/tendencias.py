@@ -8,8 +8,7 @@ from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.albumes import (
     ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
-from src.backend.analisis.datos_personales import obtener_datos_personales
-from src.backend.analisis.identidades_personales import describir_canciones
+from src.backend.analisis.datos_personales import describir_canciones, obtener_datos_personales
 from src.backend.analisis.resumen_personal import obtener_rankings
 from src.backend.analisis.sesiones_personales import preparar, seleccionar
 

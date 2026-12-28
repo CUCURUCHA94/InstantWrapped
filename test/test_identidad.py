@@ -8,8 +8,8 @@ import pytest
 
 from src.backend import cli
 from src.backend.analisis import perfil_personal
-from src.backend.analisis.datos_personales import Escucha
-from src.backend.analisis.identidad_estado import (
+from src.backend.analisis.datos_personales import Escucha, describir_canciones
+from src.backend.analisis.estado_personal import (
     cambiar_preferencias, guardar_identidad, identidad_vacia, inventario,
     leer_identidad, preferencias_en,
 )
@@ -17,7 +17,6 @@ from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, mostrar_logros,
 )
 from src.backend.analisis.identidad_catalogo_logros import CATALOGO
-from src.backend.analisis.identidades_personales import describir_canciones
 from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
 )

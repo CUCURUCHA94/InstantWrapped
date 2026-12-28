@@ -8,12 +8,11 @@ import pytest
 
 from src.backend import cli
 from src.backend.analisis.albumes_personales import obtener_albumes
-from src.backend.analisis.datos_personales import Escucha, leer_ediciones
+from src.backend.analisis.datos_personales import Escucha, describir_canciones, leer_ediciones
 from src.backend.analisis.diversidad_personal import (
     leer_jerarquia_generos, obtener_diversidad,
 )
 from src.backend.analisis.estado_personal import leer_estado
-from src.backend.analisis.identidades_personales import describir_canciones
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
 from src.backend.analisis import personales
 from src.backend.analisis.resumen_personal import (

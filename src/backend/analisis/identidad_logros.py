@@ -2,10 +2,9 @@
 from datetime import date, timezone
 
 from src.backend.analisis.identidad_catalogo_logros import (
-    CATALOGO, EXPLICACIONES_ESPECIALES, REGLAS,
+    CATALOGO, EXPLICACIONES_ESPECIALES, REGLAS, catalogo_con_privados,
 )
 from src.backend.analisis.identidad_logros_avanzados import evaluar_avanzados
-from src.backend.analisis.identidad_logros_privados import catalogo_con_privados
 from src.backend.analisis.sesiones_personales import fecha_local
 
 POR_CAMPO = {campo: [clave for clave, regla in REGLAS.items() if regla == campo]

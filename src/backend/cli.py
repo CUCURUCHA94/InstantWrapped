@@ -35,7 +35,7 @@ from src.backend.analisis.catalogos import listar_artistas, listar_canciones
 from src.backend.analisis.personales import (
     BLOQUES, obtener_estadisticas_personales, ultimo_resultado,
 )
-from src.backend.analisis.identidad_estado import RANURAS, TIPOS
+from src.backend.analisis.estado_personal import RANURAS, TIPOS
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 from src.backend.importar import BATCH_DEF, importar_json_entrante
 from src.backend.logs import logger_personalizado

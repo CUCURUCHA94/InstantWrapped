@@ -8,17 +8,17 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
-from src.backend.analisis.datos_personales import leer_ediciones, obtener_datos_personales
-from src.backend.analisis.identidad_estado import (
+from src.backend.analisis.datos_personales import (
+    describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
+    obtener_datos_personales,
+)
+from src.backend.analisis.estado_personal import (
     cambiar_preferencias, guardar_identidad, inventario, leer_identidad, preferencias_en,
 )
 from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, mostrar_logros,
 )
-from src.backend.analisis.identidad_logros_privados import leer_logros_privados
-from src.backend.analisis.identidades_personales import (
-    describir_canciones, incorporar_primeras_escuchas,
-)
+from src.backend.analisis.identidad_catalogo_logros import leer_logros_privados
 from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
 )
