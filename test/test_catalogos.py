@@ -2,9 +2,12 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from unittest.mock import MagicMock, patch
+
+import pytest
+
 #--| Mis imports
 from test.helpers import crear_conexion_mock
-from src.backend.analisis.catalogos import listar_artistas, listar_canciones
+from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
 
 
 #----| Comprueba busqueda y paginacion de artistas
@@ -40,3 +43,12 @@ def test_listar_canciones_vacias(mock_conexion: MagicMock) -> None:
     assert resultado['items'] == []
     assert resultado['total'] == 0
     assert resultado['limite'] == 50
+
+
+@pytest.mark.parametrize('listar', [listar_artistas, listar_canciones, listar_albumes])
+@pytest.mark.parametrize('limite, desplazamiento', [(0, 0), (1, -1)])
+def test_paginacion_invalida_no_consulta_la_base(listar, limite, desplazamiento):
+    with patch('src.backend.analisis.catalogos.gestionar_conexion') as conectar:
+        with pytest.raises(ValueError, match='La paginación no es válida'):
+            listar(limite=limite, desplazamiento=desplazamiento)
+        conectar.assert_not_called()
