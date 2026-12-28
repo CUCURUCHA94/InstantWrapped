@@ -316,3 +316,20 @@ def test_exportar_cache_no_sobrescribe_ni_elimina(tmp_path: Path) -> None:
     assert primera != segunda
     assert primera.read_text(encoding='utf-8') == segunda.read_text(encoding='utf-8')
     assert anterior.read_text(encoding='utf-8') == 'original'
+
+
+@pytest.mark.parametrize('previa, posterior, esperado, actualizar', [
+    ((7, None), None, 7, True),
+    ((7, 'spotify:artist:otro'), None, None, False),
+    (None, (8, 'spotify:artist:otro'), None, False),
+    (None, (9, 'spotify:artist:nuevo'), 9, False),
+    (None, (10, None), 10, True),
+])
+def test_uri_de_artista_homonimo(previa, posterior, esperado, actualizar):
+    """No sustituye una URI ajena, ni siquiera tras una inserción concurrente."""
+    cursor = MagicMock()
+    cursor.fetchone.side_effect = [None, previa, posterior]
+    assert spotify_guardado._asegurar_artista(cursor, {'name': 'Eco', 'id': 'nuevo'}) == esperado
+    consultas = [llamada.args[0] for llamada in cursor.execute.call_args_list]
+    assert any('UPDATE analisis.dim_artista' in sql for sql in consultas) is actualizar
+    assert any('INSERT INTO analisis.dim_artista' in sql for sql in consultas) is (previa is None)

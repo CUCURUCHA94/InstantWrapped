@@ -2,6 +2,7 @@
 
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
+from collections import Counter
 import json
 import shutil
 from pathlib import Path
@@ -82,17 +83,6 @@ def _extraer_campos_raw(evento: dict[str, Any]) -> tuple:
 
 
 #----| Inserta un lote en una transacción propia y devuelve (leidos, insertados)
-def _procesar_lote_transaccion(lote: list[tuple]) -> tuple[int, int]:
-    """Ejecuta la inserción de un lote dentro de una transacción."""
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            insertados = _insertar_lote_raw(cursor, lote)
-    return len(lote), insertados
-
-
-## -- ## -- ## -- ## --| FUNCIONES PUBLICAS |-- ## -- ## -- ## -- ##
-
-
 #----| Importa lotes compartidos y conserva el resultado de cada archivo
 def _importar_directorio(
     ruta_directorio: str | Path,
@@ -117,8 +107,19 @@ def _importar_directorio(
     lote: list[tuple] = []
     origenes_lote: list[Path] = []
     leidos_por_archivo: dict[Path, int] = {}
-    confirmados: dict[Path, int] = {}
+    confirmados: Counter[Path] = Counter()
     candidatos: dict[Path, tuple[int, int]] = {}
+
+    def confirmar_lote():
+        """Cuenta los orígenes solo después de confirmar la transacción."""
+        nonlocal total_leidos, total_insertados
+        with gestionar_conexion() as conexion, conexion.cursor() as cursor:
+            insertados = _insertar_lote_raw(cursor, lote)
+        total_leidos += len(lote)
+        total_insertados += insertados
+        confirmados.update(origenes_lote)
+        lote.clear()
+        origenes_lote.clear()
 
     for archivo in archivos_json:
         if archivo.is_symlink() or not archivo.is_file():
@@ -154,13 +155,7 @@ def _importar_directorio(
             origenes_lote.append(archivo)
             leidos_por_archivo[archivo] += 1
             if len(lote) >= tamano_lote:
-                leidos, insertados = _procesar_lote_transaccion(lote)
-                total_leidos += leidos
-                total_insertados += insertados
-                for origen in origenes_lote:
-                    confirmados[origen] = confirmados.get(origen, 0) + 1
-                lote = []
-                origenes_lote = []
+                confirmar_lote()
 
         if omitidos or not datos:
             importar_logger.warning(
@@ -170,11 +165,7 @@ def _importar_directorio(
             candidatos[archivo] = huella
 
     if lote:
-        leidos, insertados = _procesar_lote_transaccion(lote)
-        total_leidos += leidos
-        total_insertados += insertados
-        for origen in origenes_lote:
-            confirmados[origen] = confirmados.get(origen, 0) + 1
+        confirmar_lote()
 
     duplicados = total_leidos - total_insertados
     importar_logger.info('[IMPORTAR] --> Archivos: %d, Leidos: %d, Insertados: %d, Duplicados: %d',

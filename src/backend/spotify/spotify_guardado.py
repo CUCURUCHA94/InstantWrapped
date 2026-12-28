@@ -115,50 +115,33 @@ def _asegurar_artista(cursor: Any, datos_artista: Dict[str, Any]) -> Optional[in
     if fila:
         return int(fila[0])
 
-    cursor.execute("""
-        SELECT id_artista, nombre, spotify_uri
-        FROM analisis.dim_artista
-        WHERE TRIM(nombre) = %s
-        LIMIT 1
-    """, (nombre,))
-    fila = cursor.fetchone()
-    if fila:
-        id_artista: int = int(fila[0])
-        uri_existente: Optional[str] = fila[2]
-        if uri_existente and uri_existente != uri:
-            spotify_logger.warning(
-                '[ARTISTA_NOMBRE_DUPLICADO] --> nombre=%s uri_existente=%s uri_nueva=%s',
-                nombre, uri_existente, uri)
-            return None
-        cursor.execute("""
-            UPDATE analisis.dim_artista
-            SET spotify_uri = %s
-            WHERE id_artista = %s
-        """, (uri, id_artista))
-        return id_artista
-
-    cursor.execute("""
-        INSERT INTO analisis.dim_artista (spotify_uri, nombre)
-        VALUES (%s, %s)
-        ON CONFLICT (nombre) DO NOTHING
-    """, (uri, nombre))
-    cursor.execute("""
+    por_nombre = """
         SELECT id_artista, spotify_uri
         FROM analisis.dim_artista
         WHERE TRIM(nombre) = %s
         LIMIT 1
-    """, (nombre,))
+    """
+    cursor.execute(por_nombre, (nombre,))
     fila = cursor.fetchone()
-    if not fila:
-        return None
-    id_artista = int(fila[0])
-    uri_existente = fila[1]
+    existia = bool(fila)
+    if not existia:
+        cursor.execute("""
+            INSERT INTO analisis.dim_artista (spotify_uri, nombre)
+            VALUES (%s, %s)
+            ON CONFLICT (nombre) DO NOTHING
+        """, (uri, nombre))
+        # Otra transacción puede haber insertado un homónimo.
+        cursor.execute(por_nombre, (nombre,))
+        fila = cursor.fetchone()
+        if not fila:
+            return None
+    id_artista, uri_existente = int(fila[0]), fila[1]
     if uri_existente and uri_existente != uri:
         spotify_logger.warning(
             '[ARTISTA_NOMBRE_DUPLICADO] --> nombre=%s uri_existente=%s uri_nueva=%s',
             nombre, uri_existente, uri)
         return None
-    if uri_existente is None:
+    if existia or uri_existente is None:
         cursor.execute("""
             UPDATE analisis.dim_artista
             SET spotify_uri = %s
