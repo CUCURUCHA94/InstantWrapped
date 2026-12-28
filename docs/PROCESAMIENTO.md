@@ -18,24 +18,24 @@ docker compose exec api python -m src.backend.cli procesar estado
 docker compose exec api python -m src.backend.cli procesar resumen --desde 2026-01-01 --hasta 2026-01-31
 ```
 
-`procesar ejecutar` conserva los originales. Lee archivos JSON de música de
-hasta 256 MiB en `data/entrante`, sin subdirectorios. Espera al menos diez
-segundos tras copiarlos. Revisa los contadores de archivos inválidos o
-inestables. La repetición de una carga ya publicada no duplica eventos. La
-huella de una reproducción depende de la fecha original, URI, duración y
-plataforma. Al cambiar uno de esos campos puede aparecer una escucha distinta.
+`procesar ejecutar` lee archivos JSON de música de hasta 256 MiB en
+`data/entrante`, sin subdirectorios. Espera al menos diez segundos tras
+copiarlos y mueve los archivos publicados a `data/procesado`. Revisa los
+contadores de archivos inválidos o inestables. La repetición de una carga ya
+publicada no duplica eventos. Usa `--sin-mover` para conservar los originales
+en entrada.
 
-Para observar la entrada usa `procesar vigilar --intervalo 30`. Para detener
-la vigilancia pulsa Ctrl+C. Evita ejecutar a la vez el flujo clásico
-`importar` o `pipeline`, que mueve los archivos salvo que se indique
-`--sin-mover`. Si cambias `IW_ZONA` o `IW_ZONA_ORIGEN`, revisa las fechas y
-reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
+Para observar la entrada usa `procesar vigilar --intervalo 30`; también mueve
+los archivos publicados. Para detener la vigilancia pulsa Ctrl+C. Las zonas
+proceden de `IW_ZONA` e `IW_ZONA_ORIGEN`. Si cambias esos valores, revisa las
+fechas y reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
 
 ## Panel o archivo portátil
 
-- `panel generar` reemplaza el informe de la web en `data/panel/musica-v1.json`.
-  La API verifica la base, los totales y el catálogo. Consulta
-  [Mi Wrapped](API_PRIVADA.md#mi-wrapped) antes de publicarlo.
+- `procesar ejecutar --panel` actualiza el informe en
+  `data/panel/musica-v1.json` cuando cambian los datos o la copia queda obsoleta.
+  `panel estado` permite comprobar su vigencia. La API verifica la base, los
+  totales y el catálogo. Consulta [Mi Wrapped](API_PRIVADA.md#mi-wrapped).
 - `exportar` requiere una publicación de `procesar ejecutar` sin correcciones
   pendientes. La salida debe ser un archivo nuevo en una carpeta existente.
 
@@ -70,7 +70,7 @@ importar de nuevo.
 docker compose exec api python -m src.backend.cli spotify-cache importar /app/data/spotify/cache_FECHA_HORA_ID.jsonl
 docker compose exec api python -m src.backend.cli catalogo instalar-carpeta /app/data/catalogo-portatil
 docker compose exec api python -m src.backend.cli catalogo enriquecer --solo-local
-docker compose exec api python -m src.backend.cli panel generar
+docker compose exec api python -m src.backend.cli procesar ejecutar --panel
 ```
 
 La caché de Spotify se aplica localmente. El [catálogo abierto](CATALOGO.md)

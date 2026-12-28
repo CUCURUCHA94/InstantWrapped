@@ -1,5 +1,17 @@
 # Historial de cambios de InstantWrapped
 
+## v1.7.4 · Procesamiento unificado
+
+- `procesar ejecutar` concentra la importación y la transformación incremental.
+  Retira los comandos CLI `importar`, `transformar` y `pipeline`; las funciones
+  internas de importación siguen disponibles para el backend.
+- `ejecutar --panel` actualiza Mi Wrapped tras cambios o cuando la copia está
+  obsoleta. `panel` conserva `estado` como consulta de diagnóstico.
+- La CLI mueve los archivos publicados a `data/procesado` por defecto;
+  `--sin-mover` permite mantenerlos en `data/entrante`. Los directorios y
+  zonas de procesamiento se toman de la configuración del entorno.
+- Se actualizan las guías y pruebas de la CLI.
+
 ## v1.7.3 · CLI y Docker Compose
 
 - Se retiran `artista`, `cancion`, `temporal` y `buscar` de la CLI. TakeChi y

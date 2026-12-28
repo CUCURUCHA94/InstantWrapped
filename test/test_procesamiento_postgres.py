@@ -202,3 +202,25 @@ def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) 
                 assert cursor.fetchone()[0] == 'on'
                 cursor.execute('SHOW statement_timeout')
                 assert cursor.fetchone()[0] == '1234ms'
+
+
+def test_ejecutar_mueve_archivo_publicado(base_v16, tmp_path) -> None:
+    entrada = tmp_path / 'entrada'
+    destino = tmp_path / 'procesado'
+    entrada.mkdir()
+    origen = entrada / 'historial.json'
+    _guardar(origen, [_evento('2026-04-01T10:00:00Z')])
+
+    resultado = procesamiento.ejecutar_procesamiento(
+        entrada, zona='UTC', estabilidad=0, mover_procesados=True,
+        carpeta_procesado=destino,
+    )
+
+    assert resultado['eventos_insertados'] == 1
+    assert not origen.exists()
+    assert (destino / origen.name).is_file()
+    repetido = procesamiento.ejecutar_procesamiento(
+        entrada, zona='UTC', estabilidad=0, mover_procesados=True,
+        carpeta_procesado=destino,
+    )
+    assert repetido['eventos_insertados'] == 0

@@ -7,7 +7,7 @@ sin él se usan las identidades locales y se indica la falta de evidencia.
 
 La CLI permite personalizar el periodo, las ediciones y las jerarquías. La
 web muestra una selección de los resultados calculados de antemano mediante
-`python -m src.backend.cli panel generar`. Cada petición lee un informe acotado y
+`python -m src.backend.cli procesar ejecutar --panel`. Cada petición lee un informe acotado y
 evita recorrer el historial completo. Consulta los [permisos y límites del
 informe](API_PRIVADA.md#mi-wrapped) antes de habilitarlo.
 

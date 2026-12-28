@@ -33,7 +33,7 @@ from src.backend.analisis.personales import (
 )
 from src.backend.analisis.estado_personal import RANURAS, TIPOS
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
-from src.backend.importar import BATCH_DEF, importar_json_entrante
+from src.backend.importar import BATCH_DEF
 from src.backend.logs import logger_personalizado
 from src.backend.portabilidad import NIVELES, exportar_portatil
 from src.backend.procesamiento import (
@@ -108,27 +108,6 @@ def comando_spotify_cache(args: argparse.Namespace) -> None:
     print(json.dumps({'registros_importados': importadas,
                       'respuestas_aplicadas': aplicadas}, ensure_ascii=False))
 
-
-def comando_importar(args: argparse.Namespace) -> None:
-    """Importa archivos JSON de ENTR_DIR a raw.reproducciones y los mueve a PROC_DIR."""
-    total = importar_json_entrante(
-        mover_procesados=not args.sin_mover,
-        tamano_lote=args.lote,
-    )
-    cli_logger.info('[IMPORTAR_OK] --> Total insertadas: %s', total)
-    print(f'Reproducciones insertadas en raw.reproducciones: {total}')
-
-
-def comando_transformar(_args: argparse.Namespace) -> None:
-    """Ejecuta 3_transformacion.sql para poblar el esquema analisis."""
-    ejecutar_archivo_sql(settings.SQL_DIR / '3_transformacion.sql')
-    print('Transformación completada en el esquema analisis.')
-
-
-def comando_pipeline(args: argparse.Namespace) -> None:
-    """Ejecuta importación a raw y luego transformación a analisis."""
-    comando_importar(args)
-    comando_transformar(args)
 
 
 def comando_general(args: argparse.Namespace) -> None:
@@ -397,11 +376,11 @@ def _configurar_procesamiento(parser: argparse.ArgumentParser) -> None:
     for accion in ('ejecutar', 'vigilar'):
         ejecutar = acciones.add_parser(accion, help='Procesa una vez o vigila la entrada.')
         ejecutar.add_argument('--entrada', type=Path, default=settings.ENTR_DIR)
-        ejecutar.add_argument('--zona', type=_zona_horaria, default=settings.ZONA_HORARIA)
-        ejecutar.add_argument('--zona-origen', type=_zona_horaria, default=settings.ZONA_ORIGEN)
         ejecutar.add_argument('--estabilidad', type=_entero_no_negativo, default=10,
                               help='Segundos mínimos desde la última modificación.')
         ejecutar.add_argument('--lote', type=_entero_positivo, default=BATCH_DEF)
+        ejecutar.add_argument('--sin-mover', action='store_true',
+                              help='Conserva en entrada los archivos ya publicados.')
         if accion == 'ejecutar':
             ejecutar.add_argument('--reconstruir', action='store_true',
                                   help='Regenera solo los datos derivados.')
@@ -424,8 +403,9 @@ def comando_procesar(args: argparse.Namespace) -> int:
     elif args.accion == 'resumen':
         datos = resumen_publicado(args.desde, args.hasta)
     else:
-        opciones = {'zona': args.zona, 'zona_origen': args.zona_origen,
-                    'estabilidad': args.estabilidad, 'lote': args.lote}
+        opciones = {'estabilidad': args.estabilidad, 'lote': args.lote,
+                    'mover_procesados': not args.sin_mover,
+                    'carpeta_procesado': settings.PROC_DIR}
         if args.accion == 'vigilar':
             vigilar(args.entrada, args.intervalo, **opciones)
             return 0
@@ -433,7 +413,11 @@ def comando_procesar(args: argparse.Namespace) -> int:
         if getattr(args, 'panel', False):
             from src.backend.panel_web import inspeccionar_panel
             estado = inspeccionar_panel(obtener_estadisticas_generales(limite_top=1))
-            if estado.get('estado') != 'listo' or estado.get('verificacion') != 'comprobada':
+            hay_cambios = bool(
+                args.reconstruir or datos.get('eventos_insertados')
+                or datos.get('eventos_corregidos') or datos.get('dias_actualizados')
+            )
+            if hay_cambios or estado.get('estado') != 'listo' or estado.get('verificacion') != 'comprobada':
                 try:
                     from src.backend.generar_panel import publicar
                     publicar()
@@ -441,7 +425,7 @@ def comando_procesar(args: argparse.Namespace) -> int:
                     print(json.dumps({
                         'estado': 'publicacion_ok_panel_pendiente',
                         'procesamiento': datos,
-                        'panel': 'No se pudo actualizar; reintenta con «panel generar».',
+                        'panel': 'No se pudo actualizar; revisa el estado del panel y vuelve a ejecutar el procesamiento.',
                     }, ensure_ascii=False, default=str))
                     return 1
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
@@ -452,15 +436,10 @@ def _configurar_panel(parser: argparse.ArgumentParser) -> None:
     """Registra el estado y la generación local de Mi Wrapped."""
     acciones = parser.add_subparsers(dest='accion', required=True)
     acciones.add_parser('estado', help='Comprueba la vigencia sin mostrar el informe.')
-    acciones.add_parser('generar', help='Genera el informe desde la base ya procesada.')
 
 
 def comando_panel(args: argparse.Namespace) -> int:
     """Consulta o prepara el informe privado desde el origen local activo."""
-    if args.accion == 'generar':
-        from src.backend.generar_panel import publicar
-        publicar()
-        return 0
     from src.backend.panel_web import inspeccionar_panel
     try:
         resumen = obtener_estadisticas_generales(limite_top=1)
@@ -520,17 +499,6 @@ def construir_parser() -> argparse.ArgumentParser:
     cache_importar.add_argument('--permitir-legacy', action='store_true',
         help='Acepta filas v1 ausentes, sin permitir reemplazar datos recientes.')
 
-    for nombre, ayuda in (
-        ('importar', 'Importa JSON en raw y mueve los archivos procesados.'),
-        ('pipeline', 'Ejecuta importar y después transformar.'),
-    ):
-        comando = subparsers.add_parser(nombre, help=ayuda)
-        comando.add_argument('--lote', type=_entero_positivo, default=BATCH_DEF,
-                              help='Tamaño de lote.')
-        comando.add_argument('--sin-mover', action='store_true',
-                              help='Conserva los archivos en la carpeta de entrada.')
-    subparsers.add_parser('transformar', help='Transforma los eventos de raw en analisis.')
-
     general = subparsers.add_parser('general', help='Resume escuchas y favoritos por tiempo.')
     general.add_argument('--top', type=_entero_positivo, default=5,
                          help='Máximo de canciones y artistas por lista (5 por defecto).')
@@ -558,7 +526,7 @@ def construir_parser() -> argparse.ArgumentParser:
     _configurar_identidad(subparsers.add_parser(
         'identidad', help='Consulta perfiles, logros y recuerdos personales.'))
     _configurar_panel(subparsers.add_parser(
-        'panel', help='Comprueba o genera Mi Wrapped sin importar historial.'))
+        'panel', help='Comprueba la vigencia de Mi Wrapped.'))
     _configurar_procesamiento(subparsers.add_parser(
         'procesar', help='Importa y publica resultados locales de forma recuperable.'))
     _configurar_exportacion(subparsers.add_parser(
@@ -591,9 +559,6 @@ def main(argv: list[str] | None = None) -> int:
         'spotify-estado': comando_spotify_estado,
         'spotify-reanudar-pausa': comando_spotify_reanudar_pausa,
         'spotify-cache': comando_spotify_cache,
-        'importar': comando_importar,
-        'transformar': comando_transformar,
-        'pipeline': comando_pipeline,
         'general': comando_general,
         'calidad': comando_calidad,
         'personales': comando_personales,

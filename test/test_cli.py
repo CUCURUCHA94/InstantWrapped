@@ -42,7 +42,7 @@ def test_consultas_trasladadas_a_takechi(args):
 
 
 @pytest.mark.parametrize('argumentos', [
-    ['importar', '--lote', '0'], ['general', '--top', '0'],
+    ['general', '--top', '0'],
     ['procesar', 'ejecutar', '--estabilidad', '-1'],
     ['personales', 'rankings', '--limite', '0'],
     ['catalogo', 'ficha', '--id-cancion', '0'],
@@ -52,20 +52,6 @@ def test_cli_rechaza_limites_invalidos(argumentos):
     with pytest.raises(SystemExit) as error:
         cli.main(argumentos)
     assert error.value.code == 2
-
-
-#----| Importación con y sin movimiento
-@pytest.mark.parametrize('sin_mover', [False, True])
-def test_cli_importar(sin_mover: bool, capsys: pytest.CaptureFixture) -> None:
-    """Transmite las opciones a la importación real de la CLI."""
-    argumentos = ['importar', '--lote', '25']
-    if sin_mover:
-        argumentos.append('--sin-mover')
-    with patch('src.backend.cli.importar_json_entrante', return_value=3) as importar:
-        assert cli.main(argumentos) == 0
-    importar.assert_called_once_with(mover_procesados=not sin_mover,
-                                    tamano_lote=25)
-    assert '3' in capsys.readouterr().out
 
 
 #----| Consulta general
@@ -95,13 +81,49 @@ def test_cli_version(capsys):
 
 
 #----| Transformación y orden del proceso
-def test_cli_pipeline() -> None:
-    """Ejecuta la importación antes de la transformación."""
-    with patch('src.backend.cli.importar_json_entrante', return_value=0) as importar:
-        with patch('src.backend.cli.ejecutar_archivo_sql') as transformar:
-            assert cli.main(['pipeline', '--sin-mover']) == 0
-    importar.assert_called_once()
-    transformar.assert_called_once_with(cli.settings.SQL_DIR / '3_transformacion.sql')
+def test_cli_procesar_ejecutar_usa_ajustes_del_entorno(capsys) -> None:
+    """Un solo comando procesa la carpeta y puede actualizar el panel."""
+    salida = {'version': 1, 'eventos_insertados': 0, 'dias_actualizados': 0}
+    with patch('src.backend.cli.ejecutar_procesamiento', return_value=salida) as procesar:
+        with patch('src.backend.cli.obtener_estadisticas_generales',
+                   return_value={}) as resumen:
+            with patch('src.backend.panel_web.inspeccionar_panel',
+                       return_value={'estado': 'listo', 'verificacion': 'comprobada'}):
+                assert cli.main(['procesar', 'ejecutar', '--estabilidad', '0',
+                                 '--panel']) == 0
+    procesar.assert_called_once_with(
+        cli.settings.ENTR_DIR, reconstruir=False, estabilidad=0,
+        lote=cli.BATCH_DEF, mover_procesados=True,
+        carpeta_procesado=cli.settings.PROC_DIR,
+    )
+    resumen.assert_called_once_with(limite_top=1)
+    assert '"eventos_insertados": 0' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('comando', [
+    'pipeline', 'importar', 'transformar', 'panel generar',
+    'procesar ejecutar --zona UTC',
+    'procesar ejecutar --zona-origen Europe/Madrid',
+])
+def test_cli_ya_no_ofrece_flujos_o_zonas_redundantes(comando):
+    with pytest.raises(SystemExit) as error:
+        cli.main(comando.split())
+    assert error.value.code == 2
+
+
+def test_cli_ejecutar_actualiza_panel_obsoleto() -> None:
+    """El atajo regenera el panel solo cuando la copia ya no está vigente."""
+    salida = {'version': 1}
+    with patch('src.backend.cli.ejecutar_procesamiento', return_value=salida) as procesar:
+        with patch('src.backend.cli.obtener_estadisticas_generales',
+                   return_value={}) as resumen:
+            with patch('src.backend.panel_web.inspeccionar_panel',
+                       return_value={'estado': 'obsoleto'}):
+                with patch('src.backend.generar_panel.publicar') as publicar:
+                    assert cli.main(['procesar', 'ejecutar', '--panel']) == 0
+    procesar.assert_called_once()
+    resumen.assert_called_once_with(limite_top=1)
+    publicar.assert_called_once_with()
 
 
 #----| Error controlado
@@ -223,3 +245,24 @@ def test_fecha_invalida_muestra_error_claro(capsys):
     assert error.value.code == 2
     assert 'Fecha inválida' in capsys.readouterr().err
     assert cli._fecha_iso('2028-02-29').day == 29
+
+
+def test_cli_ejecutar_permita_conservar_archivos() -> None:
+    with patch('src.backend.cli.ejecutar_procesamiento', return_value={'version': 1}) as procesar:
+        assert cli.main(['procesar', 'ejecutar', '--sin-mover']) == 0
+    procesar.assert_called_once_with(
+        cli.settings.ENTR_DIR, reconstruir=False, estabilidad=10,
+        lote=cli.BATCH_DEF, mover_procesados=False,
+        carpeta_procesado=cli.settings.PROC_DIR,
+    )
+
+
+def test_cli_ejecutar_actualiza_panel_si_procesa_cambios() -> None:
+    salida = {'version': 2, 'eventos_insertados': 1, 'dias_actualizados': 1}
+    with patch('src.backend.cli.ejecutar_procesamiento', return_value=salida):
+        with patch('src.backend.cli.obtener_estadisticas_generales', return_value={}):
+            with patch('src.backend.panel_web.inspeccionar_panel',
+                       return_value={'estado': 'listo', 'verificacion': 'comprobada'}):
+                with patch('src.backend.generar_panel.publicar') as publicar:
+                    assert cli.main(['procesar', 'ejecutar', '--sin-mover', '--panel']) == 0
+    publicar.assert_called_once_with()

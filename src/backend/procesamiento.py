@@ -9,7 +9,9 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from src.backend.conexdb import gestionar_conexion
-from src.backend.importar import BATCH_DEF, importar_eventos
+from src.backend.importar import (
+    BATCH_DEF, _mover_sin_sobrescribir, importar_eventos,
+)
 from src.backend.logs import logger_personalizado
 
 procesamiento_logger = logger_personalizado('PROCESAMIENTO', 'procesamiento.log')
@@ -284,7 +286,9 @@ def publicar(conexion, zona: str, zona_origen: str, reconstruir: bool = False) -
 
 def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
                            zona_origen: str = settings.ZONA_ORIGEN, estabilidad: int = 10,
-                           lote: int = BATCH_DEF, reconstruir: bool = False) -> dict:
+                           lote: int = BATCH_DEF, reconstruir: bool = False,
+                           mover_procesados: bool = False,
+                           carpeta_procesado: Path | None = None) -> dict:
     """Procesa una pasada bajo un bloqueo de sesión y publica solo al completar."""
     ZoneInfo(zona)
     ZoneInfo(zona_origen)
@@ -297,6 +301,7 @@ def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
                 raise ValueError('Ya hay un procesamiento activo.')
         conexion.commit()
         pendientes = []
+        publicados = []
         resultado = {'archivos_importados': 0, 'archivos_invalidos': 0,
                      'archivos_inestables': 0, 'eventos_insertados': 0, 'eventos_corregidos': 0}
         vistos = set()
@@ -315,7 +320,11 @@ def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
                     continue
                 vistos.add(huella)
                 estado = _estado_archivo(conexion, huella)
-                if estado in (('publicado', None), ('error', 'archivo_invalido')):
+                if estado == ('publicado', None):
+                    if mover_procesados:
+                        publicados.append((ruta, huella))
+                    continue
+                if estado == ('error', 'archivo_invalido'):
                     continue
                 try:
                     eventos = validar_historial(contenido)
@@ -324,7 +333,7 @@ def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
                     resultado['archivos_invalidos'] += 1
                     continue
                 _registrar(conexion, huella, ruta.name, 'en_proceso')
-                pendientes.append((huella, ruta.name))
+                pendientes.append((huella, ruta.name, ruta))
                 try:
                     importacion = importar_eventos(eventos, lote)
                 except Exception:
@@ -337,7 +346,7 @@ def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
             try:
                 resultado.update(publicar(conexion, zona, zona_origen, reconstruir))
                 with conexion.cursor() as cursor:
-                    for huella, _ in pendientes:
+                    for huella, _, _ in pendientes:
                         cursor.execute("""
                             UPDATE procesamiento.archivo SET estado = 'publicado', error = NULL,
                                 actualizado = now() WHERE sha256 = %s
@@ -345,9 +354,29 @@ def ejecutar_procesamiento(entrada: Path, zona: str = settings.ZONA_HORARIA,
                 conexion.commit()
             except Exception:
                 conexion.rollback()
-                for huella, nombre in pendientes:
+                for huella, nombre, _ in pendientes:
                     _registrar(conexion, huella, nombre, 'error', 'publicacion_fallida')
                 raise
+            publicados.extend((ruta, huella) for huella, _, ruta in pendientes)
+            if mover_procesados and publicados:
+                destino = Path(carpeta_procesado or settings.PROC_DIR)
+                try:
+                    destino.mkdir(parents=True, exist_ok=True)
+                except OSError as error:
+                    procesamiento_logger.error(
+                        '[ARCHIVOS_NO_MOVIDOS] --> %s', type(error).__name__)
+                else:
+                    for ruta, huella in publicados:
+                        try:
+                            contenido = ruta.read_bytes()
+                            if sha256(contenido).hexdigest() != huella:
+                                raise OSError('El archivo cambió tras su publicación')
+                            estado_archivo = ruta.stat()
+                            _mover_sin_sobrescribir(
+                                ruta, destino, (estado_archivo.st_size, estado_archivo.st_mtime_ns))
+                        except OSError as error:
+                            procesamiento_logger.error(
+                                '[ARCHIVO_NO_MOVIDO] --> %s: %s', ruta.name, type(error).__name__)
             procesamiento_logger.info('[PROCESAMIENTO] --> versión=%s días=%s',
                                       resultado['version'], resultado['dias_actualizados'])
             return resultado

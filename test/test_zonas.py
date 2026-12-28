@@ -17,7 +17,7 @@ def test_zonas_predeterminadas_y_validacion(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize('comando', [
-    ['procesar', 'ejecutar'], ['personales', 'sesiones'], ['identidad', 'perfil'],
+    ['personales', 'sesiones'], ['identidad', 'perfil'],
 ])
 def test_cli_respeta_zonas_y_sobrescrituras(monkeypatch, comando) -> None:
     """Las opciones explícitas prevalecen sobre los valores del entorno."""

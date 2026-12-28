@@ -69,11 +69,12 @@ docker compose exec api python -m src.backend.cli procesar estado
 docker compose exec api python -m src.backend.cli general --top 5
 ```
 
-Si tu historial ya está procesado, basta con regenerar el informe. El archivo
-queda en `data/panel/musica-v1.json` y reemplaza la versión anterior.
+Si tu historial ya está procesado, `procesar ejecutar --panel` comprueba
+los cambios y actualiza el archivo `data/panel/musica-v1.json` cuando hace falta.
+`panel estado` muestra su vigencia.
 
 ```powershell
-docker compose exec api python -m src.backend.cli panel generar
+docker compose exec api python -m src.backend.cli procesar ejecutar --panel
 docker compose exec api python -m src.backend.cli panel estado
 ```
 
@@ -107,7 +108,7 @@ en todas las órdenes. No ejecutes simultáneamente dos API en el mismo puerto.
 ```powershell
 $iw = @('compose','--env-file','.env','-p','instantwrapped','-f','docker-compose.yml','-f','docker-compose.local.yml')
 docker @iw up -d --build --wait api
-docker @iw exec api python -m src.backend.cli panel generar
+docker @iw exec api python -m src.backend.cli procesar ejecutar --panel
 docker @iw exec api python -m src.backend.cli panel estado
 ```
 
@@ -134,7 +135,6 @@ Añade cada comando a `docker compose exec api python -m src.backend.cli` o a
 | --- | --- |
 | Resumen y comprobaciones | `general --top 5`, `calidad`, `panel estado` |
 | [Importación y archivos portátiles](docs/PROCESAMIENTO.md) | `procesar ejecutar --panel`, `exportar --vista-previa` |
-| Flujo clásico | `importar`, `transformar`, `pipeline` |
 | [Catálogo abierto](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local) | `catalogo exportar`, `catalogo instalar-carpeta`, `catalogo enriquecer --solo-local` |
 | Caché privada de Spotify | `spotify-cache exportar`, `spotify-cache importar`, `spotify-estado`, `spotify-reanudar-pausa` |
 | [Bloques avanzados](docs/PERSONALES.md) | `personales sesiones`, `personales rankings`, `personales diversidad` |

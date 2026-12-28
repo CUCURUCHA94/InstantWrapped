@@ -175,7 +175,6 @@ Para revisar o generar el informe sin consultar eventos desde la web:
 
 ```sh
 python -m src.backend.cli panel estado
-python -m src.backend.cli panel generar
 python -m src.backend.cli procesar ejecutar --panel
 ```
 
