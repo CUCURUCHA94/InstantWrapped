@@ -130,7 +130,7 @@ def _asegurar_artista(cursor: Any, datos_artista: Dict[str, Any]) -> Optional[in
             VALUES (%s, %s)
             ON CONFLICT (nombre) DO NOTHING
         """, (uri, nombre))
-        # Otra transacción puede haber insertado un homónimo.
+        #Otra transacción puede haber insertado un homónimo.
         cursor.execute(por_nombre, (nombre,))
         fila = cursor.fetchone()
         if not fila:

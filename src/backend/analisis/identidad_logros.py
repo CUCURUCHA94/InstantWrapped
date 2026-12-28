@@ -9,7 +9,7 @@ from src.backend.analisis.estado_personal import RANURAS, _texto
 from src.backend.analisis.sesiones_personales import fecha_local
 
 
-# Catálogo y validación de reglas privadas
+## -- ## -- ## -- ## --| CATALOGO Y VALIDACION DE REGLAS PRIVADAS |-- ## -- ## -- ## -- ##
 _LIMITE_SIN_DURACION_MS = 30 * 60 * 1000
 CONJUNTOS = {'canciones', 'artistas', 'albumes', 'generos', 'origenes', 'decadas',
              'colaboraciones', 'dias', 'meses', 'anios', 'coincidencias_horarias'}
@@ -204,7 +204,7 @@ def catalogo_con_privados(privados: dict | None) -> dict:
     return catalogo
 
 
-# Tiempo de escucha y evaluación de logros avanzados
+## -- ## -- ## -- ## --| TIEMPO DE ESCUCHA Y LOGROS AVANZADOS |-- ## -- ## -- ## -- ##
 def _duracion_conocida(cancion: dict) -> int | None:
     duracion = cancion.get('duracion_ms')
     if isinstance(duracion, int) and not isinstance(duracion, bool) and duracion > 0:
@@ -375,7 +375,7 @@ def evaluar_avanzados(eventos, descripciones, zona, privados):
     return encontrados, {k: min(v, privados[k]['meta']) for k, v in progreso.items()}
 
 
-# Evaluación conjunta y presentación de resultados
+## -- ## -- ## -- ## --| EVALUACION CONJUNTA Y PRESENTACION DE RESULTADOS |-- ## -- ## -- ## -- ##
 def _registrar_album(album: dict, clave: str, dia: date, ediciones: dict,
                      pistas_album: dict, registrar) -> None:
     """Separa las pistas escuchadas por edición antes de completar un álbum."""

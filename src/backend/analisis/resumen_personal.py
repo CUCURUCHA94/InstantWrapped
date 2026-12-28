@@ -337,7 +337,7 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
             'cobertura_completa_del_historial': None}
 
 
-# Calendario y recuerdos musicales
+## -- ## -- ## -- ## --| CALENDARIO Y RECUERDOS MUSICALES |-- ## -- ## -- ## -- ##
 def _aniversario(anterior: date, actual: date) -> bool:
     """Traslada el 29 de febrero al 28 en años sin día bisiesto."""
     if anterior.year >= actual.year:

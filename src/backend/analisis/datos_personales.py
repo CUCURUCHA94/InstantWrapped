@@ -356,6 +356,14 @@ def incorporar_primeras_escuchas(eventos: list, descripciones: dict, zona) -> No
     primeras = {}
 
     def objetos(d: dict):
+        """Itera las entidades incluidas en una descripción.
+
+        Args:
+            d: Descripción de una pista, con sus créditos y álbum.
+
+        Returns:
+            Pares de tipo de entidad y sus datos.
+        """
         yield 'cancion', d['cancion']
         for artista in d['artistas']:
             yield 'artista', artista

@@ -229,7 +229,7 @@ class ClienteSpotify:
             try:
                 if not self.token or time.time() >= self.token_expires:
                     self._renovar_token()
-                # Espera si se alcanzó el límite por hora antes de la petición
+                #Espera si se alcanzó el límite por hora antes de la petición
                 self._esperar_si_limite_hora()
                 ahora_mono = time.monotonic()
                 pausa_minima = max(1.0, settings.SPOTIFY_PAUSA_S)

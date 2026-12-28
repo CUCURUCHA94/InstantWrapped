@@ -29,6 +29,7 @@ from src.backend.panel_web import (
     huella_catalogo_actual, ruta_panel,
 )
 
+## -- ## -- ## -- ## --| PRESENTACION DEL INFORME WEB |-- ## -- ## -- ## -- ##
 LIMITE = 15
 TIPOS = {'canciones': 'Canciones', 'artistas': 'Artistas', 'albumes': 'Álbumes'}
 PRESENTACION_FAMILIAS = {
@@ -474,6 +475,14 @@ def publicar():
     ruta.parent.mkdir(parents=True, exist_ok=True)
 
     def huella():
+        """Devuelve la huella del informe previo.
+
+        Args:
+            Esta función no recibe argumentos.
+
+        Returns:
+            Huella SHA-256 o None si el informe todavía no existe.
+        """
         return sha256(ruta.read_bytes()).hexdigest() if ruta.exists() else None
 
     anterior = huella()

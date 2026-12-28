@@ -557,8 +557,8 @@ def _obtener_analisis_periodo(cursor, rango: Tuple[date, date],
         f'{entidad}_{medida}': ranking(cursor, entidad, medida, limite_top, condicion, parametros)
         for entidad in ('canciones', 'artistas') for medida in ('reproducciones', 'tiempo_ms')
     }
-    # La vista de una canción no muestra rankings de álbumes y este JOIN puede
-    # agotar el tiempo de consulta para ventanas amplias.
+    #La vista de una canción no muestra rankings de álbumes y este JOIN puede
+    #agotar el tiempo de consulta para ventanas amplias.
     tops_albumes = (
         {'reproducciones': [], 'tiempo_ms': []}
         if filtros[1] is not None else _obtener_tops_albumes(

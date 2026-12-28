@@ -12,6 +12,7 @@ from src.backend.analisis.datos_personales import describir_canciones, obtener_d
 from src.backend.analisis.resumen_personal import obtener_rankings
 from src.backend.analisis.sesiones_personales import preparar, seleccionar
 
+## -- ## -- ## -- ## --| CONSULTAS DE TENDENCIAS POR INTERVALO |-- ## -- ## -- ## -- ##
 DURACIONES = frozenset({7, 30, 90, 365})
 CATEGORIAS = frozenset({'artistas', 'canciones', 'albumes'})
 

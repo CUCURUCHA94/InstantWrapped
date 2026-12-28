@@ -89,6 +89,14 @@ def analisis_general(
         limite_top: int = Query(default=5, ge=1, le=20)) -> Dict[str, Any]:
     """Devuelve el resumen general calculado por InstantWrapped."""
     def resumen():
+        """Combina las métricas globales con el panel autorizado.
+
+        Args:
+            Esta función no recibe argumentos.
+
+        Returns:
+            Resumen general y datos del panel disponible.
+        """
         datos = obtener_estadisticas_generales(limite_top=limite_top)
         if settings.IW_PANEL_WEB and CLIENTES_API:
             datos.update(respuesta_panel(datos))
@@ -190,6 +198,14 @@ def analisis_tendencias(
         raise HTTPException(status_code=404, detail='Tendencias privadas no disponibles.')
 
     def consultar():
+        """Carga tendencias privadas solo si hay un informe válido.
+
+        Args:
+            Esta función no recibe argumentos.
+
+        Returns:
+            Tendencias históricas o None si el panel no es válido.
+        """
         resumen = obtener_estadisticas_generales(limite_top=1)
         if not leer_panel(resumen):
             return None

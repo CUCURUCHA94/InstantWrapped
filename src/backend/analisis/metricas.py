@@ -5,7 +5,7 @@ from typing import Dict
 
 
 #----| Secuencia global antes de aplicar filtros de entidad o fecha
-# ts es el final. El inicio estimado de la segunda escucha determina la pausa.
+#ts es el final. El inicio estimado de la segunda escucha determina la pausa.
 SECUENCIA_SQL = """
     SELECT r.id_reproduccion, r.ts,
            COALESCE(vi.id_cancion_identidad, r.id_cancion) AS id_cancion,
@@ -75,7 +75,7 @@ def actividad_diaria(tiempo_ms: int, dias: int) -> Dict:
     return {'dias_activos': dias, 'media_diaria_ms': ratio(tiempo_ms, dias)}
 
 
-# Fragmentos internos fijos. Fechas, identificadores y límites viajan como parámetros.
+#Fragmentos internos fijos. Fechas, identificadores y límites viajan como parámetros.
 _RANKINGS = {
     'canciones': ('c.nombre', 'vi.id_cancion_identidad', """
         JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion

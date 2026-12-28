@@ -4,7 +4,7 @@ from typing import Any, Dict
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.metricas import COMPORTAMIENTO_SQL, ratio
 
-# Las consultas usan c para la canción y al para el lanzamiento local.
+#----| Consultas limitadas a lanzamientos confirmados por Spotify
 ALBUM_URI_SQL = """COALESCE(
     NULLIF(ps_album.respuesta #>> '{album,uri}', ''),
     'spotify:album:' || NULLIF(ps_album.respuesta #>> '{album,id}', ''))"""

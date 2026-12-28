@@ -159,6 +159,15 @@ def _ventanas_sesiones(eventos: list[Escucha], zona: ZoneInfo,
         dias.append((dia, e))
 
     def resumir(desde: date, fin: date) -> dict:
+        """Resume actividad y sesiones iniciadas en una ventana inclusiva.
+
+        Args:
+            desde: Primer día incluido en la ventana.
+            fin: Último día incluido en la ventana.
+
+        Returns:
+            Totales de actividad y sesiones de la ventana.
+        """
         filas = [(d, e) for d, e in dias if desde <= d <= fin]
         sesiones = {e.sesion for _, e in filas}
         return {'escuchas': len(filas), 'tiempo_ms': sum(e.ms for _, e in filas),

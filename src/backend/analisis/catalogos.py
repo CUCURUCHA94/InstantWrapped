@@ -6,6 +6,7 @@ from src.backend.analisis.albumes import (
     ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
 
+## -- ## -- ## -- ## --| CONSULTAS PAGINADAS DEL CATALOGO |-- ## -- ## -- ## -- ##
 
 def _patron(busqueda, limite, desplazamiento):
     if limite < 1 or desplazamiento < 0:

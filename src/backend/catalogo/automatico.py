@@ -634,6 +634,14 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
     ultimo_aviso = time.monotonic()
 
     def actualizar_vinculos():
+        """Refresca el lote local y conserva el progreso acumulado.
+
+        Args:
+            Esta función no recibe argumentos.
+
+        Returns:
+            True si el lote se actualizó; False si la base está ocupada.
+        """
         lote = _con_reconexion(lambda: _preparar(limite, id_artista),
                                'actualización de vínculos', progreso)
         if lote is None:

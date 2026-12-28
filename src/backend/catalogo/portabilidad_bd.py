@@ -14,6 +14,7 @@ from src.backend.catalogo.paquetes import (
 )
 from src.backend.conexdb import gestionar_conexion
 
+## -- ## -- ## -- ## --| SERIALIZACION Y VALIDACION DEL CATALOGO PORTATIL |-- ## -- ## -- ## -- ##
 _FORMATO_RELACIONES = 'instantwrapped-relaciones-catalogo'
 _CAMPOS_RELACIONES = {'formato', 'version', 'fecha', 'cantidad',
                       'relaciones', 'sha256'}
@@ -177,7 +178,7 @@ def exportar_catalogo(destino: Path) -> dict:
                 'relaciones': len(relaciones), 'archivos': exportados +
                 [str(ruta_relaciones), str(ruta_consultas)]}
     except Exception:
-        # La carpeta solo se creó cuando aún no existía. No toca archivos ajenos.
+        #La carpeta solo se creó cuando aún no existía. No toca archivos ajenos.
         for ruta in creados:
             if ruta.is_file() and not ruta.is_symlink():
                 ruta.unlink(missing_ok=True)
@@ -365,9 +366,9 @@ def instalar_directorio(origen: Path) -> dict:
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             for datos in paquetes:
-                # Las tablas no guardan el orden del archivo original. Al
-                # reserializar un módulo idéntico, la huella puede cambiar;
-                # compara el contenido antes de tratarlo como reutilización.
+                #Las tablas no guardan el orden del archivo original. Al
+                #reserializar un módulo idéntico, la huella puede cambiar;
+                #compara el contenido antes de tratarlo como reutilización.
                 cursor.execute("""
                     SELECT version, sha256 FROM catalogo.paquete
                     WHERE fuente = %s AND modulo = %s AND activo

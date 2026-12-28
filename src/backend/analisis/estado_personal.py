@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from src.backend.analisis.datos_personales import Escucha
 from src.backend.analisis.sesiones_personales import clave_cancion
 
+## -- ## -- ## -- ## --| ESTADO PRIVADO Y ESCRITURA ATOMICA |-- ## -- ## -- ## -- ##
 FORMATO = 'instantwrapped-personales-1'
 RANURAS = ('avatar', 'titulo', 'marco', 'fondo', 'color', 'insignia')
 INICIALES = {'avatar': 'nota', 'titulo': 'oyente', 'marco': 'sencillo',

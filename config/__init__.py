@@ -1,0 +1,1 @@
+"""Configuración general de InstantWrapped"""

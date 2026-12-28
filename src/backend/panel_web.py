@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from config.settings import settings
 from src.backend.conexdb import gestionar_conexion
 
+## -- ## -- ## -- ## --| CONTRATOS DEL INFORME WEB |-- ## -- ## -- ## -- ##
 MAX_BYTES = 1_500_000
 
 

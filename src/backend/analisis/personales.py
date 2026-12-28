@@ -106,7 +106,7 @@ def ultimo_resultado(bloque: str, estado: Path) -> dict:
     return {'estado': 'ultimo_coherente', 'resultado_guardado': datos['resultado']}
 
 
-# Ediciones y ciclos de escucha de álbumes
+## -- ## -- ## -- ## --| EDICIONES Y CICLOS DE ESCUCHA DE ALBUMES |-- ## -- ## -- ## -- ##
 def _prefijos(pistas: list[str]) -> list[int]:
     """Construye los prefijos para reconocer el orden sin reutilizar escuchas."""
     prefijos = [0] * len(pistas)
@@ -275,7 +275,7 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
             'nota_ciclos': 'Cada métrica consume escuchas sin reutilizarlas en sí misma.'}
 
 
-# Diversidad y procedencia musical
+## -- ## -- ## -- ## --| DIVERSIDAD Y PROCEDENCIA MUSICAL |-- ## -- ## -- ## -- ##
 def leer_jerarquia_generos(ruta: Path | None) -> dict:
     """Lee relaciones de género CC0 y rechaza ciclos o cadenas excesivas."""
     if ruta is None:
@@ -298,6 +298,14 @@ def leer_jerarquia_generos(ruta: Path | None) -> dict:
     pendientes, profundidades = set(), {}
 
     def profundidad(genero: str) -> int:
+        """Calcula la profundidad y rechaza ciclos o exceso de niveles.
+
+        Args:
+            genero: Identificador del género que se va a evaluar.
+
+        Returns:
+            Profundidad máxima de sus relaciones superiores.
+        """
         if genero in pendientes or len(pendientes) > 16:
             raise ValueError('La jerarquía contiene un ciclo o supera 16 niveles')
         if genero not in profundidades:
