@@ -24,7 +24,8 @@ from src.backend.spotify.spotify import (
     siguientes_pendientes,
 )
 from src.backend.spotify.spotify_guardado import aplicar_cache
-from src.backend.spotify.estado import LOCK_ENRIQUECIMIENTO, guardar_pausa
+from src.backend.spotify.estado import LOCK_ENRIQUECIMIENTO, guardar_pausa, obtener_pausa
+from src.backend.supervision import esperar_reanudacion
 
 
 #----| Variables importantes
@@ -474,6 +475,25 @@ def ejecutar_enriquecimiento(
     return codigo_salida
 
 
+def supervisar(limite_canciones=None, catalogo=False, esperar=None) -> int:
+    """Reanuda esperas con fecha y avisa por log si hace falta intervenir."""
+    supervisor_logger = logger_personalizado('SPOTIFY_SUPERVISOR', 'spotify.log')
+    while True:
+        codigo = ejecutar_enriquecimiento(limite_canciones, catalogo)
+        if codigo != 3:
+            if codigo not in (0, 130):
+                supervisor_logger.error('[REVISION_NECESARIA] --> código=%s', codigo)
+            return codigo
+        pausa = obtener_pausa()
+        if not pausa or pausa['reanudar_desde'] is None:
+            supervisor_logger.error(
+                '[REVISION_NECESARIA] --> acceso, credenciales o cuota sin fecha')
+            return codigo
+        if not esperar_reanudacion(pausa['reanudar_desde'], supervisor_logger,
+                                   esperar):
+            return 130
+
+
 def main() -> None:
     """Procesa los argumentos y ejecuta el enriquecimiento.
 
@@ -515,8 +535,6 @@ def main() -> None:
         print(f'Supervisor iniciado. PID: {proceso.pid}. Consulta logs/spotify.log.')
         return
     if argumentos.supervisar:
-        #Importación diferida para evitar dependencias circulares
-        from src.backend.spotify.supervisor import supervisar
         sys.exit(supervisar(argumentos.limite_canciones, argumentos.catalogo))
     sys.exit(ejecutar_enriquecimiento(
         argumentos.limite_canciones, argumentos.catalogo))

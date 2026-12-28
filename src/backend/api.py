@@ -23,9 +23,8 @@ from src.backend.contratos_api import (
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
-from src.backend.limites_api import limites_api
 from src.backend.panel_web import leer_panel, respuesta_panel
-from src.backend.seguridad_api import CLIENTES_API, requerir_permiso
+from src.backend.seguridad_api import CLIENTES_API, limites_api, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
 MAX_ENTERO_BD = 2**63 - 1

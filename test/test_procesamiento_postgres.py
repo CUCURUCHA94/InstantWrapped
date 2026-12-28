@@ -14,7 +14,7 @@ from psycopg2.extensions import parse_dsn
 import pytest
 from fastapi.testclient import TestClient
 
-from src.backend import api, conexdb, portabilidad, procesamiento, procesamiento_sql, seguridad_api
+from src.backend import api, conexdb, portabilidad, procesamiento, seguridad_api
 from src.backend import contratos_api
 
 pytestmark = pytest.mark.ejecucion_real
@@ -126,7 +126,7 @@ def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) 
     assert inicial['version'] == 1 and inicial['archivos_invalidos'] == 1
     assert inicial['eventos_insertados'] == 2
     with monkeypatch.context() as cambios:
-        cambios.setattr(procesamiento_sql, '_crear_fuente',
+        cambios.setattr(procesamiento, '_crear_fuente',
                         lambda *_: pytest.fail('Una pasada vacía no debe reconstruir la fuente'))
         assert ejecutar()['dias_actualizados'] == 0
     dias = procesamiento.resumen_publicado()['dias']
