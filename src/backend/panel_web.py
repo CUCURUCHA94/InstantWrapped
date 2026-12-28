@@ -104,6 +104,7 @@ class EvidenciaAnual(Modelo):
     dias_previos: int
     historial_previo_90_dias: bool
     historial_anterior_365_dias: bool
+    escuchas_de_canciones_antiguas: int | None = Field(default=None, ge=0)
 
 
 class PuntuacionPersonalidad(Modelo):

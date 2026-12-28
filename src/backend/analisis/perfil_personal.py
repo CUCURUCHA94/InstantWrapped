@@ -140,6 +140,9 @@ def construir_perfiles_anuales_web(historia: list, descripciones: dict,
             avisos.append('Para medir descubrimientos se necesitan 90 días previos, cinco escuchas válidas y tres días distintos.')
         if 'nostalgia' not in disponibles:
             avisos.append('Falta un año de historial anterior al corte para medir nostalgia.')
+        elif primera + timedelta(days=365) > inicio:
+            referencia = (primera + timedelta(days=365)).strftime('%d/%m/%Y')
+            avisos.append(f'Solo hay 365 días de referencia para nostalgia desde el {referencia}.')
         if not evidencia['artistas']:
             avisos.append('Faltan créditos de artista para medir fidelidad y diversidad.')
         if not evidencia['escuchas_validas']:
@@ -157,7 +160,8 @@ def construir_perfiles_anuales_web(historia: list, descripciones: dict,
             'disponibles': disponibles,
             'evidencia': {k: evidencia[k] for k in (
                 'escuchas_validas', 'dias_activos', 'dias_observables', 'escuchas_previas',
-                'dias_previos', 'historial_previo_90_dias', 'historial_anterior_365_dias')},
+                'dias_previos', 'historial_previo_90_dias', 'historial_anterior_365_dias',
+                'escuchas_de_canciones_antiguas')},
             'avisos': avisos,
             'hechos': [],
         })

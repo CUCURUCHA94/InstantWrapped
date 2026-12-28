@@ -36,3 +36,13 @@ def test_igual_frecuencia_distintos_gustos():
                     (.2, .14, .95, .7, 1, .06)]:
         resultados.add(puntuar(dict(zip(EJES, ejemplo)), set(EJES), 1)[0]['nombre'])
     assert resultados == {'Aventurero', 'En bucle', 'Archivista'}
+
+
+@pytest.mark.parametrize('disponibles', [set(EJES), set(EJES) - {'exploracion'}])
+def test_nostalgia_no_supera_doce_puntos(disponibles):
+    """La falta de exploración nunca aumenta el peso de nostalgia."""
+    valores = dict.fromkeys(EJES, .4)
+    base = puntuar({**valores, 'nostalgia': 0}, disponibles, .5)
+    altas = puntuar({**valores, 'nostalgia': 1}, disponibles, .5)
+    puntos = {p['nombre']: p['puntos'] for p in base}
+    assert max(abs(p['puntos'] - puntos[p['nombre']]) for p in altas) <= 12.001

@@ -32,7 +32,10 @@ mediante `--zona-origen`. Conviene conservar ambas al comparar resultados.
 Exploración mide la proporción de artistas descubiertos durante el periodo.
 Fidelidad mide el peso del artista más escuchado. Diversidad usa la distribución
 proporcional de artistas. Nostalgia mide las escuchas de canciones conocidas
-desde hace al menos 365 días. Constancia divide días activos entre días
+desde hace al menos 365 días. Cada reproducción válida cuenta una vez
+a partir de ese umbral. Una canción que escuchaste también el año pasado
+puede aportar una sola escucha o muchas. La pausa de 180 días solo se
+exige en los reencuentros del Calendario. Constancia divide días activos entre días
 observables y repetición usa los bucles de 1.4.
 Los favoritos calculados usan la estimación de 1.4. Los declarados son una
 lista independiente elegida por el propietario.
@@ -46,7 +49,7 @@ es una elección de diseño, sin entrenamiento sobre otros oyentes.
 
 | Personalidad | Exploración | Fidelidad | Diversidad | Nostalgia | Constancia | Repetición |
 |---|---:|---:|---:|---:|---:|---:|
-| Peso máximo con datos completos | 20 | 18 | 18 | 18 | 8 | 18 |
+| Peso máximo con datos completos | 20 | 20 | 20 | 12 | 8 | 20 |
 | Distancia máxima en puntos porcentuales | 80 | 55 | 50 | 65 | 100 | 35 |
 | Aventurero | 82 | 8 | 98 | 8 | 75 | 4 |
 | Coleccionista | 45 | 28 | 90 | 22 | 65 | 8 |
@@ -64,7 +67,7 @@ es una elección de diseño, sin entrenamiento sobre otros oyentes.
 Cada fila de personalidad indica objetivos en porcentaje. Cada eje aporta
 `peso × max(0, 1 − |porcentaje observado − objetivo| / distancia máxima)`.
 Por ejemplo, 7 % de repetición frente a un objetivo del 14 % aporta
-14,4 de 18 puntos. Se suman los componentes, se redondea a una décima
+16 de 20 puntos. Se suman los componentes, se redondea a una décima
 y se desempata por nombre. Los dos primeros puestos dan el perfil principal
 y secundario. El ranking de favoritos por afinidad sigue usando sus propios pesos.
 
@@ -78,8 +81,9 @@ Exploración requiere 90 días de historial anterior al periodo con al menos
 cinco escuchas válidas en tres días. En el perfil histórico se omite porque
 no hay un periodo anterior. Nostalgia exige un año de historial al cierre.
 Si falta un indicador se excluyen las personalidades que lo requieren
-y se distribuyen 92 puntos entre los demás ejes disponibles en proporción a
-su peso. Los 8 de constancia permanecen fijos.
+y se reparte su peso entre exploración, fidelidad, diversidad y repetición
+cuando estén disponibles. Constancia mantiene 8 puntos y nostalgia, cuando
+se puede medir, 12.
 
 El [catálogo](../src/backend/analisis/personalidades.py) define los objetivos,
 colores y requisitos. Para actualizar un panel anterior con la nueva fórmula,

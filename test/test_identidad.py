@@ -221,6 +221,24 @@ def test_anio_sin_muestra_y_comparacion_bisiesta():
     assert corto['comparacion']['cambios'] is None
 
 
+def test_nostalgia_cuenta_escuchas_desde_365_dias_con_o_sin_pausa():
+    """Un tema habitual aporta cada escucha elegible y un único regreso aporta una."""
+    inicio = date(2025, 1, 1)
+    hoy = inicio + timedelta(days=365)
+    eventos = [_evento(1, inicio, 1), _evento(2, inicio, 2),
+               _evento(3, hoy - timedelta(days=1), 1)]
+    eventos.extend(_evento(i, hoy, 1) for i in range(4, 9))
+    eventos.extend([_evento(9, hoy, 2), _evento(10, hoy, 3)])
+    canciones = _datos()
+    preparar(eventos, canciones)
+    descripciones = describir_canciones(canciones)
+    medidas = perfil_personal.calcular_indicadores(
+        eventos, descripciones, ZONA, hoy - timedelta(days=1), hoy)
+    assert medidas['evidencia']['escuchas_de_canciones_antiguas'] == 6
+    assert medidas['indicadores']['nostalgia'] == 6 / 8
+    assert len(resumir_calendario(eventos, descripciones, ZONA, hoy)[-1]['redescubrimientos']) == 1
+
+
 def test_calendario_y_capsula_aniversario_y_retorno():
     """El calendario conserva aniversarios y retornos sin datos futuros."""
     canciones = _datos()

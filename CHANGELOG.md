@@ -1,5 +1,14 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.1 · Personalidades musicales
+
+- La CLI y el informe anual comparten doce combinaciones de seis indicadores
+  y calculan su similitud de 0 a 100. Constancia aporta hasta 8 puntos
+  y nostalgia hasta 12. Se mantienen los rankings de afinidad.
+- El informe incluye puntuaciones, descripciones y colores opcionales.
+  Regenera el panel con `python -m src.backend.generar_panel` en la API
+  para actualizar informes existentes. Consulta [Identidad](docs/IDENTIDAD.md).
+
 ## v1.9.0 · Mi Wrapped y calendario
 
 - El calendario incluye sesiones diarias agregadas para TakeChi y conserva el

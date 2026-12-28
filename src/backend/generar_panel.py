@@ -86,12 +86,12 @@ ICONOS_EXTRAS = {
 }
 assert set(PRESENTACION_LOGROS) == set(CATALOGO)
 INDICADORES = {
-    'exploracion': ('Exploración', 'Artistas descubiertos dentro del periodo.'),
-    'fidelidad': ('Fidelidad', 'Peso del artista más escuchado, repartiendo los créditos.'),
-    'diversidad': ('Diversidad', 'Probabilidad de encontrar artistas distintos en dos escuchas.'),
-    'nostalgia': ('Nostalgia', 'Temas que ya conocías desde hacía al menos un año.'),
-    'constancia': ('Constancia', 'Días con escuchas válidas sobre los días observados.'),
-    'repeticion': ('Repetición', 'Escuchas consecutivas del mismo tema con ≤ 1 min de pausa.'),
+    'exploracion': ('Exploración', 'Porcentaje de artistas del periodo que escuchaste por primera vez.'),
+    'fidelidad': ('Fidelidad', 'Cuota del artista más escuchado. Las colaboraciones reparten su peso.'),
+    'diversidad': ('Diversidad', 'Cuanto más se reparte la escucha entre artistas, mayor es el índice.'),
+    'nostalgia': ('Nostalgia', 'Escuchas válidas al menos 365 días después de la primera del mismo tema. Cada una cuenta una vez, sin exigir una pausa.'),
+    'constancia': ('Constancia', 'Porcentaje de días observados con alguna escucha válida.'),
+    'repeticion': ('Repetición', 'Escuchas válidas que repiten la misma grabación sin otro tema entre medias y con un máximo de 60 segundos de pausa.'),
 }
 
 

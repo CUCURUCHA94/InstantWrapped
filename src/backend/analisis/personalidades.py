@@ -16,11 +16,11 @@ class Personalidad:
 # Las diferencias habituales en repetición son menores que en exploración.
 EJES = {
     'exploracion': (20, 80),
-    'fidelidad': (18, 55),
-    'diversidad': (18, 50),
-    'nostalgia': (18, 65),
+    'fidelidad': (20, 55),
+    'diversidad': (20, 50),
+    'nostalgia': (12, 65),
     'constancia': (8, 100),
-    'repeticion': (18, 35),
+    'repeticion': (20, 35),
 }
 
 CATALOGO = (
@@ -63,10 +63,11 @@ def puntuar(indicadores: dict, disponibles: set[str], constancia_ponderada: floa
     if not {'fidelidad', 'diversidad', 'repeticion', 'constancia'} <= disponibles:
         return []
     valores = {**indicadores, 'constancia': constancia_ponderada}
-    peso_habito = EJES['constancia'][0]
+    fijos = {'constancia', 'nostalgia'}
+    peso_fijo = sum(EJES[eje][0] for eje in fijos & disponibles)
     peso_resto = sum(peso for eje, (peso, _) in EJES.items()
-                     if eje in disponibles and eje != 'constancia')
-    factor = (100 - peso_habito) / peso_resto
+                     if eje in disponibles and eje not in fijos)
+    factor = (100 - peso_fijo) / peso_resto
     resultados = []
     for perfil in CATALOGO:
         if not disponibles.issuperset(perfil.requiere):
@@ -76,7 +77,7 @@ def puntuar(indicadores: dict, disponibles: set[str], constancia_ponderada: floa
             if eje in disponibles:
                 distancia = abs(100 * valores[eje] - objetivo)
                 similitud = max(0, 1 - distancia / escala)
-                puntos += similitud * peso * (1 if eje == 'constancia' else factor)
+                puntos += similitud * peso * (1 if eje in fijos else factor)
         resultados.append({'nombre': perfil.nombre, 'puntos': round(puntos, 1),
                            'descripcion': perfil.descripcion, 'color': perfil.color})
     return sorted(resultados, key=lambda p: (-p['puntos'], p['nombre']))
