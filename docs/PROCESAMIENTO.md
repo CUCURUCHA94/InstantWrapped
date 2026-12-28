@@ -76,4 +76,4 @@ docker compose exec api python -m src.backend.cli procesar ejecutar --panel
 La caché de Spotify se aplica localmente. El [catálogo abierto](CATALOGO.md)
 recalcula los vínculos con las canciones de destino. Si solo tienes una de las
 dos exportaciones, ejecuta las órdenes correspondientes. Ninguna sustituye una
-copia de seguridad de PostgreSQL.
+copia de seguridad de PostgreSQL; consulta [respaldo y restauración](INSTALACION.md#respaldo-y-restauracion).

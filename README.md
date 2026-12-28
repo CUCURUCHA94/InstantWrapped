@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.7.3**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.7.4**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
@@ -23,20 +23,26 @@ archivos privados ni paneles. No subas el `.env` ni los datos a Git.
 
 ## Inicio rápido con Docker Compose
 
-Necesitas Docker Compose v2 reciente y una base PostgreSQL accesible. El
-arranque no crea PostgreSQL ni ejecuta migraciones ni importa archivos.
+Necesitas Docker Compose v2 y una base PostgreSQL ya creada y accesible.
+InstantWrapped no instala PostgreSQL, crea la base ni ejecuta migraciones al
+arrancar. Si aún no tienes PostgreSQL, sigue primero la
+[guía oficial de instalación](https://www.postgresql.org/download/) para tu
+sistema operativo y después la [guía de primera instalación](docs/INSTALACION.md).
 
 1. Si todavía no hay un `.env`, copia [la plantilla](.env.example).
    En PowerShell ejecuta `if (!(Test-Path .env)) { Copy-Item .env.example .env }`.
-2. Elige la conexión. Si PostgreSQL está en otra pila Docker, usa el nombre
+2. Prepara la base y el usuario de PostgreSQL siguiendo la
+   [guía de instalación](docs/INSTALACION.md). El rol de la primera
+   inicialización debe poder crear los esquemas y objetos de InstantWrapped.
+3. Elige la conexión. Si PostgreSQL está en otra pila Docker, usa el nombre
    de su servicio como `DB_HOST`, su puerto interno y la red existente
    `IW_DB_NETWORK`. Por defecto se usa `postgres_dbnet`. Para PostgreSQL en
    el propio equipo usa `DB_HOST=host.docker.internal`, el puerto accesible
    desde Docker, `IW_DB_EXTERNA=false` e `IW_DB_NETWORK=instantwrapped_host`
    con un nombre de red libre. Dentro del contenedor, `localhost` es la API.
-3. Completa `DB_NAME`, `DB_USER` y `DB_PASSWORD`. Si ya tenías una instalación,
+4. Completa `DB_NAME`, `DB_USER` y `DB_PASSWORD`. Si ya tenías una instalación,
    revisa `DB_HOST` y `DB_PORT`. Antes Compose imponía `postgres_db:5432`.
-4. Configura los [tokens de lectura y salud](docs/API_PRIVADA.md#primera-instalación-con-docker).
+5. Configura los [tokens de lectura y salud](docs/API_PRIVADA.md#primera-instalación-con-docker).
    Activa `IW_PANEL_WEB=true` solo si todos los lectores del resumen pueden ver
    tu informe personal. Tras cambiar el entorno, vuelve a ejecutar `up`.
 
@@ -53,8 +59,8 @@ PostgreSQL solo tiene permiso de lectura, importa en el entorno de procesamiento
 
 ### Preparar datos
 
-**Solo en una base nueva y vacía**, con un usuario autorizado para crear
-esquemas, ejecuta `docker compose exec api python -m src.backend.cli init-db`.
+**Solo en una base nueva y vacía**, con el rol de inicialización preparado,
+ejecuta `docker compose exec api python -m src.backend.cli init-db`.
 En una instalación anterior, revisa las migraciones y haz una copia de seguridad
 antes de aplicar las pendientes. `procesar preparar` aplica las migraciones
 8 a 10 sobre las anteriores.
@@ -66,17 +72,14 @@ desde la última escritura y ejecuta lo siguiente.
 ```powershell
 docker compose exec api python -m src.backend.cli procesar ejecutar --panel
 docker compose exec api python -m src.backend.cli procesar estado
+docker compose exec api python -m src.backend.cli panel estado
 docker compose exec api python -m src.backend.cli general --top 5
 ```
 
 Si tu historial ya está procesado, `procesar ejecutar --panel` comprueba
 los cambios y actualiza el archivo `data/panel/musica-v1.json` cuando hace falta.
-`panel estado` muestra su vigencia.
-
-```powershell
-docker compose exec api python -m src.backend.cli procesar ejecutar --panel
-docker compose exec api python -m src.backend.cli panel estado
-```
+`panel estado` muestra su vigencia. El mismo comando sirve para una instalación
+nueva y para regenerar una copia obsoleta después de cambiar datos o catálogo.
 
 ### Abrir la web opcional
 
@@ -133,6 +136,7 @@ Añade cada comando a `docker compose exec api python -m src.backend.cli` o a
 
 | Tarea | Comando |
 | --- | --- |
+| [Instalación, PostgreSQL y copias](docs/INSTALACION.md) | requisitos, primer inicio, respaldo y restauración |
 | Resumen y comprobaciones | `general --top 5`, `calidad`, `panel estado` |
 | [Importación y archivos portátiles](docs/PROCESAMIENTO.md) | `procesar ejecutar --panel`, `exportar --vista-previa` |
 | [Catálogo abierto](docs/CATALOGO.md#exportar-e-importar-el-enriquecimiento-local) | `catalogo exportar`, `catalogo instalar-carpeta`, `catalogo enriquecer --solo-local` |

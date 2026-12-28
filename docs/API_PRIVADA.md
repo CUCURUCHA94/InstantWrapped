@@ -13,6 +13,10 @@ requiere las redes y el rol PostgreSQL indicados en la guía de TakeChi.
 
 ## Despliegue con Docker Compose
 
+La preparación de PostgreSQL, la conexión inicial y las copias de seguridad
+están en la [guía de instalación](INSTALACION.md). Este Compose privado también
+requiere una base y un rol ya preparados; no crea el servidor PostgreSQL.
+
 Desde la raíz de InstantWrapped, `docker-compose.private.yml` define la API
 completa. Usa el nombre del proyecto existente que muestre `docker compose ls`
 para evitar crear otro contenedor.
