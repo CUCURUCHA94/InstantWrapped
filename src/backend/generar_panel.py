@@ -1,7 +1,8 @@
 """Genera una proyección web sin identificadores ni escuchas individuales."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from itertools import groupby
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
@@ -25,7 +26,7 @@ from src.backend.analisis.sesiones_personales import (
     fecha_local, preparar, seleccionar,
 )
 from src.backend.panel_web import (
-    MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, origen_hash,
+    MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, SesionDia, origen_hash,
     huella_catalogo_actual, ruta_panel,
 )
 
@@ -398,6 +399,26 @@ def _logros(datos):
     ])
 
 
+def _sesiones_diarias(seleccion, zona, calendario):
+    """Usa los grupos de preparar y el día local de fin de cada escucha."""
+    por_fecha = {dia.fecha: dia for dia in calendario}
+    for fecha, eventos in groupby(seleccion, key=lambda e: fecha_local(e, zona)):
+        if fecha not in por_fecha:
+            continue
+        tramos = []
+        for _, grupo in groupby(eventos, key=lambda e: e.sesion):
+            filas = list(grupo)
+            inicio = (filas[0].instante.astimezone(timezone.utc)
+                      - timedelta(milliseconds=filas[0].ms)).astimezone(zona)
+            tramos.append(SesionDia(
+                inicio=inicio.strftime('%H:%M'), inicio_anterior=inicio.date() < fecha or None,
+                fin=filas[-1].instante.astimezone(zona).strftime('%H:%M'),
+                tiempo_ms=sum(e.ms for e in filas), escuchas_validas=sum(e.valido for e in filas),
+                pausas_ms=sum(e.pausa_ms or 0 for e in filas[1:]),
+                bucles=sum(e.bucle for e in filas)))
+        por_fecha[fecha].sesiones = tramos
+
+
 def construir_panel():
     """Una secuencia compartida para todos los bloques. Ninguna escritura en la BD."""
     zona = ZoneInfo(settings.ZONA_HORARIA)
@@ -428,6 +449,7 @@ def construir_panel():
         Dia(fecha=d['fecha'], tiempo_ms=d['tiempo_ms'], escuchas_validas=d['escuchas_validas'],
             artistas_nuevos=d['artistas_nuevos'], regresos=len(d['redescubrimientos']),
             record_tiempo_observado=d['record_tiempo_observado']) for d in dias[-3660:]]
+    _sesiones_diarias(seleccion, zona, calendario)
     meses = [fila(f"{x['anio']}-{x['mes']:02d}", x['escuchas_validas'], 'numero',
                   dato('Tiempo', x['tiempo_ms'], 'ms'), dato('Días activos', x['dias_activos']),
                   dato('Artistas nuevos', x['artistas_nuevos']),
@@ -469,6 +491,23 @@ def construir_panel():
         ])
 
 
+def _serializar_panel(panel):
+    """Si falta espacio, conserva los días completos más recientes con detalle."""
+    contenido = panel.model_dump_json(exclude_none=True).encode('utf-8')
+    exceso = len(contenido) - MAX_BYTES
+    if exceso <= 0:
+        return contenido
+    for dia in panel.calendario:
+        if dia.sesiones is None:
+            continue
+        previo = len(dia.model_dump_json(exclude_none=True))
+        dia.sesiones = None
+        exceso -= previo - len(dia.model_dump_json(exclude_none=True))
+        if exceso <= 0:
+            break
+    return panel.model_dump_json(exclude_none=True).encode('utf-8')
+
+
 def publicar():
     """Reemplaza el informe de forma atómica si su versión anterior no ha cambiado."""
     ruta = ruta_panel()
@@ -503,7 +542,7 @@ def publicar():
         'origen_hash': origen_hash(),
         'catalogo_hash': catalogo_hash,
     })
-    contenido = panel.model_dump_json(exclude_none=True).encode('utf-8')
+    contenido = _serializar_panel(panel)
     if len(contenido) > MAX_BYTES:
         raise ValueError('El informe supera el tamaño admitido.')
     panel_validado = PanelMusical.model_validate_json(contenido)

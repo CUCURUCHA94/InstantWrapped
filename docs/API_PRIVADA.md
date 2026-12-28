@@ -199,6 +199,13 @@ por sentido. Los máximos mensuales se preparan por separado para cada categorí
 y conservan hasta 100 filas; los primeros artistas registrados también conservan
 hasta 100. Las fechas del resumen y `limite_top` no modifican este informe. El
 calendario diario conserva hasta 3660 días y la actividad mensual hasta 100 meses.
+El campo opcional `calendario[].sesiones` resume cada tramo del día con hora
+local de inicio estimada y fin, tiempo musical, pausas, escuchas válidas y
+bucles. Cada escucha se atribuye al día en que acaba. Si el informe supera el
+límite, se omite primero el detalle de sesiones de los días más antiguos.
+Quienes tengan acceso al panel podrán ver las franjas horarias de escucha.
+La extensión `docker-compose.local.yml` monta `data/panel-local` para la
+API de desarrollo. La miniweb conserva `data/panel` para su propia base.
 
 Las tarjetas de logro usan `familia`, `nivel`, `clase`, `icono` y, para un
 especial ya obtenido, una `figura` de la lista cerrada de símbolos SVG locales.

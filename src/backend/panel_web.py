@@ -68,6 +68,17 @@ class Seccion(Modelo):
     series: list[Serie] = Field(min_length=1, max_length=48)
 
 
+class SesionDia(Modelo):
+    """Tramo diario de una sesión sin pistas, dispositivos ni identificadores."""
+    inicio: str = Field(pattern=r'^(?:[01]\d|2[0-3]):[0-5]\d$')
+    fin: str = Field(pattern=r'^(?:[01]\d|2[0-3]):[0-5]\d$')
+    inicio_anterior: bool | None = None
+    tiempo_ms: int = Field(gt=0)
+    escuchas_validas: int = Field(ge=0)
+    pausas_ms: int = Field(ge=0)
+    bucles: int = Field(ge=0)
+
+
 class Dia(Modelo):
     """Actividad diaria agregada para el calendario."""
     fecha: date
@@ -76,6 +87,7 @@ class Dia(Modelo):
     artistas_nuevos: int
     record_tiempo_observado: bool
     regresos: int
+    sesiones: list[SesionDia] | None = Field(default=None, max_length=300)
 
 
 IndicadorAnual = Literal['exploracion', 'fidelidad', 'diversidad', 'nostalgia',

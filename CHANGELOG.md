@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.0 · Mi Wrapped y calendario
+
+- El calendario incluye sesiones diarias agregadas para TakeChi y conserva el
+  límite del informe omitiendo los detalles más antiguos cuando sea necesario.
+- El entorno de desarrollo usa un panel independiente de la miniweb.
+
 ## v1.8.1 · Consultas de análisis compartidas
 
 - Las fichas y los análisis por periodo comparten los cálculos de artistas,

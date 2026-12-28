@@ -49,6 +49,12 @@ def test_publicacion_agregada(informe):
     assert 'exploracion' not in datos['perfiles_anuales'][0]['disponibles']
     assert datos['calendario'][0]['tiempo_ms'] == 120000
     assert datos['calendario'][0]['escuchas_validas'] == 2
+    sesiones = datos['calendario'][0]['sesiones']
+    assert len(sesiones) == 1
+    assert sesiones[0]['tiempo_ms'] == 120000
+    assert sesiones[0]['escuchas_validas'] == 2
+    assert sesiones[0]['pausas_ms'] == 0
+    assert sesiones[0]['bucles'] == 1
     assert datos['destacados'][0]['valor'] == 2
     assert 'origen_hash' not in datos and 'catalogo_hash' not in datos
     cobertura = datos['secciones'][0]['series'][2]
@@ -62,6 +68,30 @@ def test_publicacion_agregada(informe):
         'rango_disponible': {'desde': date(2026, 1, 6), 'hasta': date(2026, 1, 6)},
     })
     assert estado['estado'] == 'listo' and estado['verificacion'] == 'comprobada'
+
+
+def test_sesiones_cruzan_medianoche_y_respetan_el_limite(informe, monkeypatch):
+    """Se conserva cada total diario, aunque el informe omita franjas antiguas."""
+    panel = panel_web.PanelMusical.model_validate_json(informe.read_bytes())
+    dia = panel.calendario[0]
+    panel.calendario.append(dia.model_copy(update={'fecha': date(2026, 1, 7)}))
+    eventos = [
+        Escucha(i, datetime.fromisoformat(instante), 1, 60000,
+                'privada', False, 'playbtn', 'trackdone', True, valido=True, sesion=grupo)
+        for i, (instante, grupo) in enumerate([
+            ('2026-01-06T23:59:30+00:00', 1), ('2026-01-07T00:00:30+00:00', 1),
+            ('2026-01-07T00:10:30+00:00', 2)])]
+    generar_panel._sesiones_diarias(eventos, timezone.utc, panel.calendario)
+    assert len(dia.sesiones) == 1
+    tramos = panel.calendario[1].sesiones
+    assert len(tramos) == 2 and tramos[0].inicio_anterior
+    assert tramos[0].inicio == '23:59' and tramos[0].fin == '00:00'
+    assert sum(t.tiempo_ms for t in tramos) == 120000
+    monkeypatch.setattr(generar_panel, 'MAX_BYTES', len(generar_panel._serializar_panel(panel))-1)
+    salida = json.loads(generar_panel._serializar_panel(panel))
+    assert 'sesiones' not in salida['calendario'][0]
+    assert salida['calendario'][0]['tiempo_ms'] == dia.tiempo_ms
+    assert len(salida['calendario'][1]['sesiones']) == 2
 
 
 def test_fechas_de_fila_se_normalizan_antes_del_contrato():
