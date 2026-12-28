@@ -633,15 +633,21 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
     hechas = cambios = 0
     estado_final = 'local' if solo_local or not contacto else 'procesado'
     ultimo_aviso = time.monotonic()
+
+    def actualizar_vinculos():
+        lote = _con_reconexion(lambda: _preparar(limite, id_artista),
+                               'actualización de vínculos', progreso)
+        if lote is None:
+            return False
+        _sumar_local(local, lote)
+        return True
+
     if contacto and not solo_local:
         while max_peticiones is None or hechas < max_peticiones:
             if cambios >= _LOTE_VINCULOS:
-                lote = _con_reconexion(lambda: _preparar(limite, id_artista),
-                                       'actualización de vínculos', progreso)
-                if lote is None:
+                if not actualizar_vinculos():
                     estado_final = 'ocupado'
                     break
-                _sumar_local(local, lote)
                 cambios = 0
             paso = _con_reconexion(lambda: _procesar_paso(id_artista, contacto),
                                     'trabajo de catálogo', progreso)
@@ -650,12 +656,9 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
                 break
             if paso['estado'] == 'sin_trabajo':
                 if cambios:
-                    lote = _con_reconexion(lambda: _preparar(limite, id_artista),
-                                           'actualización de vínculos', progreso)
-                    if lote is None:
+                    if not actualizar_vinculos():
                         estado_final = 'ocupado'
                         break
-                    _sumar_local(local, lote)
                     cambios = 0
                     continue
                 futuro = paso['proximo']
@@ -677,13 +680,8 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
             if progreso and ahora - ultimo_aviso >= 10:
                 progreso(f'Trabajos procesados {hechas}. Última etapa {paso["tipo"]}.')
                 ultimo_aviso = ahora
-        if cambios and estado_final != 'ocupado':
-            lote = _con_reconexion(lambda: _preparar(limite, id_artista),
-                                   'actualización de vínculos', progreso)
-            if lote is not None:
-                _sumar_local(local, lote)
-            else:
-                estado_final = 'ocupado'
+        if cambios and estado_final != 'ocupado' and not actualizar_vinculos():
+            estado_final = 'ocupado'
     resumen = _con_reconexion(estado_trabajos, 'resumen', progreso)
     return {'estado': estado_final, 'local': local, 'trabajos_procesados': hechas,
             'requiere_contacto': not contacto and not solo_local, 'cola': resumen}

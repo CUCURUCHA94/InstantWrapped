@@ -106,20 +106,12 @@ def _instalar(cursor, datos: dict, invalidar: bool = True) -> dict:
     """, (fuente, modulo, version, datos['licencia'], datos['fecha'],
           datos['sha256'], datos['cantidad']))
     nuevo = cursor.fetchone()[0]
-    filas = ((nuevo, ficha.get('qid', ficha['mbid']), ficha['mbid'], Json(ficha))
-             for ficha in datos['registros'])
-    execute_values(cursor, """
-        INSERT INTO catalogo.registro (id_paquete, identificador, mbid, datos)
-        VALUES %s
-    """, filas, page_size=500)
-    cursor.execute("""
-        SELECT COUNT(*)::BIGINT FROM catalogo.registro r
-        WHERE r.id_paquete = %s
-    """, (nuevo, ))
-    if cursor.fetchone()[0] != datos['cantidad']:
-        raise ValueError('Instalación incompleta')
-    if fuente == 'musicbrainz' and invalidar:
-        _invalidar_vinculos(cursor, modulo, nuevo)
+    if datos['formato'] == 2:
+        _guardar_entidades(cursor, datos)
+    else:
+        _guardar_registros(cursor, datos, nuevo)
+        if fuente == 'musicbrainz' and invalidar:
+            _invalidar_vinculos(cursor, modulo, nuevo)
     cursor.execute("""
         UPDATE catalogo.paquete SET activo = FALSE
         WHERE fuente = %s AND modulo = %s AND activo
@@ -136,34 +128,28 @@ def instalar_paquete(ruta: Path) -> dict:
         datos = verificar_paquete(archivo.read(MAX_BYTES + 1))
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            if datos['formato'] == 2:
-                return _instalar_entidades(cursor, datos)
             return _instalar(cursor, datos)
 
 
-def _instalar_entidades(cursor, datos: dict) -> dict:
-    """Activa una versión completa de un módulo de entidades."""
-    _bloquear(cursor)
+def _guardar_registros(cursor, datos: dict, nuevo: int) -> None:
+    """Comprueba que se han guardado todos los registros antes de activar."""
+    filas = ((nuevo, ficha.get('qid', ficha['mbid']), ficha['mbid'], Json(ficha))
+             for ficha in datos['registros'])
+    execute_values(cursor, """
+        INSERT INTO catalogo.registro (id_paquete, identificador, mbid, datos)
+        VALUES %s
+    """, filas, page_size=500)
+    cursor.execute("""
+        SELECT COUNT(*)::BIGINT FROM catalogo.registro r
+        WHERE r.id_paquete = %s
+    """, (nuevo, ))
+    if cursor.fetchone()[0] != datos['cantidad']:
+        raise ValueError('Instalación incompleta')
+
+
+def _guardar_entidades(cursor, datos: dict) -> None:
+    """Sustituye las entidades vigentes dentro de la transacción del paquete."""
     fuente, modulo, version = datos['fuente'], datos['modulo'], datos['version']
-    resultado = {'fuente': fuente, 'modulo': modulo, 'version': version}
-    cursor.execute("""
-        SELECT version, sha256 FROM catalogo.paquete
-        WHERE fuente = %s AND modulo = %s AND activo
-    """, (fuente, modulo))
-    anterior = cursor.fetchone()
-    if anterior:
-        if anterior == (version, datos['sha256']):
-            return {**resultado, 'estado': 'vigente'}
-        if anterior[0] >= version:
-            raise ValueError('Versión antigua o reutilizada con otros datos')
-    cursor.execute("""
-        INSERT INTO catalogo.paquete
-            (fuente, modulo, version, licencia, fecha, sha256, cantidad)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-        RETURNING id_paquete
-    """, (fuente, modulo, version, datos['licencia'], datos['fecha'],
-          datos['sha256'], datos['cantidad']))
-    cursor.fetchone()
     cursor.execute("""
         UPDATE catalogo.entidad SET vigente = FALSE
         WHERE fuente = %s AND modulo = %s AND vigente
@@ -176,15 +162,6 @@ def _instalar_entidades(cursor, datos: dict) -> dict:
             (fuente, tipo, mbid, modulo, version, identificador, datos, licencia, fecha)
         VALUES %s
     """, filas, page_size=500)
-    cursor.execute("""
-        UPDATE catalogo.paquete SET activo = FALSE
-        WHERE fuente = %s AND modulo = %s AND activo
-    """, (fuente, modulo))
-    cursor.execute("""
-        UPDATE catalogo.paquete SET activo = TRUE
-        WHERE fuente = %s AND modulo = %s AND version = %s
-    """, (fuente, modulo, version))
-    return {**resultado, 'estado': 'instalado'}
 
 
 #----| Consulta sin historial ni acceso a proveedores

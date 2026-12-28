@@ -33,6 +33,36 @@ def _agente(contacto: str) -> str:
     return f'InstantWrapped/1.3.0 ({validar_contacto(contacto)})'
 
 
+def _reservar_turno(conexion, cursor, fuente: str) -> dict | None:
+    """Persiste el turno antes de contactar al proveedor, incluso si se interrumpe."""
+    cursor.execute('SELECT pg_try_advisory_lock(%s)',
+                   (_BLOQUEOS[fuente], ))
+    if not cursor.fetchone()[0]:
+        return {'estado': 'ocupado'}
+    cursor.execute("""
+        SELECT t.reanudar_desde FROM catalogo.pausa t
+        WHERE t.fuente = %s AND t.reanudar_desde > clock_timestamp()
+    """, (fuente, ))
+    pausa = cursor.fetchone()
+    if pausa:
+        return {'estado': 'pausa', 'reanudar_desde': pausa[0]}
+    _guardar_espera(cursor, fuente, 1.1)
+    conexion.commit()
+    return None
+
+
+def _error_proveedor(cursor, fuente: str, respuesta: httpx.Response) -> dict:
+    """Conserva las pausas y comunica únicamente el estado HTTP."""
+    codigo = respuesta.status_code
+    if codigo in (429, 503):
+        plazo = obtener_espera(respuesta.headers.get('Retry-After'))
+        hasta = _guardar_espera(cursor, fuente, plazo or 60)
+        return {'estado': 'pausa', 'reanudar_desde': hasta}
+    if codigo == 404:
+        return {'estado': 'no_existe'}
+    return {'estado': 'error', 'codigo': codigo, 'reintentar': codigo >= 500}
+
+
 def pedir_json(fuente: str, url: str, contacto: str) -> dict:
     """Consulta un servicio con turnos persistentes y errores saneados."""
     from urllib.parse import urlsplit
@@ -48,35 +78,16 @@ def pedir_json(fuente: str, url: str, contacto: str) -> dict:
     agente = _agente(contacto)
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
-            cursor.execute('SELECT pg_try_advisory_lock(%s)',
-                           (_BLOQUEOS[fuente], ))
-            if not cursor.fetchone()[0]:
-                return {'estado': 'ocupado'}
-            cursor.execute("""
-                SELECT t.reanudar_desde FROM catalogo.pausa t
-                WHERE t.fuente = %s AND t.reanudar_desde > clock_timestamp()
-            """, (fuente, ))
-            pausa = cursor.fetchone()
-            if pausa:
-                return {'estado': 'pausa', 'reanudar_desde': pausa[0]}
-            _guardar_espera(cursor, fuente, 1.1)
-            conexion.commit()
+            espera = _reservar_turno(conexion, cursor, fuente)
+            if espera:
+                return espera
             try:
                 datos = json.loads(obtener_json(url, agente, 4 * 1024 * 1024))
                 if not isinstance(datos, dict):
                     raise ValueError('Respuesta inválida')
                 return {'estado': 'ok', 'datos': datos}
             except httpx.HTTPStatusError as error:
-                codigo = error.response.status_code
-                if codigo in (429, 503):
-                    plazo = obtener_espera(error.response.headers.get(
-                        'Retry-After'))
-                    hasta = _guardar_espera(cursor, fuente, plazo or 60)
-                    return {'estado': 'pausa', 'reanudar_desde': hasta}
-                if codigo == 404:
-                    return {'estado': 'no_existe'}
-                return {'estado': 'error', 'codigo': codigo,
-                        'reintentar': codigo >= 500}
+                return _error_proveedor(cursor, fuente, error.response)
             except httpx.HTTPError:
                 return {'estado': 'error', 'reintentar': True}
             except (ValueError, UnicodeError):
@@ -143,32 +154,13 @@ def _intentar(fuente: str, identidad: str, contacto: str,
             local = _obtener_local(cursor, fuente, identidad)
             if local:
                 return local
-            cursor.execute('SELECT pg_try_advisory_lock(%s)',
-                           (_BLOQUEOS[fuente], ))
-            if not cursor.fetchone()[0]:
-                return {'estado': 'ocupado'}
-            cursor.execute("""
-                SELECT t.reanudar_desde FROM catalogo.pausa t
-                WHERE t.fuente = %s AND t.reanudar_desde > clock_timestamp()
-            """, (fuente, ))
-            pausa = cursor.fetchone()
-            if pausa:
-                return {'estado': 'pausa', 'reanudar_desde': pausa[0]}
-            #Reservar el turno también ante una interrupción de la petición.
-            _guardar_espera(cursor, fuente, 1.1)
-            conexion.commit()
+            espera = _reservar_turno(conexion, cursor, fuente)
+            if espera:
+                return espera
             try:
                 paquete = _solicitar(fuente, identidad, contacto)
             except httpx.HTTPStatusError as error:
-                respuesta = error.response
-                if respuesta.status_code in (429, 503):
-                    plazo = obtener_espera(respuesta.headers.get('Retry-After'))
-                    hasta = _guardar_espera(cursor, fuente, plazo or 60)
-                    return {'estado': 'pausa', 'reanudar_desde': hasta}
-                if respuesta.status_code == 404:
-                    return {'estado': 'no_existe'}
-                return {'estado': 'error', 'codigo': respuesta.status_code,
-                        'reintentar': respuesta.status_code >= 500}
+                return _error_proveedor(cursor, fuente, error.response)
             except httpx.HTTPError:
                 return {'estado': 'error', 'reintentar': True}
             except (ValueError, KeyError, TypeError):

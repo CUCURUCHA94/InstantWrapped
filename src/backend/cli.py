@@ -448,20 +448,13 @@ def _fecha_iso(valor: str) -> date:
 
 #----| Catálogo opcional y separado de los comandos históricos
 def _crear_modulo(args: argparse.Namespace) -> dict:
-    """Convierte una selección pública JSONL en un módulo redistribuible."""
+    """Convierte una selección JSONL en un módulo del formato solicitado."""
     with args.origen.open(encoding='utf-8') as archivo:
-        entidades = (json.loads(linea) for linea in archivo)
-        contenido = crear_paquete(args.fuente, args.modulo, args.version,
-                                    entidades)
-    return guardar_paquete(args.destino, contenido)
-
-
-def _crear_modulo_entidades(args: argparse.Namespace) -> dict:
-    """Proyecta entidades públicas relacionadas a un módulo verificable."""
-    with args.origen.open(encoding='utf-8') as archivo:
-        entidades = (json.loads(linea) for linea in archivo)
-        contenido = crear_entidades(args.fuente, args.tipo, args.modulo,
-                                    args.version, entidades)
+        filas = (json.loads(linea) for linea in archivo)
+        if args.accion == 'crear-entidades':
+            contenido = crear_entidades(args.fuente, args.tipo, args.modulo, args.version, filas)
+        else:
+            contenido = crear_paquete(args.fuente, args.modulo, args.version, filas)
     return guardar_paquete(args.destino, contenido)
 
 
@@ -479,33 +472,20 @@ def _consultar_ficha(args: argparse.Namespace) -> dict:
     return consultar_cancion(args.id_cancion)
 
 
-def _exportar_catalogo_db(args: argparse.Namespace) -> dict:
-    return exportar_catalogo(args.destino)
-
-
-def _instalar_catalogo_db(args: argparse.Namespace) -> dict:
-    return instalar_directorio(args.directorio)
-
-
 def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     """Registra las operaciones explícitas de catálogo de la CLI."""
     acciones = parser.add_subparsers(dest='accion', required=True)
     crear = acciones.add_parser('crear', help='Convierte entidades JSONL CC0.')
-    crear.add_argument('fuente', choices=FUENTES)
-    crear.add_argument('origen', type=Path)
-    crear.add_argument('destino', type=Path)
-    crear.add_argument('--modulo', required=True)
-    crear.add_argument('--version', type=_entero_positivo, required=True)
-    crear.set_defaults(operacion=_crear_modulo)
-
     entidades = acciones.add_parser('crear-entidades', help='Crea un módulo de entidades.')
-    entidades.add_argument('fuente', choices=FUENTES)
-    entidades.add_argument('tipo', choices=('artista', 'grabacion', 'obra', 'edicion'))
-    entidades.add_argument('origen', type=Path)
-    entidades.add_argument('destino', type=Path)
-    entidades.add_argument('--modulo', required=True)
-    entidades.add_argument('--version', type=_entero_positivo, required=True)
-    entidades.set_defaults(operacion=_crear_modulo_entidades)
+    for accion in (crear, entidades):
+        accion.add_argument('fuente', choices=FUENTES)
+        if accion is entidades:
+            accion.add_argument('tipo', choices=('artista', 'grabacion', 'obra', 'edicion'))
+        accion.add_argument('origen', type=Path)
+        accion.add_argument('destino', type=Path)
+        accion.add_argument('--modulo', required=True)
+        accion.add_argument('--version', type=_entero_positivo, required=True)
+        accion.set_defaults(operacion=_crear_modulo)
 
     descargar = acciones.add_parser('descargar', help='Descarga por HTTPS.')
     descargar.add_argument('url')
@@ -560,11 +540,11 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     exportar = acciones.add_parser(
         'exportar', help='Exporta módulos CC0 activos a una carpeta nueva.')
     exportar.add_argument('--destino', type=Path, required=True)
-    exportar.set_defaults(operacion=_exportar_catalogo_db)
+    exportar.set_defaults(operacion=lambda a: exportar_catalogo(a.destino))
     importar = acciones.add_parser(
         'instalar-carpeta', help='Instala una exportación completa validada.')
     importar.add_argument('directorio', type=Path)
-    importar.set_defaults(operacion=_instalar_catalogo_db)
+    importar.set_defaults(operacion=lambda a: instalar_directorio(a.directorio))
 
     remoto = acciones.add_parser(
         'obtener', help='Consulta por ID público en red solo si falta en local.')
@@ -883,6 +863,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error('--ultimo usa el periodo y las listas guardados.')
 
     despacho = {
+        'catalogo': comando_catalogo,
         'init-db': comando_init_db,
         'spotify-estado': comando_spotify_estado,
         'spotify-reanudar-pausa': comando_spotify_reanudar_pausa,
@@ -904,10 +885,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     try:
-        if args.comando == 'catalogo':
-            return comando_catalogo(args)
-        funcion = despacho[args.comando]
-        resultado = funcion(args)
+        resultado = despacho[args.comando](args)
         return resultado if isinstance(resultado, int) else 0
     except KeyboardInterrupt:
         if args.comando == 'procesar':

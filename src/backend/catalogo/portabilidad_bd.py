@@ -7,7 +7,7 @@ from uuid import UUID
 
 from psycopg2.extras import Json, execute_values
 
-from src.backend.catalogo.almacen import _instalar, _instalar_entidades
+from src.backend.catalogo.almacen import _instalar
 from src.backend.catalogo.paquetes import (
     MAX_BYTES, _codificar, _sin_duplicados, verificar_paquete,
 )
@@ -419,10 +419,7 @@ def instalar_directorio(origen: Path) -> dict:
                             'fuente': datos['fuente'], 'modulo': datos['modulo'],
                             'version': datos['version'], 'estado': 'vigente'})
                         continue
-                if datos['formato'] == 2:
-                    resultados.append(_instalar_entidades(cursor, datos))
-                else:
-                    resultados.append(_instalar(cursor, datos))
+                resultados.append(_instalar(cursor, datos))
             if relaciones:
                 execute_values(cursor, """
                     INSERT INTO catalogo.edicion_grabacion
