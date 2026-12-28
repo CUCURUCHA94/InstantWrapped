@@ -184,6 +184,27 @@ def test_perfil_historico_y_compartir_no_exponen_futuro():
     assert perfil['arquetipo_principal'] and perfil['arquetipo_secundario']
 
 
+def test_favoritos_del_perfil_solo_usan_tiempos_positivos():
+    """Una escucha sin tiempo no impide generar favoritos ni cambia la afinidad."""
+    eventos, descripciones, canciones = _preparados()
+    corte = date(2024, 3, 5)
+
+    def favoritos():
+        perfil = perfil_personal.construir_perfil(eventos, descripciones, ZONA, corte,
+                                                 2024, identidad_vacia())
+        return perfil['favoritos_calculados']
+
+    anteriores = favoritos()
+    assert anteriores['canciones']
+    for i, ms in enumerate((None, 0, -1), start=1):
+        evento = _evento(100 + i, date(2024, 3, 2 + i), i)
+        evento.ms, evento.salto = ms, True
+        eventos.append(evento)
+    calidad = preparar(eventos, canciones)
+    assert [calidad[k] for k in ('nulos', 'ceros', 'negativos')] == [1, 1, 1]
+    assert favoritos() == anteriores
+
+
 def test_anio_sin_muestra_y_comparacion_bisiesta():
     """Los periodos escasos evitan arquetipos y ajustan el 29 de febrero."""
     eventos, descripciones, _ = _preparados()

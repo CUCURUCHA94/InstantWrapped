@@ -23,7 +23,7 @@ from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
 )
 from src.backend.analisis.resumen_personal import obtener_rankings
-from src.backend.analisis.sesiones_personales import fecha_local, preparar
+from src.backend.analisis.sesiones_personales import fecha_local, preparar, seleccionar
 
 ARQUETIPOS = {'exploracion': 'Explorador', 'fidelidad': 'Fiel', 'diversidad': 'Ecléctico',
               'nostalgia': 'Nostálgico', 'constancia': 'Constante', 'repeticion': 'Repetidor'}
@@ -216,7 +216,7 @@ def construir_perfil(historia: list, descripciones: dict, zona, fecha: date,
     """Construye un perfil y compara indicadores con el periodo anterior."""
     desde, hasta = _periodo(anio, fecha)
     historia = [e for e in historia if fecha_local(e, zona) <= hasta]
-    seleccion = [e for e in historia if desde is None or fecha_local(e, zona) >= desde]
+    seleccion = seleccionar(historia, desde, zona)
     medidas = calcular_indicadores(historia, descripciones, zona, desde, hasta)
     arquetipos = _arquetipos(medidas)
     if anio:
