@@ -16,7 +16,7 @@ La guía de [identidad musical](docs/IDENTIDAD.md) explica los perfiles, logros 
 
 ## Procesamiento local y exportación
 
-La versión 1.7.1 incorpora Mi Wrapped con perfiles anuales, favoritos, tendencias,
+La versión 1.7.2 reorganiza el backend y conserva Mi Wrapped con perfiles anuales, favoritos, tendencias,
 calendario y logros, además de consultas de álbumes desde TakeChi. Conserva el
 procesamiento recuperable, los agregados diarios y los archivos
 portátiles con distintos niveles de detalle. Consulta la

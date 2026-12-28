@@ -1,5 +1,18 @@
 # Historial de cambios de InstantWrapped
 
+## v1.7.2 · Refactorización del backend
+
+- Se agrupan las consultas comunes y se reúnen el catálogo de logros,
+  las reglas privadas y su evaluación en un módulo. El backend pasa de
+  59 a 43 archivos Python. Cambian rutas internas de importación.
+- Las fichas y los resúmenes cuentan como finalizadas las reproducciones
+  con `trackdone` sin salto marcado. Los bucles en fichas exigen una pausa
+  máxima de 60 segundos y tiempo reproducido disponible.
+- Mi Wrapped conserva el umbral del 90 % con duración conocida. Los favoritos
+  del perfil suman solo tiempos positivos. La API lee y valida una sola
+  copia del panel por petición.
+- Se mantienen los comandos de la CLI y el formato de la API v1.
+
 ## v1.7.1 · Explorar datos y perfil anual
 
 - TakeChi puede consultar álbumes confirmados por Spotify, ver sus estadísticas
