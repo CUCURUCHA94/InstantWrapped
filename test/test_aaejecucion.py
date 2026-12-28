@@ -52,10 +52,6 @@ def test_ejecucion_completa_real() -> None:
     datos_artista: dict = {}
     tiempo_artista: float = 0.0
     if id_artista_prueba is not None:
-        args_artista: list[str] = [
-            'artista', '--id', str(id_artista_prueba), '--top', '5'
-        ]
-        assert cli.main(args_artista) == 0
         inicio_artista = time.perf_counter()
         datos_artista = obtener_estadisticas_artistas(
             id_artista_prueba, limite_top=5
@@ -76,8 +72,6 @@ def test_ejecucion_completa_real() -> None:
     datos_cancion: dict = {}
     tiempo_cancion: float = 0.0
     if id_cancion_prueba is not None:
-        args_cancion: list[str] = ['cancion', '--id', str(id_cancion_prueba)]
-        assert cli.main(args_cancion) == 0
         inicio_cancion = time.perf_counter()
         datos_cancion = obtener_estadisticas_cancion(id_cancion_prueba)
         tiempo_cancion = time.perf_counter() - inicio_cancion

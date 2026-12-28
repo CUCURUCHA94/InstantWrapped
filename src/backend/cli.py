@@ -1,4 +1,4 @@
-"""Lanza comandos desde la consola para probar el funcionamiento manualmente"""
+"""Administra InstantWrapped y consulta resultados locales desde la terminal."""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 import argparse
@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 #--| Mis imports
+from src.backend import __version__
 from src.backend.catalogo.almacen import (
     consultar_grabacion, instalar_paquete, obtener_estado,
 )
@@ -27,10 +28,6 @@ from src.backend.catalogo.paquetes import (
 from src.backend.catalogo.remoto import obtener_entidad
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_estadisticas_generales
-from src.backend.analisis.artistas import obtener_estadisticas_artistas
-from src.backend.analisis.canciones import obtener_estadisticas_cancion
-from src.backend.analisis.temporal import obtener_estadisticas_temporales
-from src.backend.analisis.catalogos import listar_artistas, listar_canciones
 from src.backend.analisis.personales import (
     BLOQUES, obtener_estadisticas_personales, ultimo_resultado,
 )
@@ -50,149 +47,13 @@ from config.settings import settings
 cli_logger = logger_personalizado('CLI', 'cli.log')
 
 
-#----| Formateo de milisegundos legible en consola
 def formatear_ms(ms: float | int) -> str:
-    """Convierte milisegundos a formato legible 'Xd Yh Zm Ss'.
-
-    Args:
-        ms (float | int): Cantidad de milisegundos.
-    Returns:
-        str: Texto legible de duración.
-    """
+    """Presenta la duración sin redondear segundos incompletos."""
+    dias, resto = divmod(int(abs(ms) // 1000), 86400)
+    horas, resto = divmod(resto, 3600)
+    minutos, segundos = divmod(resto, 60)
     signo = '-' if ms < 0 else ''
-    total_seg: int = int(abs(ms) // 1000)
-    dias: int = total_seg // 86400
-    horas: int = (total_seg % 86400) // 3600
-    minutos: int = (total_seg % 3600) // 60
-    segundos: int = total_seg % 60
     return f'{signo}{dias}d {horas}h {minutos}m {segundos}s'
-
-
-def _imprimir_actividad(datos: dict) -> None:
-    """Muestra el tiempo medio por día activo y el mes destacado si existe."""
-    actividad = datos.get('actividad', {})
-    if 'media_diaria_ms' in actividad:
-        print(f"Media por día activo    : "
-              f"{formatear_ms(actividad['media_diaria_ms'])}")
-        print(f"Días activos            : {actividad['dias_activos']}")
-    mes = actividad.get('mes_mayor_tiempo')
-    if mes:
-        print(f"Mes con mayor tiempo    : {mes['periodo']} | "
-              f"{formatear_ms(mes['tiempo_ms'])}")
-
-
-#----| Impresión en terminal del diccionario de estadísticas generales
-def imprimir_estadisticas_generales(limite_top: int = 5) -> None:
-    """Obtiene e imprime en consola las estadísticas generales.
-
-    Args:
-        limite_top (int): Número de elementos a mostrar en cada top.
-    """
-    datos = obtener_estadisticas_generales(limite_top=limite_top)
-    totales = datos['totales']
-    tiempos = datos['tiempos_ms']
-    tops = datos['tops']
-    momentos = datos['momentos']
-    patrones = datos['patrones']
-
-    print('\n=== TOTALES GENERALES ===')
-    print(f"Reproducciones totales : {totales['reproducciones']}")
-    print(f"Canciones distintas     : {totales['canciones_distintas']}")
-    print(f"Artistas distintos     : {totales['artistas_distintos']}")
-    print(f"Álbumes distintos      : {totales['albumes_distintos']}")
-    print(f"Porcentaje de repetición: {totales['porcentaje_bucle']}%")
-
-    print('\n=== TIEMPO DE ESCUCHA ===')
-    print(f"Tiempo total           : {formatear_ms(tiempos['total'])}")
-    print(f"Duración promedio      : {formatear_ms(tiempos['promedio'])}")
-    print(f"Duración máxima        : {formatear_ms(tiempos['maximo'])}")
-    print(f"Duración mínima        : {formatear_ms(tiempos['minimo'])}")
-    _imprimir_actividad(datos)
-
-    print(f"\n=== TOP {limite_top} CANCIONES (TIEMPO) ===")
-    for idx, (nombre, ms) in enumerate(tops['canciones_tiempo'], 1):
-        print(f'  {idx}. {nombre} - {formatear_ms(ms)}')
-
-    print(f"\n=== TOP {limite_top} CANCIONES (REPRODUCCIONES) ===")
-    for idx, (nombre, rep) in enumerate(tops['canciones_reproducciones'], 1):
-        print(f'  {idx}. {nombre} - {rep} rep')
-
-    print(f"\n=== TOP {limite_top} ARTISTAS (TIEMPO) ===")
-    for idx, (nombre, ms) in enumerate(tops['artistas_tiempo'], 1):
-        print(f'  {idx}. {nombre} - {formatear_ms(ms)}')
-
-    print('\n=== MOMENTOS PREFERIDOS ===')
-    print(f"Hora más escuchada     : {momentos['hora_mas_escuchada']}h")
-    print(f"Día de la semana top   : {momentos['dia_semana_mas_escuchado']}")
-    print(f"Mes más activo         : {momentos['mes_mas_activo']}")
-    print(
-        f"Fin de semana / Semana : {momentos['finde']} / {momentos['entre_semana']}"
-    )
-
-    print('\n=== PATRONES DE REPRODUCCIÓN ===')
-    for plataforma, count in patrones['plataformas']:
-        print(f'  - {plataforma}: {count}')
-    print(f"Shuffle activado       : {patrones['shuffle']}")
-    print(f"Canciones saltadas     : {patrones['skipped']}")
-    print(f"Modo incógnito         : {patrones['incognito']}\n")
-
-
-#----| Impresión en terminal del diccionario de estadísticas por artista
-def imprimir_estadisticas_artista(id_artista: int, limite_top: int = 5) -> None:
-    """Obtiene e imprime en consola las estadísticas de un artista concreto.
-
-    Args:
-        id_artista (str): Identificador del artista.
-        limite_top (int): Número de canciones en el ranking top.
-    """
-    datos = obtener_estadisticas_artistas(id_artista=id_artista, limite_top=limite_top)
-    if not datos:
-        print(f"\nNo se encontraron datos para el artista con ID: '{id_artista}'\n")
-        return
-
-    art = datos['artista']
-    totales = datos['totales']
-    tiempos = datos['tiempos_ms']
-    tops = datos['tops']
-    patrones = datos['patrones']
-    cobertura = datos['cobertura_catalogo']
-
-    print(f"\n=== ESTADÍSTICAS DEL ARTISTA: {art['nombre']} ({art['id']}) ===")
-    print(f"Reproducciones totales  : {totales['reproducciones']}")
-    print(f" % sobre repros globales: {totales['porcentaje_escucha_reproducciones']}%")
-    print(f" % sobre tiempo global  : {totales['porcentaje_escucha_tiempo']}%")
-    print(f"Canciones distintas     : {totales['canciones_distintas']} (Principales: {totales['canciones_principales']}, Colabs: {totales['colaboraciones']})")
-    print(f"Ratio de repetición     : {totales['ratio_repeticion']}")
-
-    print('\n=== TIEMPOS DE ESCUCHA ===')
-    print(f"Tiempo total            : {formatear_ms(tiempos['total'])}")
-    print(f"Duración promedio       : {formatear_ms(tiempos['promedio'])}")
-    print(f"Duración máxima         : {formatear_ms(tiempos['maximo'])}")
-    print(f"Duración mínima         : {formatear_ms(tiempos['minimo'])}")
-    _imprimir_actividad(datos)
-
-    print('\n=== DESTACADOS (TOPS) ===')
-    top_c = tops['cancion_mas_escuchada']
-    if top_c['nombre']:
-        print(f"Canción top             : {top_c['nombre']} ({top_c['reproducciones']} rep | {formatear_ms(top_c['tiempo_ms'])} | Dominación: {top_c['dominacion_porcentaje']}%)")
-    top_a = tops['album_mas_escuchado']
-    if top_a['nombre']:
-        print(f"Álbum top               : {top_a['nombre']} ({top_a['reproducciones']} rep | {formatear_ms(top_a['tiempo_ms'])})")
-
-    print(f"\n=== TOP {limite_top} CANCIONES DEL ARTISTA ===")
-    columnas = ('nombre', 'reproducciones', 'tiempo_ms', 'bucles', 'saltos')
-    for idx, fila in enumerate(tops['ranking_canciones'], 1):
-        datos = dict(zip(columnas, fila))
-        print(f'  {idx}. {datos["nombre"]} - {datos["reproducciones"]} rep ({formatear_ms(datos["tiempo_ms"])} | {datos["bucles"]} bucles | {datos["saltos"]} saltos)')
-
-    print('\n=== PATRONES DE ESCUCHA ===')
-    print(f"Saltos totales          : {patrones['saltos_totales']} (Tasa de saltos: {patrones['tasa_saltos']}%)")
-    print(f"Finalizaciones          : {patrones['finalizaciones_totales']} (Tasa de finalización: {patrones['tasa_finalizacion']}%)")
-    print(f"Modo incógnito          : {patrones['incognito_totales']}")
-
-    print('\n=== COBERTURA DEL CATÁLOGO ===')
-    print(f"Cobertura total         : {cobertura['canciones_historial_escuchadas']}/{cobertura['canciones_historial_total']} canciones ({cobertura['porcentaje_cobertura_total']}%)")
-    print(f"Cobertura artista pcpal : {cobertura['canciones_principal_escuchadas']}/{cobertura['canciones_principal_total']} canciones ({cobertura['porcentaje_cobertura_principal']}%\n)")
 
 
 #----| Comandos CLI
@@ -271,62 +132,20 @@ def comando_pipeline(args: argparse.Namespace) -> None:
 
 
 def comando_general(args: argparse.Namespace) -> None:
-    """Muestra estadísticas generales desde analisis."""
-    imprimir_estadisticas_generales(limite_top=args.top)
-
-
-def comando_artista(args: argparse.Namespace) -> None:
-    """Muestra estadísticas por artista desde analisis."""
-    imprimir_estadisticas_artista(id_artista=args.id, limite_top=args.top)
-
-
-#----| Impresión en terminal del diccionario de estadísticas por canción
-def imprimir_estadisticas_cancion(id_cancion: int) -> None:
-    """Obtiene e imprime en consola las estadísticas de una canción concreta.
-
-    Args:
-        id_cancion: Identificador de la canción.
-    """
-    datos = obtener_estadisticas_cancion(id_cancion=id_cancion)
-    if not datos:
-        print(f"\nNo se encontraron datos para la canción con ID: '{id_cancion}'\n")
-        return
-
-    can = datos['cancion']
-    art = datos['artistas']
-    alb = datos['album']
+    """Resume el historial y sus favoritos por tiempo de escucha."""
+    datos = obtener_estadisticas_generales(limite_top=args.top)
     totales = datos['totales']
-    tiempos = datos['tiempos_ms']
-    mes = datos['mes_mas_escuchado']
-    pat = datos['patrones']
-
-    print(f"\n=== ESTADÍSTICAS DE LA CANCIÓN: {can['nombre']} ({can['id']}) ===")
-    print(f"Artista principal      : {can['artista_principal']}")
-    print(f"Total artistas         : {art['total_artistas']}")
-    print(f"Pertenece a álbum      : {'Sí' if alb['pertenece_a_album'] else 'No'}")
-    print(f"Reproducciones         : {totales['reproducciones']}")
-    print(f"Días distintos         : {totales['dias_distintos']}")
-    print(f"Media diaria (rep)     : {totales['media_diaria_reproducciones']}")
-    print(f"Racha máxima (días)    : {totales['racha_maxima_dias']}")
-    print(f"Veces en bucle         : {totales['veces_en_bucle']}")
-    print(f"Tiempo total           : {formatear_ms(tiempos['total'])}")
-    print(f"Duración promedio      : {formatear_ms(tiempos['promedio'])}")
-    print(f"Duración máxima        : {formatear_ms(tiempos['maximo'])}")
-    print(f"Duración mínima        : {formatear_ms(tiempos['minimo'])}")
-    print(f"Media por día activo   : {formatear_ms(tiempos['media_diaria'])}")
-    print(
-        f"Mes más escuchado      : {mes['nombre_mes']} {mes['anio']} "
-        f"({mes['reproducciones']} rep)"
-    )
-    print(
-        f"Saltos / Finalizadas   : {pat['tasa_saltos']}% / "
-        f"{pat['tasa_finalizacion']}%\n"
-    )
-
-
-def comando_cancion(args: argparse.Namespace) -> None:
-    """Muestra estadísticas por canción desde analisis."""
-    imprimir_estadisticas_cancion(id_cancion=args.id)
+    print(f"{totales['reproducciones']} reproducciones · "
+          f"{formatear_ms(datos['tiempos_ms']['total'])}")
+    print(f"{totales['canciones_distintas']} canciones · "
+          f"{totales['artistas_distintos']} artistas · "
+          f"{totales['albumes_distintos']} álbumes")
+    for tipo in ('canciones', 'artistas'):
+        filas = datos['tops'][tipo + '_tiempo']
+        if filas:
+            print(f"Top {tipo} por tiempo")
+            for puesto, (nombre, ms) in enumerate(filas, 1):
+                print(f"  {puesto}. {nombre} · {formatear_ms(ms)}")
 
 
 def _entero_positivo(valor: str) -> int:
@@ -338,52 +157,11 @@ def _entero_positivo(valor: str) -> int:
 
 
 def _entero_no_negativo(valor: str) -> int:
-    """Valida un desplazamiento."""
+    """Valida un entero mayor o igual que cero."""
     numero = int(valor)
     if numero < 0:
         raise argparse.ArgumentTypeError('Debe ser cero o mayor')
     return numero
-
-
-def comando_temporal(args: argparse.Namespace) -> None:
-    """Muestra el análisis del intervalo seleccionado."""
-    datos = obtener_estadisticas_temporales(
-        desde=args.desde, hasta=args.hasta, granularidad=args.granularidad,
-        id_artista=args.id_artista, id_cancion=args.id_cancion,
-        limite_top=args.top)
-    print(f"Reproducciones: {datos['totales']['reproducciones']}")
-    print(f"Tiempo total: {formatear_ms(datos['tiempos_ms']['total'])}")
-    tiempos = datos['tiempos_ms']
-    print(f"Duración promedio: {formatear_ms(tiempos.get('promedio', 0))}")
-    print(f"Duración máxima: {formatear_ms(tiempos.get('maximo', 0))}")
-    print(f"Duración mínima: {formatear_ms(tiempos.get('minimo', 0))}")
-    _imprimir_actividad(datos)
-    for fila in datos['serie_temporal']:
-        print(f"{fila['periodo']} | {fila['reproducciones']} | "
-              f"{formatear_ms(fila['tiempo_ms'])}")
-    artista = datos.get('artista')
-    if artista:
-        tops = artista['tops']
-        cancion = tops['cancion_mas_escuchada']
-        album = tops['album_mas_escuchado']
-        print(f"\nCanción top: {cancion['nombre']} | "
-              f"{formatear_ms(cancion['tiempo_ms'])}")
-        print(f"Álbum top: {album['nombre']} | "
-              f"{formatear_ms(album['tiempo_ms'])}")
-        for nombre, rep, ms, bucles, saltos in tops['ranking_canciones']:
-            print(f"{nombre} | {rep} rep | {formatear_ms(ms)} | "
-                  f"{bucles} bucles | {saltos} saltos")
-
-
-def comando_buscar(args: argparse.Namespace) -> None:
-    """Busca artistas o canciones con paginación."""
-    listar = listar_artistas if args.tipo == 'artistas' else listar_canciones
-    datos = listar(args.texto, args.limite, args.desplazamiento)
-    for fila in datos['items']:
-        artista = fila.get('artista_principal')
-        detalle = f' | {artista}' if artista else ''
-        print(f"{fila['id']} | {fila['nombre']}{detalle}")
-    print(f"Total: {datos['total']}")
 
 
 def comando_calidad(_args: argparse.Namespace) -> None:
@@ -715,7 +493,11 @@ def comando_exportar(args: argparse.Namespace) -> None:
 #----| Parser principal de argumentos
 def construir_parser() -> argparse.ArgumentParser:
     """Crea y configura el parser principal del CLI."""
-    parser = argparse.ArgumentParser(description='CLI de InstantWrapped.')
+    parser = argparse.ArgumentParser(
+        description='Administra tu historial de InstantWrapped.',
+        epilog='Usa TakeChi para buscar, consultar fichas y comparar periodos.',
+    )
+    parser.add_argument('--version', action='version', version=f'InstantWrapped {__version__}')
     subparsers = parser.add_subparsers(dest='comando', required=True)
 
     subparsers.add_parser(
@@ -761,48 +543,12 @@ def construir_parser() -> argparse.ArgumentParser:
                         action='store_true',
                         help='No mueve archivos a PROC_DIR.')
 
-    p_gen = subparsers.add_parser('general',
-                                    help='Muestra estadísticas generales.')
-    p_gen.add_argument('--top',
-                        type=_entero_positivo,
-                        default=5,
-                        help='Límite de elementos en los tops.')
-
-    p_art = subparsers.add_parser('artista',
-                                    help='Muestra estadísticas por artista.')
-    p_art.add_argument('--id',
-                        type=_entero_positivo,
-                        required=True,
-                        help='ID del artista en el esquema analisis.')
-    p_art.add_argument('--top',
-                        type=_entero_positivo,
-                        default=5,
-                        help='Límite de elementos en los tops.')
-
-    p_can = subparsers.add_parser('cancion',
-                                    help='Muestra estadísticas por canción.')
-    p_can.add_argument('--id',
-                        type=_entero_positivo,
-                        required=True,
-                        help='ID de la canción en el esquema analisis.')
-
-    p_tem = subparsers.add_parser('temporal', help='Analiza un intervalo.')
-    p_tem.add_argument('--desde', type=_fecha_iso)
-    p_tem.add_argument('--hasta', type=_fecha_iso)
-    p_tem.add_argument('--granularidad', choices=('dia', 'mes'), default='mes')
-    grupo = p_tem.add_mutually_exclusive_group()
-    grupo.add_argument('--id-artista', type=_entero_positivo)
-    grupo.add_argument('--id-cancion', type=_entero_positivo)
-    p_tem.add_argument('--top', type=_entero_positivo, default=10)
-
-    p_bus = subparsers.add_parser('buscar', help='Busca en el catálogo local.')
-    p_bus.add_argument('tipo', choices=('artistas', 'canciones'))
-    p_bus.add_argument('texto')
-    p_bus.add_argument('--limite', type=_entero_positivo, default=50)
-    p_bus.add_argument('--desplazamiento', type=_entero_no_negativo, default=0)
+    general = subparsers.add_parser('general', help='Resume escuchas y favoritos por tiempo.')
+    general.add_argument('--top', type=_entero_positivo, default=5,
+                         help='Máximo de canciones y artistas por lista (5 por defecto).')
     subparsers.add_parser('calidad', help='Diagnostica datos locales.')
     personales = subparsers.add_parser(
-        'personales', help='Calcula estadísticas personales de la versión 1.4.')
+        'personales', help='Calcula bloques JSON con filtros y reglas locales.')
     personales.add_argument('bloque', choices=BLOQUES)
     personales.add_argument('--desde', type=_fecha_iso)
     personales.add_argument('--hasta', type=_fecha_iso)
@@ -837,15 +583,6 @@ def main(argv: list[str] | None = None) -> int:
     """Punto de entrada principal del CLI."""
     parser = construir_parser()
     args = parser.parse_args(argv)
-    if args.comando == 'temporal':
-        if args.desde and args.hasta and args.desde > args.hasta:
-            parser.error('La fecha inicial debe preceder a la final.')
-        if args.granularidad == 'dia' and not (args.desde and args.hasta):
-            parser.error('La serie diaria requiere ambas fechas.')
-        if args.desde and args.hasta:
-            dias = (args.hasta - args.desde).days
-            if dias > (365 if args.granularidad == 'dia' else 366 * 20):
-                parser.error('El intervalo supera el límite de la granularidad.')
     if args.comando == 'personales':
         if args.desde and args.hasta and args.desde > args.hasta:
             parser.error('La fecha inicial debe preceder a la final.')
@@ -870,10 +607,6 @@ def main(argv: list[str] | None = None) -> int:
         'transformar': comando_transformar,
         'pipeline': comando_pipeline,
         'general': comando_general,
-        'artista': comando_artista,
-        'cancion': comando_cancion,
-        'temporal': comando_temporal,
-        'buscar': comando_buscar,
         'calidad': comando_calidad,
         'personales': comando_personales,
         'identidad': comando_identidad,

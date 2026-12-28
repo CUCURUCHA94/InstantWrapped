@@ -2,7 +2,6 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from unittest.mock import patch
-from datetime import date
 import json
 from pathlib import Path
 #--| Terceros
@@ -29,39 +28,20 @@ def test_cli_calidad_y_tiempos(capsys):
     assert '0d 0h 14m 48s' in salida
 
 
-@pytest.mark.parametrize('argumentos', [
-    ['temporal', '--desde', '2025-02-02', '--hasta', '2025-02-01'],
-    ['temporal', '--granularidad', 'dia'],
-    ['temporal', '--id-artista', '1', '--id-cancion', '2'],
-])
-def test_cli_rechaza_intervalos_invalidos(argumentos):
-    """Valida el intervalo antes de consultar."""
+@pytest.mark.parametrize('comando', ['artista', 'cancion', 'temporal', 'buscar'])
+def test_consultas_trasladadas_a_takechi(comando, capsys):
+    """Las consultas de pantalla ya no son subcomandos ni aparecen en el uso."""
     with pytest.raises(SystemExit) as error:
-        cli.main(argumentos)
+        cli.main([comando])
     assert error.value.code == 2
-
-
-def test_cli_temporal_y_busqueda(capsys):
-    """Transmite fechas y paginación a los análisis locales."""
-    with patch.object(cli, 'obtener_estadisticas_temporales', return_value={
-            'totales': {'reproducciones': 2}, 'tiempos_ms': {'total': 1000},
-            'serie_temporal': []}) as temporal:
-        assert cli.main(['temporal', '--desde', '2025-01-01',
-                         '--id-artista', '3']) == 0
-    temporal.assert_called_once_with(desde=date(2025, 1, 1), hasta=None,
-                                     granularidad='mes', id_artista=3,
-                                     id_cancion=None, limite_top=10)
-    with patch.object(cli, 'listar_canciones', return_value={
-            'items': [{'id': 1, 'nombre': 'A'}], 'total': 1}) as buscar:
-        assert cli.main(['buscar', 'canciones', 'A']) == 0
-    buscar.assert_called_once_with('A', 50, 0)
-    assert 'Total: 1' in capsys.readouterr().out
+    assert comando not in capsys.readouterr().err.split('}', 1)[0].split('{')[-1].split(',')
 
 
 @pytest.mark.parametrize('argumentos', [
-    ['artista', '--id', '0'], ['cancion', '--id', '-1'],
     ['importar', '--lote', '0'], ['general', '--top', '0'],
-    ['buscar', 'artistas', 'A', '--desplazamiento', '-1'],
+    ['procesar', 'ejecutar', '--estabilidad', '-1'],
+    ['personales', 'rankings', '--limite', '0'],
+    ['catalogo', 'ficha', '--id-cancion', '0'],
 ])
 def test_cli_rechaza_limites_invalidos(argumentos):
     """Rechaza identificadores y límites inválidos antes de consultar."""
@@ -85,11 +65,29 @@ def test_cli_importar(sin_mover: bool, capsys: pytest.CaptureFixture) -> None:
 
 
 #----| Consulta general
-def test_cli_general() -> None:
-    """Respeta el límite solicitado al presentar el resumen."""
-    with patch('src.backend.cli.imprimir_estadisticas_generales') as imprimir:
+def test_cli_general(capsys):
+    """Mantiene el límite de la consulta y muestra un resumen breve."""
+    datos = {
+        'totales': {'reproducciones': 11, 'canciones_distintas': 4,
+                    'artistas_distintos': 2, 'albumes_distintos': 3},
+        'tiempos_ms': {'total': 65000},
+        'tops': {'canciones_tiempo': [('Sol', 5000)], 'artistas_tiempo': [('Luz', 60000)]},
+    }
+    with patch.object(cli, 'obtener_estadisticas_generales', return_value=datos) as consultar:
         assert cli.main(['general', '--top', '7']) == 0
-    imprimir.assert_called_once_with(limite_top=7)
+    consultar.assert_called_once_with(limite_top=7)
+    assert capsys.readouterr().out.splitlines() == [
+        '11 reproducciones · 0d 0h 1m 5s', '4 canciones · 2 artistas · 3 álbumes',
+        'Top canciones por tiempo', '  1. Sol · 0d 0h 0m 5s',
+        'Top artistas por tiempo', '  1. Luz · 0d 0h 1m 0s',
+    ]
+
+
+def test_cli_version(capsys):
+    with pytest.raises(SystemExit) as salida:
+        cli.main(['--version'])
+    assert salida.value.code == 0
+    assert capsys.readouterr().out.strip() == f'InstantWrapped {cli.__version__}'
 
 
 #----| Transformación y orden del proceso
@@ -105,7 +103,7 @@ def test_cli_pipeline() -> None:
 #----| Error controlado
 def test_cli_error(capsys: pytest.CaptureFixture) -> None:
     """Devuelve un código de error cuando falla la operación."""
-    with patch('src.backend.cli.imprimir_estadisticas_generales',
+    with patch('src.backend.cli.obtener_estadisticas_generales',
                side_effect=ValueError('fallo simulado')):
         assert cli.main(['general']) == 1
     assert 'Error en CLI' in capsys.readouterr().err
