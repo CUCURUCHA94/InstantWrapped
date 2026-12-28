@@ -15,7 +15,7 @@ from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.identidades import _normalizar, enriquecer
 from src.backend.catalogo.remoto import (
-    obtener_entidad, pedir_json, validar_contacto,
+    obtener_ediciones, obtener_entidad, obtener_proyeccion, pedir_json, validar_contacto,
 )
 from src.backend.conexdb import gestionar_conexion
 from src.backend.logs import logger_personalizado
@@ -328,11 +328,10 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
         return obtener_entidad('musicbrainz', clave, contacto,
                                diferir_invalidacion=True)
     if tipo == 'ediciones':
-        return entidades.obtener_ediciones(cursor, clave,
-                                           parametros.get('offset', 0), contacto)
+        return obtener_ediciones(cursor, clave, parametros.get('offset', 0), contacto)
     if tipo == 'entidad_musicbrainz':
-        return entidades.obtener(cursor, 'musicbrainz',
-                                parametros['tipo_entidad'], clave, contacto)
+        return obtener_proyeccion(cursor, 'musicbrainz',
+                                  parametros['tipo_entidad'], clave, contacto)
     if tipo == 'wikidata':
         tipo_entidad = parametros['tipo_entidad']
         if entidades.disponible(cursor, 'wikidata', tipo_entidad, clave):
@@ -350,8 +349,8 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
             return respuesta
         return _elegir_qid(respuesta['datos'])
     if tipo == 'entidad_wikidata':
-        return entidades.obtener(cursor, 'wikidata', parametros['tipo_entidad'],
-                                 clave, contacto, parametros['qid'])
+        return obtener_proyeccion(cursor, 'wikidata', parametros['tipo_entidad'],
+                                  clave, contacto, parametros['qid'])
     raise ValueError('Tipo de trabajo desconocido')
 
 

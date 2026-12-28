@@ -11,11 +11,13 @@ from urllib.parse import urlsplit
 #--| Terceros
 import httpx
 #--| Mis imports
+from src.backend.catalogo import entidades
 from src.backend.catalogo.fuentes import FUENTES, proyectar, validar_registro
 
 MAX_BYTES = 16 * 1024 * 1024
 _CAMPOS = {'formato', 'fuente', 'licencia', 'fecha', 'modulo', 'version',
            'cantidad', 'registros'}
+_CAMPOS_ENTIDADES = _CAMPOS | {'tipo'}
 
 
 #----| Representación estable para verificar el manifiesto y los datos juntos
@@ -23,6 +25,15 @@ def _codificar(datos: dict) -> bytes:
     """Serializa de forma determinista sin depender de la plataforma."""
     return json.dumps(datos, ensure_ascii=False, sort_keys=True,
                       separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+
+def _codificar_paquete(datos: dict, error_tamano: str) -> bytes:
+    """Incluye la huella y comprueba el tamaño final de ambos formatos."""
+    datos['sha256'] = sha256(_codificar(datos)).hexdigest()
+    contenido = _codificar(datos)
+    if len(contenido) > MAX_BYTES:
+        raise ValueError(error_tamano)
+    return contenido
 
 
 def _sin_duplicados(pares: list) -> dict:
@@ -75,11 +86,62 @@ def crear_paquete(fuente: str, modulo: str, version: int,
         'cantidad': len(fichas), 'registros': fichas,
     }
     _validar(datos)
-    datos['sha256'] = sha256(_codificar(datos)).hexdigest()
-    contenido = _codificar(datos)
-    if len(contenido) > MAX_BYTES:
-        raise ValueError('El paquete supera el tamaño permitido')
-    return contenido
+    return _codificar_paquete(datos, 'El paquete supera el tamaño permitido')
+
+
+def _validar_entidades(datos: dict) -> None:
+    """Comprueba el manifiesto y evita identidades repetidas."""
+    if (set(datos) != _CAMPOS_ENTIDADES or type(datos['formato']) is not int
+            or datos['formato'] != 2 or datos['licencia'] != 'CC0-1.0'
+            or datos['fuente'] not in ('musicbrainz', 'wikidata')
+            or not isinstance(datos['modulo'], str)
+            or not re.fullmatch(r'entidades-(artista|grabacion|obra|edicion)-'
+                                r'[a-z0-9][a-z0-9_-]{0,34}', datos['modulo'])
+            or not datos['modulo'].startswith('entidades-' + datos['tipo'] + '-')
+            or type(datos['version']) is not int or datos['version'] < 1
+            or datos['version'] > 2147483647
+            or not isinstance(datos['fecha'], str)
+            or date.fromisoformat(datos['fecha']).isoformat() != datos['fecha']
+            or not isinstance(datos['registros'], list)
+            or type(datos['cantidad']) is not int
+            or not datos['cantidad'] == len(datos['registros']) > 0):
+        raise ValueError('Manifiesto inválido')
+    vistos = set()
+    for registro in datos['registros']:
+        entidades.validar_registro(datos['fuente'], datos['tipo'], registro)
+        if registro['mbid'] in vistos:
+            raise ValueError('Entidad repetida')
+        vistos.add(registro['mbid'])
+
+
+def crear_entidades(fuente: str, tipo: str, modulo: str, version: int,
+                    entidades_originales) -> bytes:
+    """Proyecta entidades públicas originales sin conservar la respuesta."""
+    registros = []
+    tamano = 0
+    for original in entidades_originales:
+        if fuente == 'musicbrainz':
+            mbid = original['id']
+            identificador = mbid
+            datos = entidades.proyectar_musicbrainz(tipo, mbid, original)
+        elif fuente == 'wikidata':
+            mbid = original['mbid']
+            identificador, datos = entidades.proyectar_wikidata(
+                tipo, mbid, original['entidad'])
+        else:
+            raise ValueError('Fuente inválida')
+        registro = {'mbid': mbid, 'identificador': identificador, 'datos': datos}
+        entidades.validar_registro(fuente, tipo, registro)
+        tamano += len(_codificar(registro)) + 1
+        if tamano > MAX_BYTES:
+            raise ValueError('Divide los datos en módulos más pequeños')
+        registros.append(registro)
+    datos = {'formato': 2, 'fuente': fuente, 'tipo': tipo,
+             'licencia': 'CC0-1.0', 'fecha': datetime.now(timezone.utc).date().isoformat(),
+             'modulo': f'entidades-{tipo}-{modulo}', 'version': version,
+             'cantidad': len(registros), 'registros': registros}
+    _validar_entidades(datos)
+    return _codificar_paquete(datos, 'Paquete demasiado grande')
 
 
 def verificar_paquete(contenido: bytes) -> dict:
@@ -94,8 +156,7 @@ def verificar_paquete(contenido: bytes) -> dict:
     if huella != sha256(_codificar(datos)).hexdigest():
         raise ValueError('Integridad del paquete incorrecta')
     if datos.get('formato') == 2:
-        from src.backend.catalogo.paquetes_entidades import validar_paquete
-        validar_paquete(datos)
+        _validar_entidades(datos)
     else:
         _validar(datos)
     return {**datos, 'sha256': huella}

@@ -8,10 +8,10 @@ from uuid import UUID
 from psycopg2.extras import Json, execute_values
 
 from src.backend.catalogo.almacen import _instalar
+from src.backend.catalogo.entidades import validar_registro
 from src.backend.catalogo.paquetes import (
     MAX_BYTES, _codificar, _sin_duplicados, verificar_paquete,
 )
-from src.backend.catalogo.paquetes_entidades import validar_registro
 from src.backend.conexdb import gestionar_conexion
 
 _FORMATO_RELACIONES = 'instantwrapped-relaciones-catalogo'

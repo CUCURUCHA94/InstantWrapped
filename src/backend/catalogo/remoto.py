@@ -6,7 +6,9 @@ import json
 import re
 #--| Terceros
 import httpx
+from psycopg2.extras import Json, execute_values
 #--| Mis imports
+from src.backend.catalogo import entidades
 from src.backend.catalogo.almacen import _instalar
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.paquetes import (
@@ -190,3 +192,70 @@ def obtener_entidad(fuente: str, identidad: str, contacto: str,
                 return _intentar(fuente, identidad, contacto, diferir_invalidacion)
             return {'estado': 'interrumpido'}
     return datos
+
+
+def obtener_ediciones(cursor, mbid: str, desplazamiento: int, contacto: str) -> dict:
+    """Guarda cada página confirmada y conserva el desplazamiento de reanudación."""
+    respuesta = pedir_json(
+        'musicbrainz', entidades.url_ediciones(mbid, desplazamiento), contacto)
+    if respuesta['estado'] != 'ok':
+        return respuesta
+    filas, siguiente, total = entidades.proyectar_pagina(respuesta['datos'], desplazamiento)
+    if desplazamiento == 0:
+        cursor.execute("""
+            UPDATE catalogo.edicion_grabacion SET vigente = FALSE
+            WHERE grabacion = %s::UUID AND vigente
+        """, (mbid, ))
+    if filas:
+        execute_values(cursor, """
+            INSERT INTO catalogo.edicion_grabacion (grabacion, edicion, datos)
+            VALUES %s
+            ON CONFLICT (grabacion, edicion) DO UPDATE SET
+                datos = EXCLUDED.datos, fecha = CURRENT_TIMESTAMP, vigente = TRUE
+        """, [(mbid, e['mbid'], Json(e))
+              for e in {f['mbid']: f for f in filas}.values()], page_size=100)
+    if siguiente < total:
+        return {'estado': 'continuar', 'offset': siguiente}
+    cursor.execute("""
+        UPDATE catalogo.trabajo SET parametros =
+            parametros || '{"vinculos_pendientes": true}'::JSONB
+        WHERE tipo = 'ediciones' AND clave = %s
+    """, (mbid, ))
+    if cursor.rowcount == 0:
+        cursor.execute("""
+            UPDATE catalogo.vinculo SET vigente = FALSE
+            WHERE vigente AND (grabacion = %s::UUID OR
+                (cardinality(candidatos) = 1 AND candidatos[1] = %s::UUID))
+        """, (mbid, mbid))
+    return {'estado': 'ok'}
+
+
+def obtener_proyeccion(cursor, fuente: str, tipo: str, mbid: str, contacto: str,
+                       qid: str | None = None) -> dict:
+    """Guarda una proyección validada tras una sola petición de lectura."""
+    if entidades.disponible(cursor, fuente, tipo, mbid):
+        return {'estado': 'local'}
+    if fuente == 'musicbrainz':
+        url = entidades.url_musicbrainz(tipo, mbid)
+    elif fuente == 'wikidata':
+        validar_id('wikidata', qid)
+        url = f'https://www.wikidata.org/wiki/Special:EntityData/{qid}.json'
+    else:
+        raise ValueError('Proveedor inválido')
+    respuesta = pedir_json(fuente, url, contacto)
+    if respuesta['estado'] != 'ok':
+        return respuesta
+    datos = respuesta['datos']
+    if fuente == 'musicbrainz':
+        proyeccion = entidades.proyectar_musicbrainz(tipo, mbid, datos)
+        identificador = mbid
+    else:
+        entidad = datos['entities'][qid]
+        identificador, proyeccion = entidades.proyectar_wikidata(tipo, mbid, entidad)
+        if identificador != qid:
+            raise ValueError('Wikidata devolvió otra entidad')
+    entidades.validar_registro(fuente, tipo, {
+        'mbid': mbid, 'identificador': identificador, 'datos': proyeccion,
+    })
+    entidades.guardar(cursor, fuente, tipo, mbid, identificador, proyeccion)
+    return {'estado': 'local'}

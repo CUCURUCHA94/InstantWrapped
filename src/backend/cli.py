@@ -22,9 +22,8 @@ from src.backend.catalogo.portabilidad_bd import (
 from src.backend.catalogo.fuentes import FUENTES
 from src.backend.catalogo.identidades import consultar_cancion, vincular
 from src.backend.catalogo.paquetes import (
-    crear_paquete, descargar_paquete, guardar_paquete,
+    crear_entidades, crear_paquete, descargar_paquete, guardar_paquete,
 )
-from src.backend.catalogo.paquetes_entidades import crear_paquete as crear_entidades
 from src.backend.catalogo.remoto import obtener_entidad
 from src.backend.conexdb import ejecutar_archivo_sql
 from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_estadisticas_generales

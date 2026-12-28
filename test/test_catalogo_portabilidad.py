@@ -9,13 +9,12 @@ from test.test_fuentes import OBRA
 import pytest
 
 from src.backend.catalogo import portabilidad_bd
-from src.backend.catalogo.paquetes import _codificar, verificar_paquete
-from src.backend.catalogo.paquetes_entidades import crear_paquete
+from src.backend.catalogo.paquetes import _codificar, crear_entidades, verificar_paquete
 
 
 def _documento_consulta() -> dict:
     original = {'id': OBRA, 'title': 'Luz', 'type': 'Song'}
-    paquete = crear_paquete('musicbrainz', 'obra', 'demo', 1, [original])
+    paquete = crear_entidades('musicbrainz', 'obra', 'demo', 1, [original])
     ficha = verificar_paquete(paquete)['registros'][0]
     return {
         'formato': 'instantwrapped-entidades-consulta', 'version': 1,

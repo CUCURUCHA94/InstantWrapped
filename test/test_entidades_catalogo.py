@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 #--| Terceros
 import pytest
 #--| Mis imports
-from src.backend.catalogo import entidades, paquetes, paquetes_entidades
+from src.backend.catalogo import entidades, paquetes, remoto
 from src.backend import cli
 from test.test_fuentes import ARTISTA, EDICION, GRABACION, OBRA
 
@@ -44,14 +44,14 @@ def test_proyecciones_de_obra_y_wikidata() -> None:
         entidades.proyectar_wikidata('artista', OBRA, wiki())
     for fuente, identificador, datos in [('musicbrainz', OBRA, mb),
                                          ('wikidata', qid, wd)]:
-        paquetes_entidades.validar_registro(fuente, 'obra', {
+        entidades.validar_registro(fuente, 'obra', {
             'mbid': OBRA, 'identificador': identificador, 'datos': datos})
 
 
 @pytest.mark.parametrize('fuente', ['musicbrainz', 'wikidata'])
 def test_modulo_portatil_verificable(fuente: str) -> None:
     original = obra() if fuente == 'musicbrainz' else {'mbid': OBRA, 'entidad': wiki()}
-    contenido = paquetes_entidades.crear_paquete(fuente, 'obra', 'demo', 1, [original])
+    contenido = paquetes.crear_entidades(fuente, 'obra', 'demo', 1, [original])
     datos = paquetes.verificar_paquete(contenido)
     assert datos['formato'] == 2 and datos['modulo'] == 'entidades-obra-demo'
     assert datos['registros'][0]['mbid'] == OBRA
@@ -76,16 +76,16 @@ def test_cli_crea_modulo_de_ejemplo(tmp_path) -> None:
 def test_entidad_remota_se_guarda_solo_proyectada() -> None:
     cursor = MagicMock()
     with patch.object(entidades, 'disponible', return_value=False), \
-            patch.object(entidades, 'pedir_json', return_value={
+            patch.object(remoto, 'pedir_json', return_value={
                 'estado': 'ok', 'datos': obra()}) as pedir, \
             patch.object(entidades, 'guardar') as guardar:
-        assert entidades.obtener(cursor, 'musicbrainz', 'obra', OBRA, CONTACTO)[
+        assert remoto.obtener_proyeccion(cursor, 'musicbrainz', 'obra', OBRA, CONTACTO)[
             'estado'] == 'local'
     assert pedir.call_count == 1
     assert 'tags' not in guardar.call_args.args[-1]
     with patch.object(entidades, 'disponible', return_value=True), \
-            patch.object(entidades, 'pedir_json') as pedir:
-        assert entidades.obtener(cursor, 'musicbrainz', 'obra', OBRA, CONTACTO)[
+            patch.object(remoto, 'pedir_json') as pedir:
+        assert remoto.obtener_proyeccion(cursor, 'musicbrainz', 'obra', OBRA, CONTACTO)[
             'estado'] == 'local'
         pedir.assert_not_called()
 
@@ -99,17 +99,17 @@ def test_paginacion_ediciones_reanuda_desplazamiento() -> None:
     with pytest.raises(ValueError):
         entidades.proyectar_pagina({**datos, 'releases': []}, 0)
     cursor = MagicMock()
-    with patch.object(entidades, 'pedir_json', return_value={
+    with patch.object(remoto, 'pedir_json', return_value={
             'estado': 'ok', 'datos': datos}), \
-            patch.object(entidades, 'execute_values') as guardar:
-        resultado = entidades.obtener_ediciones(cursor, GRABACION, 0, CONTACTO)
+            patch.object(remoto, 'execute_values') as guardar:
+        resultado = remoto.obtener_ediciones(cursor, GRABACION, 0, CONTACTO)
     assert resultado == {'estado': 'continuar', 'offset': 1}
     guardar.assert_called_once()
-    with patch.object(entidades, 'pedir_json', return_value={
+    with patch.object(remoto, 'pedir_json', return_value={
             'estado': 'ok', 'datos': {'releases': [fila], 'release-count': 3,
                                       'release-offset': 2}}), \
-            patch.object(entidades, 'execute_values'):
-        assert entidades.obtener_ediciones(cursor, GRABACION, 2, CONTACTO)[
+            patch.object(remoto, 'execute_values'):
+        assert remoto.obtener_ediciones(cursor, GRABACION, 2, CONTACTO)[
             'estado'] == 'ok'
 
 
@@ -121,11 +121,11 @@ def test_edicion_y_artist_estructuras_musicbrainz() -> None:
                'media': [{'format': 'CD', 'track-count': 10}]}
     datos = entidades.proyectar_musicbrainz('edicion', EDICION, edicion)
     assert datos['medios'][0]['pistas'] == 10 and datos['sellos'][0]['nombre'] == 'Sello'
-    paquetes_entidades.validar_registro('musicbrainz', 'edicion', {
+    entidades.validar_registro('musicbrainz', 'edicion', {
         'mbid': EDICION, 'identificador': EDICION, 'datos': datos})
     artista = {'id': ARTISTA, 'name': 'Eco', 'life-span': {'begin': '1980'},
                'aliases': [{'name': 'Eco alternativo'}]}
     datos = entidades.proyectar_musicbrainz('artista', ARTISTA, artista)
     assert datos['vida']['begin'] == '1980'
-    paquetes_entidades.validar_registro('musicbrainz', 'artista', {
+    entidades.validar_registro('musicbrainz', 'artista', {
         'mbid': ARTISTA, 'identificador': ARTISTA, 'datos': datos})
