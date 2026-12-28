@@ -8,8 +8,9 @@ import pytest
 from src.backend.analisis.datos_personales import Escucha
 from src.backend.analisis import perfil_personal
 from src.backend.analisis.estado_personal import leer_identidad
-from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
-from src.backend.analisis.identidad_catalogo_logros import leer_logros_privados
+from src.backend.analisis.identidad_logros import (
+    evaluar_logros, leer_logros_privados, mostrar_logros,
+)
 
 UTC = ZoneInfo('UTC')
 

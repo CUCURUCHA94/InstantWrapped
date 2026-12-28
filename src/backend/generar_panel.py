@@ -10,8 +10,9 @@ from src.backend.analisis.datos_personales import (
 )
 from src.backend.analisis.diversidad_personal import obtener_diversidad
 from src.backend.analisis.estado_personal import guardar_atomico, identidad_vacia
-from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
-from src.backend.analisis.identidad_catalogo_logros import CATALOGO, METAS, leer_logros_privados
+from src.backend.analisis.identidad_logros import (
+    CATALOGO, METAS, evaluar_logros, leer_logros_privados, mostrar_logros,
+)
 from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_estadisticas_generales
 from src.backend.analisis.perfil_personal import (
     construir_perfil, construir_perfiles_anuales_web,

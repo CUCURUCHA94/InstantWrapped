@@ -3,10 +3,9 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from src.backend.analisis.datos_personales import Escucha
-from src.backend.analisis.identidad_catalogo_logros import (
-    CATALOGO, METAS, REGLAS, SECRETOS, ULTRASECRETOS,
+from src.backend.analisis.identidad_logros import (
+    CATALOGO, METAS, REGLAS, SECRETOS, ULTRASECRETOS, evaluar_logros, mostrar_logros,
 )
-from src.backend.analisis.identidad_logros import evaluar_logros, mostrar_logros
 
 UTC = ZoneInfo('UTC')
 

@@ -21,7 +21,7 @@ _conectar_socket = socket.socket.connect
 @pytest.fixture(autouse=True)
 def aislar_logros_privados(monkeypatch, tmp_path):
     """Impide que las pruebas lean el catálogo privado del propietario."""
-    monkeypatch.setattr('src.backend.analisis.identidad_catalogo_logros.RUTA_PRIVADA',
+    monkeypatch.setattr('src.backend.analisis.identidad_logros.RUTA_PRIVADA',
                         tmp_path / 'logros_privados.json')
 
 

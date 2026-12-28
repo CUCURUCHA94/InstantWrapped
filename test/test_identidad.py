@@ -14,9 +14,8 @@ from src.backend.analisis.estado_personal import (
     leer_identidad, preferencias_en,
 )
 from src.backend.analisis.identidad_logros import (
-    conservar_logros, evaluar_logros, mostrar_logros,
+    CATALOGO, conservar_logros, evaluar_logros, mostrar_logros,
 )
-from src.backend.analisis.identidad_catalogo_logros import CATALOGO
 from src.backend.analisis.recuerdos_personales import (
     obtener_capsula, resumir_calendario, resumir_meses,
 )
