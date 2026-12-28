@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.artistas import _obtener_top_canciones_artista, cobertura_artista
-from src.backend.analisis.album_spotify import (
+from src.backend.analisis.albumes import (
     ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
 from src.backend.analisis.metricas import (

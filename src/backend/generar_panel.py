@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from src.backend.analisis.archivo_privado import guardar_atomico
-from src.backend.analisis.calidad import obtener_diagnostico_calidad
 from src.backend.analisis.datos_personales import obtener_datos_personales
 from src.backend.analisis.diversidad_personal import obtener_diversidad
 from src.backend.analisis.identidad_estado import identidad_vacia
@@ -16,7 +15,7 @@ from src.backend.analisis.identidad_logros_privados import leer_logros_privados
 from src.backend.analisis.identidades_personales import (
     describir_canciones, incorporar_primeras_escuchas,
 )
-from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_estadisticas_generales
 from src.backend.analisis.perfil_personal import (
     construir_perfil, construir_perfiles_anuales_web,
 )

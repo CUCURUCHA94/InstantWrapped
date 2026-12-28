@@ -27,12 +27,11 @@ from src.backend.catalogo.paquetes import (
 from src.backend.catalogo.paquetes_entidades import crear_paquete as crear_entidades
 from src.backend.catalogo.remoto import obtener_entidad
 from src.backend.conexdb import ejecutar_archivo_sql
-from src.backend.analisis.general import obtener_estadisticas_generales
+from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_estadisticas_generales
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
 from src.backend.analisis.catalogos import listar_artistas, listar_canciones
-from src.backend.analisis.calidad import obtener_diagnostico_calidad
 from src.backend.analisis.personales import (
     BLOQUES, obtener_estadisticas_personales, ultimo_resultado,
 )

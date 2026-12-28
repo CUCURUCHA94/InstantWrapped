@@ -11,13 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
-from src.backend.analisis.afinidad_periodo import obtener_afinidad_periodo
 from src.backend.analisis.canciones import obtener_estadisticas_cancion
 from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
 from src.backend.analisis.general import obtener_estadisticas_generales
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
-from src.backend.analisis.tendencias import obtener_tendencias_historicas
+from src.backend.analisis.tendencias import obtener_afinidad_periodo, obtener_tendencias_historicas
 from src.backend.conexdb import verificar_conexion
 from src.backend.contratos_api import (
     AfinidadPeriodo, EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion, PaginaAlbumes, PaginaArtistas, PaginaCanciones,

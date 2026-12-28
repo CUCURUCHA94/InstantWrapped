@@ -5,7 +5,7 @@ from unittest.mock import patch
 #--| Terceros
 import pytest
 #--| Mis imports
-from src.backend.analisis.calidad import obtener_diagnostico_calidad
+from src.backend.analisis.general import obtener_diagnostico_calidad
 from test.helpers import crear_conexion_mock
 
 
@@ -19,7 +19,7 @@ def test_maximo_exacto_y_catalogo(duracion, revisar):
         (888000, 1, 'Canción', 'spotify:track:ejemplo', 'Versión',
          duracion, 'spotify:album:ejemplo', 'trackdone', False, 2),
     ], [])
-    with patch('src.backend.analisis.calidad.gestionar_conexion',
+    with patch('src.backend.analisis.general.gestionar_conexion',
                return_value=conexion):
         resultado = obtener_diagnostico_calidad()
     assert resultado['maximo']['tiempo_ms'] == 888000
@@ -34,7 +34,7 @@ def test_maximo_exacto_y_catalogo(duracion, revisar):
 def test_diagnostico_vacio():
     """No inventa un máximo cuando faltan duraciones positivas."""
     conexion = crear_conexion_mock([(0, 0, 0, 0, 0, 0), None], [])
-    with patch('src.backend.analisis.calidad.gestionar_conexion',
+    with patch('src.backend.analisis.general.gestionar_conexion',
                return_value=conexion):
         resultado = obtener_diagnostico_calidad()
     assert resultado['maximo'] is None

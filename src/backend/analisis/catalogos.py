@@ -4,7 +4,7 @@
 from typing import Any, Dict, Optional
 #--| Mis imports
 from src.backend.conexdb import gestionar_conexion
-from src.backend.analisis.album_spotify import (
+from src.backend.analisis.albumes import (
     ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
 )
 

@@ -2,7 +2,7 @@
 from datetime import date
 from unittest.mock import MagicMock
 
-from src.backend.analisis import afinidad_periodo
+from src.backend.analisis import tendencias
 from src.backend.analisis import datos_personales
 
 
@@ -11,12 +11,12 @@ def test_afinidad_periodo_reutiliza_el_ranking_y_devuelve_nombre_y_puntuacion(
     eventos = [object()]
     fichas = {1: {'nombre': 'Canción'}}
     llamadas = {}
-    monkeypatch.setattr(afinidad_periodo, 'obtener_datos_personales',
+    monkeypatch.setattr(tendencias, 'obtener_datos_personales',
                         lambda hasta, zona, origen, desde: (eventos, fichas))
-    monkeypatch.setattr(afinidad_periodo, 'preparar', lambda recibidos, catalogo: None)
-    monkeypatch.setattr(afinidad_periodo, 'describir_canciones',
+    monkeypatch.setattr(tendencias, 'preparar', lambda recibidos, catalogo: None)
+    monkeypatch.setattr(tendencias, 'describir_canciones',
                         lambda catalogo: {'descripciones': catalogo})
-    monkeypatch.setattr(afinidad_periodo, 'seleccionar',
+    monkeypatch.setattr(tendencias, 'seleccionar',
                         lambda recibidos, desde, zona: recibidos)
 
     def fake_rankings(seleccion, descripciones, zona, dias, limite):
@@ -27,8 +27,8 @@ def test_afinidad_periodo_reutiliza_el_ranking_y_devuelve_nombre_y_puntuacion(
             {'nombre': 'Artista B', 'estimacion': 72.0},
         ]}}}
 
-    monkeypatch.setattr(afinidad_periodo, 'obtener_rankings', fake_rankings)
-    salida = afinidad_periodo.obtener_afinidad_periodo(
+    monkeypatch.setattr(tendencias, 'obtener_rankings', fake_rankings)
+    salida = tendencias.obtener_afinidad_periodo(
         'artistas', date(2025, 1, 1), date(2025, 1, 7), 15)
 
     assert salida == [['Artista A', 87.5], ['Artista B', 72.0]]
