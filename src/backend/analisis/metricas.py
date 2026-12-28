@@ -1,8 +1,8 @@
-"""Cálculos compartidos para los análisis de escucha"""
+"""Cálculos compartidos para los análisis de escucha
+Funciones de métricas reutilizables entre distintos archivos"""
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from typing import Dict
-
 
 #----| Secuencia global antes de aplicar filtros de entidad o fecha
 #ts es el final. El inicio estimado de la segunda escucha determina la pausa.
@@ -22,6 +22,7 @@ SECUENCIA_SQL = """
     WINDOW orden AS (ORDER BY r.ts, r.id_reproduccion)
 """
 
+#En el contexto, saltadas, fininalizadas y en incognito
 FINALIZADA_SQL = "ctx.reason_end = 'trackdone' AND ctx.skipped IS NOT TRUE"
 COMPORTAMIENTO_SQL = f"""
     COUNT(*) FILTER (WHERE ctx.skipped IS TRUE)::BIGINT AS saltos,
