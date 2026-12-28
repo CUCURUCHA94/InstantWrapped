@@ -181,6 +181,11 @@ def test_perfil_historico_y_compartir_no_exponen_futuro():
     completa = perfil_personal.preparar_compartir(perfil, 'completo', True)
     assert 'indicadores' in completa and 'favoritos_declarados' in completa
     assert perfil['arquetipo_principal'] and perfil['arquetipo_secundario']
+    anual = perfil_personal.construir_perfiles_anuales_web(
+        eventos, descripciones, ZONA, date(2024, 2, 24))[-1]
+    assert anual['personalidades'] == perfil['personalidades']
+    assert anual['perfil'] == carta['arquetipo']
+    assert anual['secundario'] == completa['arquetipo_secundario']
 
 
 def test_favoritos_del_perfil_solo_usan_tiempos_positivos():

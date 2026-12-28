@@ -33,10 +33,57 @@ Exploración mide la proporción de artistas descubiertos durante el periodo.
 Fidelidad mide el peso del artista más escuchado. Diversidad usa la distribución
 proporcional de artistas. Nostalgia mide las escuchas de canciones conocidas
 desde hace al menos 365 días. Constancia divide días activos entre días
-observables y repetición usa los bucles de 1.4. Los arquetipos se ordenan por
-estos indicadores y requieren cinco escuchas válidas en tres días distintos.
+observables y repetición usa los bucles de 1.4.
 Los favoritos calculados usan la estimación de 1.4. Los declarados son una
 lista independiente elegida por el propietario.
+
+## Personalidades musicales
+
+La CLI y Mi Wrapped comparan los seis indicadores con doce combinaciones.
+Cada combinación recibe de 0 a 100 puntos de similitud. La puntuación
+describe un hábito musical y no representa una probabilidad. El catálogo
+es una elección de diseño, sin entrenamiento sobre otros oyentes.
+
+| Personalidad | Exploración | Fidelidad | Diversidad | Nostalgia | Constancia | Repetición |
+|---|---:|---:|---:|---:|---:|---:|
+| Peso máximo con datos completos | 20 | 18 | 18 | 18 | 8 | 18 |
+| Distancia máxima en puntos porcentuales | 80 | 55 | 50 | 65 | 100 | 35 |
+| Aventurero | 82 | 8 | 98 | 8 | 75 | 4 |
+| Coleccionista | 45 | 28 | 90 | 22 | 65 | 8 |
+| Viajero temporal | 58 | 18 | 94 | 44 | 80 | 14 |
+| En bucle | 18 | 68 | 46 | 15 | 72 | 48 |
+| Guardián de recuerdos | 12 | 45 | 72 | 70 | 85 | 24 |
+| Melómano | 46 | 16 | 95 | 10 | 95 | 7 |
+| Espíritu libre | 76 | 11 | 96 | 14 | 28 | 1 |
+| Primera fila | 25 | 55 | 62 | 18 | 82 | 6 |
+| Cazador de himnos | 72 | 22 | 92 | 10 | 62 | 30 |
+| Selector | 32 | 34 | 81 | 14 | 43 | 3 |
+| Archivista | 18 | 12 | 96 | 65 | 67 | 5 |
+| DJ de guardia | 35 | 18 | 94 | 21 | 86 | 28 |
+
+Cada fila de personalidad indica objetivos en porcentaje. Cada eje aporta
+`peso × max(0, 1 − |porcentaje observado − objetivo| / distancia máxima)`.
+Por ejemplo, 7 % de repetición frente a un objetivo del 14 % aporta
+14,4 de 18 puntos. Se suman los componentes, se redondea a una décima
+y se desempata por nombre. Los dos primeros puestos dan el perfil principal
+y secundario. El ranking de favoritos por afinidad sigue usando sus propios pesos.
+
+Solo al puntuar, la constancia usa los minutos de escuchas válidas de cada
+día, con un máximo de 30. Quince minutos cuentan como medio día. Se divide
+la suma de días equivalentes por los días observables. El radar conserva
+el porcentaje de días con al menos una escucha válida.
+
+Se necesitan cinco escuchas válidas, tres días activos y créditos de artista.
+Exploración requiere 90 días de historial anterior al periodo con al menos
+cinco escuchas válidas en tres días. En el perfil histórico se omite porque
+no hay un periodo anterior. Nostalgia exige un año de historial al cierre.
+Si falta un indicador se excluyen las personalidades que lo requieren
+y se distribuyen 92 puntos entre los demás ejes disponibles en proporción a
+su peso. Los 8 de constancia permanecen fijos.
+
+El [catálogo](../src/backend/analisis/personalidades.py) define los objetivos,
+colores y requisitos. Para actualizar un panel anterior con la nueva fórmula,
+ejecuta `python -m src.backend.generar_panel` en el mismo entorno que su API.
 
 ## Logros y personalización
 

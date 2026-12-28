@@ -106,6 +106,14 @@ class EvidenciaAnual(Modelo):
     historial_anterior_365_dias: bool
 
 
+class PuntuacionPersonalidad(Modelo):
+    """Solo se publican la descripción del perfil y su similitud agregada."""
+    nombre: str
+    puntos: float = Field(ge=0, le=100)
+    color: str = Field(pattern=r'^#[a-fA-F0-9]{6}$')
+    descripcion: str
+
+
 class PerfilAnual(Modelo):
     """Resumen agregado de un año, sin eventos ni identificadores de escucha."""
 
@@ -114,6 +122,8 @@ class PerfilAnual(Modelo):
     hasta: date
     perfil: str
     secundario: str | None = None
+    personalidades: list[PuntuacionPersonalidad] | None = Field(default=None, max_length=12)
+    constancia_ponderada: float | None = Field(default=None, ge=0, le=1)
     indicadores: dict[IndicadorAnual, float | None]
     disponibles: list[IndicadorAnual] = Field(max_length=6)
     evidencia: EvidenciaAnual

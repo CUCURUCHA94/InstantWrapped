@@ -191,6 +191,10 @@ generación, perfil, calendario y series. `perfiles_anuales` es opcional, por lo
 que los informes v1 anteriores siguen siendo válidos. Cada informe presenta
 Perfil, Favoritos, Tendencias, Calendario y Logros. El perfil anual expone
 indicadores y cobertura agregados; no contiene eventos individuales.
+Los campos anuales opcionales `personalidades` y `constancia_ponderada` se
+incorporan en v1.9.1. Cada personalidad incluye nombre, descripción, color
+hexadecimal y puntos de similitud. La lista se ordena de mayor a menor
+y puede estar vacía si falta muestra. Consulta [cómo se calcula](IDENTIDAD.md#personalidades-musicales).
 
 Las nueve series de favoritos calculan todos sus candidatos y conservan hasta
 100 filas: Artistas, Canciones y Álbumes, cada uno por Afinidad, Escuchas y

@@ -12,7 +12,7 @@ from src.backend import cli
 from src.backend.analisis.datos_personales import Escucha, describir_canciones, leer_ediciones
 from src.backend.analisis.estado_personal import leer_estado
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
-from src.backend.analisis import personales, perfil_personal
+from src.backend.analisis import personales
 from src.backend.analisis.resumen_personal import (
     obtener_rankings, obtener_records, obtener_tendencias,
 )
@@ -144,34 +144,34 @@ def test_perfil_anual_exige_cobertura_previa_y_conserva_muestra_pequena():
     assert any('90 días previos' in aviso for aviso in parcial['avisos'])
 
 
-def test_perfil_anual_normaliza_umbral_y_desempata_por_clave(monkeypatch):
-    """Elige dos rasgos elegibles por distancia normalizada, con orden estable."""
-    evento = _evento(1, '2024-01-01T10:00:00+00:00')
-    preparar([evento], _canciones())
-    medidas = {
-        'indicadores': {'exploracion': .55, 'fidelidad': .325, 'diversidad': .90,
-                        'nostalgia': .375, 'constancia': .95, 'repeticion': .05},
-        'evidencia': {'escuchas_validas': 5, 'dias_activos': 3, 'dias_observables': 365,
-                      'artistas': 2},
-        'suficiente': True,
-    }
-    monkeypatch.setattr(perfil_personal, 'calcular_indicadores', lambda *args: medidas)
-    resultado = perfil_personal.construir_perfiles_anuales_web(
-        [evento], {}, ZONA, date(2025, 1, 2))[-1]
-    assert resultado['perfil'] == 'Constante'
-    assert resultado['secundario'] == 'Ecléctico'
+def test_constancia_pondera_minutos_sin_cambiar_el_radar():
+    """Treinta segundos son un día activo, pero solo aportan 1/60 del máximo diario."""
+    eventos = [_evento(i, f'2025-01-0{i}T12:00:00+00:00', ms=ms)
+               for i, ms in enumerate((30000, 900000, 1800000, 3600000, 30000), 1)]
+    canciones = _canciones()
+    preparar(eventos, canciones)
+    descripciones = describir_canciones(canciones)
+    anual = construir_perfiles_anuales_web(eventos, descripciones, ZONA, date(2025, 1, 5))[0]
+    assert anual['indicadores']['constancia'] == 1
+    assert anual['constancia_ponderada'] == round((2.5 + 2 / 60) / 5, 4)
+    assert anual['perfil'] == anual['personalidades'][0]['nombre']
+    assert anual['secundario'] == anual['personalidades'][1]['nombre']
+    assert anual['indicadores']['exploracion'] is None
+    assert anual['indicadores']['nostalgia'] is None
+    assert 'Viajero temporal' not in {p['nombre'] for p in anual['personalidades']}
 
-    medidas['indicadores'] = {'exploracion': 0.0, 'fidelidad': .15, 'diversidad': 0.0,
-                              'nostalgia': 0.0, 'constancia': 0.0, 'repeticion': 0.0}
-    umbral = perfil_personal.construir_perfiles_anuales_web(
-        [evento], {}, ZONA, date(2025, 1, 2))[-1]
-    assert umbral['perfil'] == 'Fiel'
 
-    medidas['indicadores'] = {key: 0.0 for key in medidas['indicadores']}
-    sin_rasgo = perfil_personal.construir_perfiles_anuales_web(
-        [evento], {}, ZONA, date(2025, 1, 2))[-1]
-    assert sin_rasgo['perfil'] == 'Sin un rasgo dominante'
-    assert len(sin_rasgo['hechos']) == 2
+def test_perfil_sin_creditos_no_inventa_fidelidad_ni_diversidad():
+    """Sin artistas, constancia y repeticiones no bastan para dar una identidad."""
+    eventos = [_evento(i, f'2025-01-0{i}T10:00:00+00:00') for i in range(1, 6)]
+    canciones = _canciones()
+    preparar(eventos, canciones)
+    descripciones = describir_canciones(canciones)
+    descripciones[1]['artistas'] = []
+    anual = construir_perfiles_anuales_web(eventos, descripciones, ZONA, date(2025, 1, 5))[0]
+    assert anual['perfil'] == 'Perfil en formación'
+    assert anual['personalidades'] == []
+    assert anual['indicadores']['fidelidad'] is anual['indicadores']['diversidad'] is None
 
 
 def test_pausas_y_horario_de_verano():

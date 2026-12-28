@@ -18,13 +18,13 @@ from src.backend.analisis.estado_personal import (
 from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, leer_logros_privados, mostrar_logros,
 )
+from src.backend.analisis.personalidades import puntuar
 from src.backend.analisis.resumen_personal import (
     obtener_capsula, obtener_rankings, resumir_calendario, resumir_meses,
 )
 from src.backend.analisis.sesiones_personales import fecha_local, preparar, seleccionar
 
-ARQUETIPOS = {'exploracion': 'Explorador', 'fidelidad': 'Fiel', 'diversidad': 'Ecléctico',
-              'nostalgia': 'Nostálgico', 'constancia': 'Constante', 'repeticion': 'Repetidor'}
+MS_DIA_COMPLETO = 30 * 60 * 1000
 
 
 @dataclass
@@ -46,7 +46,8 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
                          hasta: date) -> dict:
     """Mide proporciones observadas sin usar escuchas posteriores al corte."""
     primeras_artistas, primeras_canciones = {}, {}
-    artistas, dias = Counter(), set()
+    artistas, dias = Counter(), Counter()
+    previas, dias_previos = 0, set()
     validas = nuevos = nostalgicas = bucles = 0
     primera = None
     for evento in historia:
@@ -58,8 +59,11 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
         seleccionada = desde is None or dia >= desde
         if seleccionada:
             validas += 1
-            dias.add(dia)
+            dias[dia] += evento.ms or 0
             bucles += int(evento.bucle)
+        else:
+            previas += 1
+            dias_previos.add(dia)
         cancion = d['cancion']['id']
         anterior = primeras_canciones.setdefault(cancion, dia)
         if seleccionada and (dia - anterior).days >= 365:
@@ -75,6 +79,19 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
     inicio = max(desde or primera or hasta, primera or hasta)
     dias_posibles = max(1, (hasta - inicio).days + 1)
     peso = sum(artistas.values())
+    cobertura_90 = bool(primera and desde and primera <= desde - timedelta(days=90)
+                        and previas >= 5 and len(dias_previos) >= 3)
+    cobertura_365 = bool(primera and primera <= hasta - timedelta(days=365))
+    disponibles = set()
+    if validas:
+        disponibles.update(('repeticion', 'constancia'))
+        if artistas:
+            disponibles.update(('fidelidad', 'diversidad'))
+            if cobertura_90:
+                disponibles.add('exploracion')
+        if cobertura_365:
+            disponibles.add('nostalgia')
+    dias_ponderados = sum(min(ms / MS_DIA_COMPLETO, 1) for ms in dias.values())
     valores = {'exploracion': nuevos / len(artistas) if artistas else 0,
         'fidelidad': max(artistas.values(), default=0) / peso if peso else 0,
         'diversidad': 1 - sum((v / peso) ** 2 for v in artistas.values()) if peso else 0,
@@ -82,7 +99,12 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
         'constancia': len(dias) / dias_posibles,
         'repeticion': bucles / validas if validas else 0}
     return {'indicadores': {k: round(v, 4) for k, v in valores.items()},
+            'disponibles': sorted(disponibles),
+            'constancia_ponderada': round(dias_ponderados / dias_posibles, 4),
             'evidencia': {'escuchas_validas': validas, 'dias_activos': len(dias),
+                'escuchas_previas': previas, 'dias_previos': len(dias_previos),
+                'historial_previo_90_dias': cobertura_90,
+                'historial_anterior_365_dias': cobertura_365,
                 'dias_observables': dias_posibles if primera else 0,
                 'artistas': len(artistas), 'artistas_descubiertos': nuevos,
                 'escuchas_de_canciones_antiguas': nostalgicas, 'bucles': bucles},
@@ -90,112 +112,54 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
 
 
 def _arquetipos(medidas: dict) -> list[dict]:
-    """Ordena indicadores con desempate estable y exige muestra mínima."""
+    """La CLI y el informe aplican los mismos filtros y la misma puntuación."""
     if not medidas['suficiente']:
         return []
-    orden = sorted(ARQUETIPOS, key=lambda k: (-medidas['indicadores'][k],
-                                              list(ARQUETIPOS).index(k)))
-    return [{'nombre': ARQUETIPOS[k], 'indicador': k,
-             'valor': medidas['indicadores'][k]} for k in orden[:2]]
-
-
-_UMBRALES_WEB = {
-    'exploracion': (0.30, 0.80), 'fidelidad': (0.15, 0.50),
-    'diversidad': (0.80, 0.98), 'nostalgia': (0.15, 0.60),
-    'constancia': (0.50, 0.95), 'repeticion': (0.05, 0.30),
-}
-_NOMBRES_INDICADORES = {
-    'exploracion': 'Exploración', 'fidelidad': 'Fidelidad',
-    'diversidad': 'Diversidad', 'nostalgia': 'Nostalgia',
-    'constancia': 'Constancia', 'repeticion': 'Repetición',
-}
+    return puntuar(medidas['indicadores'], set(medidas['disponibles']),
+                   medidas['constancia_ponderada'])
 
 
 def construir_perfiles_anuales_web(historia: list, descripciones: dict,
                                     zona, hasta: date) -> list[dict]:
     """Proyecta agregados anuales con cobertura explícita para la vista web."""
-    validas = [(fecha_local(e, zona), e) for e in historia
-               if e.valido and fecha_local(e, zona) <= hasta]
-    if not validas:
+    primera = min((fecha_local(e, zona) for e in historia if e.valido), default=None)
+    if primera is None or primera > hasta:
         return []
-    primera = min(dia for dia, _ in validas)
     perfiles = []
     for anio in range(primera.year, hasta.year + 1):
         inicio = date(anio, 1, 1)
         fin = min(date(anio, 12, 31), hasta)
         medidas = calcular_indicadores(historia, descripciones, zona, inicio, fin)
-        previos = [dia for dia, _ in validas if dia < inicio]
-        dias_previos = len(set(previos))
-        cobertura_90 = (primera <= inicio - timedelta(days=90)
-                        and len(previos) >= 5 and dias_previos >= 3)
-        cobertura_365 = primera <= fin - timedelta(days=365)
-        disponibles = set(_UMBRALES_WEB)
-        disponibles.discard('exploracion')
-        if cobertura_90 and medidas['evidencia']['artistas']:
-            disponibles.add('exploracion')
-        if medidas['evidencia']['artistas']:
-            disponibles.update(('fidelidad', 'diversidad'))
-        if not cobertura_365:
-            disponibles.discard('nostalgia')
-        if not medidas['evidencia']['escuchas_validas']:
-            disponibles.clear()
-
-        suficiencia = medidas['suficiente']
-        candidatos = []
-        for clave in disponibles:
-            valor = medidas['indicadores'][clave]
-            comienzo, alto = _UMBRALES_WEB[clave]
-            if valor >= comienzo:
-                candidatos.append((-(valor - comienzo) / (alto - comienzo), clave))
-        candidatos.sort()
-        elegidos = candidatos[:2] if suficiencia else []
-        if not suficiencia:
-            nombre, secundario = 'Perfil en formación', None
-        elif elegidos:
-            nombre = ARQUETIPOS[elegidos[0][1]]
-            secundario = ARQUETIPOS[elegidos[1][1]] if len(elegidos) > 1 else None
-        else:
-            nombre, secundario = 'Sin un rasgo dominante', None
-
+        evidencia = medidas['evidencia']
+        disponibles = medidas['disponibles']
+        candidatos = _arquetipos(medidas)
         avisos = []
-        if not suficiencia:
-            avisos.append('Perfil en formación: se muestran los valores observados con la muestra disponible.')
+        if not medidas['suficiente']:
+            avisos.append('Perfil en formación. Se necesitan cinco escuchas válidas en tres días distintos.')
         if 'exploracion' not in disponibles:
-            avisos.append('No hay historial suficiente para explorar tus primeros descubrimientos; se necesitan 90 días previos, cinco escuchas válidas y tres días distintos.')
+            avisos.append('Para medir descubrimientos se necesitan 90 días previos, cinco escuchas válidas y tres días distintos.')
         if 'nostalgia' not in disponibles:
-            avisos.append('Cobertura parcial: se necesita al menos un año de historial anterior al corte para medir nostalgia.')
-        if not medidas['evidencia']['artistas']:
-            avisos.append('No hay créditos de artista suficientes para medir fidelidad ni diversidad en este año.')
-        if not medidas['evidencia']['escuchas_validas']:
-            avisos.append('No hay escuchas válidas en este año; sus indicadores no están disponibles.')
-        if fin < date(anio, 12, 31):
-            avisos.append('Este año todavía está en curso.')
-        hechos = []
-        if suficiencia and not elegidos:
-            orden = sorted(disponibles, key=lambda clave: (-medidas['indicadores'][clave], clave))
-            hechos = [f"{_NOMBRES_INDICADORES[clave]}: {round(100 * medidas['indicadores'][clave], 1)} %"
-                      for clave in orden[:2]]
-        valores = {clave: (medidas['indicadores'][clave] if clave in disponibles else None)
-                   for clave in _UMBRALES_WEB}
+            avisos.append('Falta un año de historial anterior al corte para medir nostalgia.')
+        if not evidencia['artistas']:
+            avisos.append('Faltan créditos de artista para medir fidelidad y diversidad.')
+        if not evidencia['escuchas_validas']:
+            avisos = ['No hay escuchas válidas en este año.']
         perfiles.append({
             'anio': anio,
             'desde': max(inicio, primera),
             'hasta': fin,
-            'perfil': nombre,
-            'secundario': secundario,
-            'indicadores': valores,
-            'disponibles': sorted(disponibles),
-            'evidencia': {
-                'escuchas_validas': medidas['evidencia']['escuchas_validas'],
-                'dias_activos': medidas['evidencia']['dias_activos'],
-                'dias_observables': medidas['evidencia']['dias_observables'],
-                'escuchas_previas': len(previos),
-                'dias_previos': dias_previos,
-                'historial_previo_90_dias': cobertura_90,
-                'historial_anterior_365_dias': cobertura_365,
-            },
+            'perfil': candidatos[0]['nombre'] if candidatos else 'Perfil en formación',
+            'secundario': candidatos[1]['nombre'] if len(candidatos) > 1 else None,
+            'personalidades': candidatos,
+            'constancia_ponderada': medidas['constancia_ponderada'],
+            'indicadores': {k: v if k in disponibles else None
+                            for k, v in medidas['indicadores'].items()},
+            'disponibles': disponibles,
+            'evidencia': {k: evidencia[k] for k in (
+                'escuchas_validas', 'dias_activos', 'dias_observables', 'escuchas_previas',
+                'dias_previos', 'historial_previo_90_dias', 'historial_anterior_365_dias')},
             'avisos': avisos,
-            'hechos': hechos,
+            'hechos': [],
         })
     return perfiles
 
@@ -232,7 +196,7 @@ def construir_perfil(historia: list, descripciones: dict, zona, fecha: date,
         'cambios': {k: round(actual_comparable['indicadores'][k] - v, 4)
                     for k, v in anterior['indicadores'].items()}
                    if anterior['suficiente'] and actual_comparable['suficiente'] else None,
-        'arquetipos_anteriores': _arquetipos(anterior)}
+        'arquetipos_anteriores': _arquetipos(anterior)[:2]}
     inicio_real = desde or min((fecha_local(e, zona) for e in historia if e.valido),
                                default=hasta)
     dias = max(1, (hasta - inicio_real).days + 1)
@@ -242,7 +206,8 @@ def construir_perfil(historia: list, descripciones: dict, zona, fecha: date,
                  for tipo, ranking in rankings.items()}
     preferencias = preferencias_en(datos, hasta)
     return {'periodo': {'desde': inicio_real, 'hasta': hasta, 'anio': anio},
-            **medidas, 'arquetipo_principal': arquetipos[0] if arquetipos else None,
+            **medidas, 'personalidades': arquetipos,
+            'arquetipo_principal': arquetipos[0] if arquetipos else None,
             'arquetipo_secundario': arquetipos[1] if arquetipos else None,
             'comparacion': comparacion, 'favoritos_calculados': favoritos,
             'favoritos_declarados': preferencias['declarados'],
