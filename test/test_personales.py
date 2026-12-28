@@ -7,11 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.backend import cli
-from src.backend.analisis.albumes_personales import obtener_albumes
 from src.backend.analisis.datos_personales import Escucha, describir_canciones, leer_ediciones
-from src.backend.analisis.diversidad_personal import (
-    leer_jerarquia_generos, obtener_diversidad,
-)
 from src.backend.analisis.estado_personal import leer_estado
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
 from src.backend.analisis import personales
@@ -207,14 +203,14 @@ def test_albumes_no_reutiliza_escuchas_y_exige_lista_completa():
     descripciones = describir_canciones(canciones)
     lista = {EDICION: {'pistas': [GRABACION_A, GRABACION_B],
                        'lista_completa': True, 'tipo': 'estandar', 'version': '1'}}
-    album = obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
+    album = personales.obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
     assert album['cobertura']['proporcion'] == 1
     assert album['ciclos']['cobertura'] == 2
     assert album['ciclos']['orden_original'] == 2
     assert album['ciclos']['escucha_integra'] == 2
     assert album['escucha_integra'] is True
     lista[EDICION]['lista_completa'] = False
-    parcial = obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
+    parcial = personales.obtener_albumes(eventos, eventos, descripciones, lista, ZONA, 10)['albumes'][0]
     assert parcial['cobertura'] is None and parcial['ciclos'] is None
 
 
@@ -227,7 +223,7 @@ def test_orden_de_album_se_rompe_con_evento_invalido():
     preparar(eventos, canciones)
     lista = {EDICION: {'pistas': [GRABACION_A, GRABACION_B],
                        'lista_completa': True, 'tipo': 'estandar', 'version': '1'}}
-    album = obtener_albumes(eventos, [e for e in eventos if e.ms],
+    album = personales.obtener_albumes(eventos, [e for e in eventos if e.ms],
                             describir_canciones(canciones), lista, ZONA, 10)['albumes'][0]
     assert album['ciclos']['cobertura'] == 1
     assert album['ciclos']['orden_original'] == 0
@@ -243,7 +239,7 @@ def test_rankings_diversidad_y_datos_ausentes():
     rankings = obtener_rankings(eventos, descripciones, ZONA, 2, 10)
     assert sum(rankings['pesos_provisionales'].values()) == 100
     assert rankings['rankings']['canciones']['diagnostico_pesos']['muestras_pequenas'] == 2
-    diversidad = obtener_diversidad(eventos, descripciones, ZONA, 10)
+    diversidad = personales.obtener_diversidad(eventos, descripciones, ZONA, 10)
     assert diversidad['diversidad']['generos']['numero_efectivo'] == pytest.approx(2)
     assert diversidad['diversidad']['paises_origen']['cobertura'] == 1
     assert diversidad['pasaporte'][0]['artistas'] == 1
@@ -356,11 +352,11 @@ def test_jerarquia_generos_reparte_y_rechaza_ciclos(tmp_path):
     datos = {'formato': 1, 'fuente': 'wikidata', 'licencia': 'CC0-1.0',
              'version': '1', 'padres': {'Q1': ['Q4'], 'Q2': ['Q4'], 'Q4': ['Q5']}}
     ruta.write_text(json.dumps(datos), encoding='utf-8')
-    jerarquia = leer_jerarquia_generos(ruta)
+    jerarquia = personales.leer_jerarquia_generos(ruta)
     eventos = [_evento(1, '2025-01-01T10:00:00+00:00')]
     canciones = _canciones()
     preparar(eventos, canciones)
-    salida = obtener_diversidad(eventos, describir_canciones(canciones), ZONA, 10, jerarquia)
+    salida = personales.obtener_diversidad(eventos, describir_canciones(canciones), ZONA, 10, jerarquia)
     niveles = salida['jerarquia_generos']['niveles']
     assert niveles['1']['distribucion'][0]['valor'] == 'Q4'
     assert niveles['1']['cobertura'] == pytest.approx(1)
@@ -368,4 +364,4 @@ def test_jerarquia_generos_reparte_y_rechaza_ciclos(tmp_path):
     datos['padres']['Q5'] = ['Q1']
     ruta.write_text(json.dumps(datos), encoding='utf-8')
     with pytest.raises(ValueError):
-        leer_jerarquia_generos(ruta)
+        personales.leer_jerarquia_generos(ruta)

@@ -18,10 +18,9 @@ from src.backend.analisis.estado_personal import (
 from src.backend.analisis.identidad_logros import (
     conservar_logros, evaluar_logros, leer_logros_privados, mostrar_logros,
 )
-from src.backend.analisis.recuerdos_personales import (
-    obtener_capsula, resumir_calendario, resumir_meses,
+from src.backend.analisis.resumen_personal import (
+    obtener_capsula, obtener_rankings, resumir_calendario, resumir_meses,
 )
-from src.backend.analisis.resumen_personal import obtener_rankings
 from src.backend.analisis.sesiones_personales import fecha_local, preparar, seleccionar
 
 ARQUETIPOS = {'exploracion': 'Explorador', 'fidelidad': 'Fiel', 'diversidad': 'Ecléctico',

@@ -8,7 +8,7 @@ from config.settings import settings
 from src.backend.analisis.datos_personales import (
     describir_canciones, incorporar_primeras_escuchas, obtener_datos_personales,
 )
-from src.backend.analisis.diversidad_personal import obtener_diversidad
+from src.backend.analisis.personales import obtener_diversidad
 from src.backend.analisis.estado_personal import guardar_atomico, identidad_vacia
 from src.backend.analisis.identidad_logros import (
     CATALOGO, METAS, evaluar_logros, leer_logros_privados, mostrar_logros,
@@ -17,11 +17,9 @@ from src.backend.analisis.general import obtener_diagnostico_calidad, obtener_es
 from src.backend.analisis.perfil_personal import (
     construir_perfil, construir_perfiles_anuales_web,
 )
-from src.backend.analisis.recuerdos_personales import (
-    obtener_capsula, resumir_calendario, resumir_meses,
-)
 from src.backend.analisis.resumen_personal import (
-    obtener_rankings, obtener_records, obtener_tendencias,
+    obtener_capsula, obtener_rankings, obtener_records, obtener_tendencias,
+    resumir_calendario, resumir_meses,
 )
 from src.backend.analisis.sesiones_personales import (
     fecha_local, preparar, seleccionar,
