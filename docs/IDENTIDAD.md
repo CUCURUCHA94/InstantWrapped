@@ -97,7 +97,7 @@ Para mostrar una entrada pendiente se puede indicar `oculto` con valor
 
 Los periodos admitidos son `dia`, `sesion`, `mes`, `anio` e `historial`.
 Las métricas disponibles se definen en
-[identidad_logros_avanzados.py](../src/backend/analisis/identidad_logros_avanzados.py).
+[identidad_logros.py](../src/backend/analisis/identidad_logros.py).
 Las métricas históricas de rachas, ausencias y días por identidad requieren
 `historial`. Los cálculos avanzados descartan intervalos solapados y duraciones
 anómalas. Cada escucha se atribuye al día local de su final.
