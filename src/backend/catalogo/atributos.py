@@ -19,6 +19,13 @@ def sincronizar(cursor, artista):
             WHERE a.spotify_uri ~ '^spotify:artist:[A-Za-z0-9]{22}$'
               AND (%s::bigint IS NULL OR a.id_artista = %s)
             UNION
+            SELECT p.id_cancion, p.n,
+                   'nombre:' || a.id_artista::text || ':' || md5(a.nombre)
+            FROM pistas p JOIN analisis.artista_cancion ac USING (id_cancion)
+            JOIN analisis.dim_artista a USING (id_artista)
+            WHERE NULLIF(TRIM(a.nombre), '') IS NOT NULL
+              AND (%s::bigint IS NULL OR a.id_artista = %s)
+            UNION
             SELECT p.id_cancion, p.n, x.clave FROM pistas p
             JOIN catalogo.vinculo v USING (id_cancion)
             JOIN catalogo.registro r ON r.mbid = v.grabacion
@@ -38,7 +45,7 @@ def sincronizar(cursor, artista):
         INSERT INTO catalogo.trabajo AS t (tipo,clave,firma,prioridad)
         SELECT 'buscar', clave, clave, SUM(n) FROM referencias GROUP BY clave
         ON CONFLICT (tipo,clave) DO UPDATE SET prioridad=EXCLUDED.prioridad
-    """, (artista, artista, artista, artista))
+    """, (artista, artista) * 3)
 
 
 def _qid(valor):
@@ -60,13 +67,48 @@ def _artista(filas):
     return {'estado': 'ok', 'atributos': datos}
 
 
+def por_nombre(cursor, clave, contacto, literal):
+    """Solo acepta una identidad exacta y una respuesta completa."""
+    cursor.execute("""
+        SELECT a.nombre, s.parametros->>'mbid' FROM analisis.dim_artista a
+        LEFT JOIN catalogo.trabajo s ON s.tipo='buscar' AND s.estado='ok'
+            AND s.clave='spotify:' || split_part(a.spotify_uri, ':', 3)
+        WHERE a.id_artista=%s AND md5(a.nombre)=%s
+    """, tuple(clave.split(':')[1:]))
+    fila = cursor.fetchone()
+    if not fila:
+        return {'estado': 'sin_datos'}
+    nombre, confirmado = fila
+    if confirmado:
+        return {'estado': 'ok', 'atributos': {'mbid': confirmado}}
+    url = 'https://musicbrainz.org/ws/2/artist/?' + urlencode({
+        'query': 'artist:' + literal(nombre), 'fmt': 'json', 'limit': 25})
+    respuesta = pedir_json('musicbrainz', url, contacto)
+    if respuesta['estado'] != 'ok':
+        return respuesta
+    datos = respuesta['datos']
+    artistas = datos['artists']
+    ids = {validar_id('musicbrainz', a['id']) for a in artistas
+           if a['name'].strip().casefold() == nombre.strip().casefold()}
+    if datos['count'] != len(artistas) or len(ids) > 1:
+        return {'estado': 'ambiguo'}
+    if not ids:
+        return {'estado': 'sin_datos'}
+    return {'estado': 'ok', 'atributos': {'mbid': ids.pop(), 'por_nombre': True}}
+
+
 def consultar(clave, contacto):
     tipo, codigo = clave.split(':', 1)
-    if tipo == 'spotify':
-        if not re.fullmatch('[A-Za-z0-9]{22}', codigo):
-            raise ValueError('Artista inválido')
+    if tipo in ('spotify', 'wikigenero'):
+        if tipo == 'spotify':
+            if not re.fullmatch('[A-Za-z0-9]{22}', codigo):
+                raise ValueError('Artista inválido')
+            propiedad = 'P1902'
+        else:
+            validar_id('musicbrainz', codigo)
+            propiedad = 'P434'
         consulta = ('SELECT DISTINCT ?item ?mb ?genre ?country WHERE { '
-                    f'?item wdt:P1902 "{codigo}" . '
+                    f'?item wdt:{propiedad} "{codigo}" . '
                     'OPTIONAL { ?item wdt:P434 ?mb } OPTIONAL { ?item wdt:P136 ?genre } '
                     'OPTIONAL { ?item wdt:P495 ?country } }')
         url = 'https://query.wikidata.org/sparql?' + urlencode(

@@ -263,7 +263,7 @@ def _siguiente(cursor, id_artista: int | None = None,
                GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
         FROM catalogo.trabajo t
         LEFT JOIN catalogo.pausa p ON p.fuente = CASE
-            WHEN t.tipo = 'buscar' AND left(t.clave, 8) = 'spotify:' THEN 'wikidata'
+            WHEN t.tipo = 'buscar' AND split_part(t.clave, ':', 1) IN ('spotify','wikigenero') THEN 'wikidata'
             WHEN t.tipo IN ('buscar', 'grabacion', 'ediciones',
                             'entidad_musicbrainz')
                 THEN 'musicbrainz'
@@ -286,7 +286,11 @@ def _siguiente(cursor, id_artista: int | None = None,
                           SELECT 1 FROM analisis.dim_artista a
                           LEFT JOIN catalogo.trabajo s ON s.tipo='buscar'
                             AND s.clave='spotify:' || split_part(a.spotify_uri, ':', 3)
-                          WHERE a.id_artista=ac.id_artista AND (t.clave=s.clave
+                          LEFT JOIN catalogo.trabajo n ON n.tipo='buscar'
+                            AND n.clave='nombre:' || a.id_artista::text || ':' || md5(a.nombre)
+                          WHERE a.id_artista=ac.id_artista AND (t.clave=s.clave OR t.clave=n.clave
+                             OR t.clave='artist:' || (n.parametros->>'mbid')
+                             OR t.clave='wikigenero:' || (n.parametros->>'mbid')
                              OR t.clave='artist:' || (s.parametros->>'mbid')))
                       OR EXISTS (SELECT 1 FROM catalogo.registro r
                           CROSS JOIN LATERAL jsonb_array_elements(r.datos->'creditos') x
@@ -319,7 +323,7 @@ def _siguiente(cursor, id_artista: int | None = None,
         ORDER BY CASE WHEN %s THEN
                      GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
                  END ASC NULLS LAST,
-                 t.prioridad DESC, t.proximo, t.tipo, t.clave
+                 t.prioridad DESC, (left(t.clave,7)='nombre:'), t.proximo, t.tipo, t.clave
         LIMIT 1
     """, (futuro, id_artista, id_artista, futuro))
     return cursor.fetchone()
@@ -341,6 +345,8 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
     """Ejecuta como máximo una petición HTTP por trabajo."""
     tipo, clave, parametros = trabajo[:3]
     if tipo == 'buscar':
+        if clave.startswith('nombre:'):
+            return atributos.por_nombre(cursor, clave, contacto, _literal)
         if ':' in clave:
             return atributos.consultar(clave, contacto)
         datos = _datos_busqueda(cursor, clave)
@@ -432,7 +438,9 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
                        and 100 <= codigo <= 599 else 'error_proveedor')
         if tipo == 'buscar' and ':' in clave:
             parametros = resultado.get('atributos', {})
-            if clave.startswith('spotify:') and parametros.get('mbid'):
+            if clave.startswith('nombre:') and parametros.get('por_nombre'):
+                _encolar(cursor, 'buscar', 'wikigenero:' + parametros['mbid'], {}, prioridad + 1)
+            if clave.startswith(('spotify:', 'nombre:')) and parametros.get('mbid'):
                 _encolar(cursor, 'buscar', 'artist:' + parametros['mbid'], {}, prioridad + 1)
         elif tipo == 'buscar' and estado == 'ok':
             mbid = resultado['candidatos'][0]

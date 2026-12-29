@@ -141,7 +141,7 @@ def _correcciones(ruta: Path) -> dict:
     if not isinstance(datos, dict):
         raise ValueError('Se esperaba un objeto de artistas')
     for uri, ficha in datos.items():
-        if (not re.fullmatch('spotify:artist:[A-Za-z0-9]{22}', uri)
+        if (not re.fullmatch(r'(spotify:artist:[A-Za-z0-9]{22}|local:[1-9][0-9]*)', uri)
                 or not isinstance(ficha, dict) or set(ficha) - {'pais', 'generos'}):
             raise ValueError('Ficha manual de artista inválida')
         if 'pais' in ficha and not re.fullmatch('[A-Z]{2}', str(ficha['pais'])):
@@ -163,7 +163,8 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
         SELECT c.id_cancion, c.nombre, c.enriquecida_api,
                c.artista_principal,
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                   'id', a.id_artista, 'nombre', a.nombre, 'uri', a.spotify_uri) ORDER BY a.id_artista)
+                   'id', a.id_artista, 'nombre', a.nombre, 'uri', a.spotify_uri,
+                   'clave', 'nombre:' || a.id_artista::text || ':' || md5(a.nombre)) ORDER BY a.id_artista)
                    FROM analisis.artista_cancion ac
                    JOIN analisis.dim_artista a USING (id_artista)
                    WHERE ac.id_cancion = c.id_cancion), '[]'::jsonb),
@@ -202,8 +203,8 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
     manuales = _correcciones(settings.DATA_DIR / 'artistas-locales.json')
     for ficha in canciones.values():
         for artista in ficha['artistas_locales']:
-            if artista.get('uri') in manuales:
-                artista['manual'] = manuales[artista['uri']]
+            artista['manual'] = manuales.get(artista.get('uri'), manuales.get(
+                'local:' + str(artista['id']), {}))
     cursor.execute("SELECT to_regclass('catalogo.trabajo')")
     if cursor.fetchone()[0]:
         cursor.execute("""
@@ -337,6 +338,13 @@ def _atributos_artista(cancion, artista):
             manual = local.get('manual', {})
             wiki = {**ficha, **wiki}
             mbid = mbid or ficha.get('mbid')
+            if not mbid and not ficha:
+                candidato = extras.get(local.get('clave'), {})
+                if candidato.get('por_nombre'):
+                    mbid = candidato.get('mbid')
+                    if mbid:
+                        wiki = extras.get('wikigenero:' + mbid, {})
+                        manual = {**manual, '_por_nombre': True}
             break
     if mbid:
         mb = {**extras.get('artist:' + mbid, {}), **mb}
@@ -362,7 +370,8 @@ def _valores(cancion: dict, campo: str, artistas: list[dict]) -> tuple[list[str]
         for fuente, datos in [('manual', manual), ('wikidata', wiki), ('musicbrainz', mb)]:
             if datos.get(campo):
                 valores.update(datos[campo])
-                fuentes.add(fuente)
+                fuentes.add(fuente + (':nombre' if manual.get('_por_nombre')
+                                      and fuente != 'manual' else ''))
                 break
     origen = 'artista:' + '+'.join(sorted(fuentes)) if fuentes else 'desconocido'
     return sorted(valores), origen
@@ -377,15 +386,16 @@ def describir(cancion: dict, id_cancion: int) -> dict:
     origenes_artistas = defaultdict(set)
     for artista in artistas:
         wiki, mb, manual = _atributos_artista(cancion, artista)
+        sufijo = ':nombre' if manual.get('_por_nombre') else ''
         if manual.get('pais'):
             origenes = ['iso:' + manual['pais']]
             origen_pais.add('artista:manual')
         elif wiki.get('paises_origen'):
             origenes = ['wikidata:' + p for p in wiki['paises_origen']]
-            origen_pais.add('artista:wikidata')
+            origen_pais.add('artista:wikidata' + sufijo)
         elif mb.get('pais'):
             origenes = ['musicbrainz:' + mb['pais']]
-            origen_pais.add('artista:musicbrainz')
+            origen_pais.add('artista:musicbrainz' + sufijo)
         else:
             origenes = []
         for origen in origenes:

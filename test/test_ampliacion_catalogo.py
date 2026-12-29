@@ -92,3 +92,33 @@ def test_correccion_privada_de_artista(tmp_path):
     ruta.write_text(json.dumps({uri: {'generos': ['inválido']}}))
     with pytest.raises(ValueError):
         _correcciones(ruta)
+
+
+def test_historial_sin_api_y_prioridad_de_evidencia():
+    from src.backend.catalogo import atributos
+    from src.backend.analisis.datos_personales import describir
+
+    cursor = Mock()
+    cursor.fetchone.return_value = ('Eco', None)
+    clave = 'nombre:7:firma'
+    filas = [{'name': 'Eco', 'id': ARTISTA}]
+    with patch.object(atributos, 'pedir_json') as pedir:
+        datos = {'artists': filas, 'count': 1}
+        pedir.return_value = {'estado': 'ok', 'datos': datos}
+        resultado = automatico._ejecutar(cursor, ('buscar', clave, {}), CONTACTO)
+        assert pedir.call_args.args[0] == 'musicbrainz'
+        datos['count'] = 2
+        assert atributos.por_nombre(cursor, clave, CONTACTO, automatico._literal)['estado'] == 'ambiguo'
+        filas.append({'name': 'Eco', 'id': GRABACION})
+        assert atributos.por_nombre(cursor, clave, CONTACTO, automatico._literal)['estado'] == 'ambiguo'
+    ficha = {'nombre': 'Luz', 'estado': None, 'datos': {}, 'entidades': {},
+             'grabacion': None, 'edicion': None, 'artista_principal': 'Eco',
+             'artistas_locales': [{'nombre': 'Eco', 'id': 7, 'clave': clave}],
+             'atributos': {clave: resultado['atributos'], 'artist:' + ARTISTA: {'pais': 'ES'},
+                           'wikigenero:' + ARTISTA: {'generos': ['Q123']}}}
+    assert describir(ficha, 1)['origen_genero'] == 'artista:wikidata:nombre'
+    assert describir(ficha, 1)['origen_pais'] == ['artista:musicbrainz:nombre']
+    ficha['datos']['creditos'] = [{'nombre': 'Eco', 'mbid': GRABACION}]
+    ficha['entidades']['wikidata', 'artista', GRABACION] = {'generos': ['Q789']}
+    assert describir(ficha, 1)['generos'] == ['Q789']
+    assert describir(ficha, 1)['paises'] == []
