@@ -190,7 +190,7 @@ def test_sincronizacion_prioriza_sin_excluir_y_conserva_parametros() -> None:
     consultas = cursor.execute.call_args_list
     assert "90 days" in consultas[1].args[0]
     consultas.pop(1)
-    assert len(consultas) == 4
+    assert len(consultas) == 5
     desactivar = consultas[1].args[0]
     assert "parametros ||" in desactivar
     assert "'pendiente', 'espera'" in desactivar

@@ -29,3 +29,45 @@ def test_codigo_y_segundo_turno_por_titulo():
         assert automatico._ejecutar(cursor, ('buscar', '1', parametros), CONTACTO)['estado'] == 'ok'
         assert 'ESABC1234567' not in pedir.call_args.args[1]
     assert automatico._titulo('Luz (Remix)') != 'luz'
+
+
+def test_artista_por_spotify_sin_grabacion():
+    from src.backend.catalogo import atributos
+    from src.backend.analisis.datos_personales import describir
+
+    codigo = 'x' * 22
+    fila = {'item': {'value': 'http://www.wikidata.org/entity/Q123'},
+            'genre': {'value': 'http://www.wikidata.org/entity/Q456'},
+            'mb': {'value': ARTISTA}}
+    with patch.object(atributos, 'pedir_json') as pedir:
+        pedir.return_value = {'estado': 'ok', 'datos': {'results': {'bindings': [fila]}}}
+        resultado = atributos.consultar('spotify:' + codigo, CONTACTO)
+        assert 'P1902' in pedir.call_args.args[1]
+        assert resultado['atributos']['mbid'] == ARTISTA
+    assert atributos._artista([fila, dict(fila, item={'value': 'Q999'})])['estado'] == 'ambiguo'
+    ficha = {'nombre': 'Luz', 'estado': None, 'datos': {}, 'entidades': {},
+             'grabacion': None, 'edicion': None, 'artista_principal': 'Eco',
+             'artistas_locales': [{'nombre': 'Eco', 'id': 1, 'uri': 'spotify:artist:' + codigo}],
+             'atributos': {'spotify:' + codigo: resultado['atributos'],
+                           'artist:' + ARTISTA: {'pais': 'ES'}}}
+    datos = describir(ficha, 1)
+    assert datos['generos'] == ['Q456']
+    assert datos['paises'] == ['musicbrainz:ES']
+    assert datos['estado_vinculo'] == 'local'
+    ficha['grabacion'] = GRABACION
+    ficha['atributos']['recording:' + GRABACION] = {'generos': ['mb:pop']}
+    assert describir(ficha, 1)['origen_genero'] == 'grabacion:musicbrainz'
+
+
+def test_generos_positivos_y_cola_de_artista():
+    from src.backend.catalogo import atributos
+
+    with patch.object(atributos, 'pedir_json') as pedir:
+        pedir.return_value = {'estado': 'ok', 'datos': {'id': ARTISTA, 'country': 'ES',
+            'genres': [{'name': 'Pop', 'count': 2}, {'name': 'Otro', 'count': -1}]}}
+        resultado = atributos.consultar('artist:' + ARTISTA, CONTACTO)
+        assert resultado['atributos'] == {'pais': 'ES', 'generos': ['mb:pop']}
+    with patch.object(automatico, '_encolar') as cola:
+        automatico._terminar(Mock(), ('buscar', 'spotify:' + 'x'*22, {}, 0, 3),
+                             {'estado': 'ok', 'atributos': {'mbid': ARTISTA}})
+        assert cola.call_args.args[2] == 'artist:' + ARTISTA

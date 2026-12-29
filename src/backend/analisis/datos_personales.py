@@ -139,7 +139,7 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
         SELECT c.id_cancion, c.nombre, c.enriquecida_api,
                c.artista_principal,
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                   'id', a.id_artista, 'nombre', a.nombre) ORDER BY a.id_artista)
+                   'id', a.id_artista, 'nombre', a.nombre, 'uri', a.spotify_uri) ORDER BY a.id_artista)
                    FROM analisis.artista_cancion ac
                    JOIN analisis.dim_artista a USING (id_artista)
                    WHERE ac.id_cancion = c.id_cancion), '[]'::jsonb),
@@ -175,6 +175,15 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
     """, (ids, ))
     for ident, grabacion, edicion, estado in cursor.fetchall():
         canciones[ident].update(grabacion=grabacion, edicion=edicion, estado=estado)
+    cursor.execute("SELECT to_regclass('catalogo.trabajo')")
+    if cursor.fetchone()[0]:
+        cursor.execute("""
+            SELECT clave, parametros FROM catalogo.trabajo
+            WHERE tipo='buscar' AND estado='ok' AND strpos(clave, ':') > 0
+        """)
+        extras = dict(cursor.fetchall())
+        for ficha in canciones.values():
+            ficha['atributos'] = extras
     mbids = sorted({c['grabacion'] for c in canciones.values() if c['grabacion']})
     if not mbids:
         return canciones
@@ -285,19 +294,43 @@ def _album(cancion: dict) -> dict | None:
             'fuente_tipo_album': 'spotify'}
 
 
+def _atributos_artista(cancion, artista):
+    extras = cancion.get('atributos', {})
+    mbid = artista['mbid']
+    wiki = _entidad(cancion, 'wikidata', 'artista', mbid)
+    mb = _entidad(cancion, 'musicbrainz', 'artista', mbid)
+    for local in cancion.get('artistas_locales', []):
+        uri = local.get('uri') or ''
+        ficha = extras.get(uri.replace('spotify:artist:', 'spotify:'), {})
+        if (mbid and ficha.get('mbid') == mbid) or (
+                not mbid and artista['id'] == 'local:' + str(local['id'])):
+            wiki = {**ficha, **wiki}
+            mbid = mbid or ficha.get('mbid')
+            break
+    if mbid:
+        mb = {**extras.get('artist:' + mbid, {}), **mb}
+    return wiki, mb
+
+
 def _valores(cancion: dict, campo: str, artistas: list[dict]) -> tuple[list[str], str]:
     """Conserva el nivel de evidencia de los atributos múltiples."""
-    grabacion = _entidad(cancion, 'wikidata', 'grabacion', cancion['grabacion'])
-    if grabacion.get(campo):
-        return sorted(set(grabacion[campo])), 'grabacion:wikidata'
-    edicion = _entidad(cancion, 'wikidata', 'edicion', cancion['edicion'])
-    if edicion.get(campo):
-        return sorted(set(edicion[campo])), 'edicion:wikidata'
-    valores = set()
-    for artista in artistas:
-        evidencia = _entidad(cancion, 'wikidata', 'artista', artista['mbid'])
-        valores.update(evidencia.get(campo, []))
-    return sorted(valores), 'artista:wikidata' if valores else 'desconocido'
+    extras = cancion.get('atributos', {})
+    for tipo, prefijo in [('grabacion', 'recording:'), ('edicion', 'release:')]:
+        mbid = cancion[tipo]
+        if not mbid:
+            continue
+        wiki = _entidad(cancion, 'wikidata', tipo, mbid)
+        if wiki.get(campo):
+            return sorted(set(wiki[campo])), tipo + ':wikidata'
+        valores = extras.get(prefijo + mbid, {}).get(campo)
+        if valores:
+            return sorted(set(valores)), tipo + ':musicbrainz'
+    evidencias = [_atributos_artista(cancion, artista) for artista in artistas]
+    for indice, fuente in enumerate(('wikidata', 'musicbrainz')):
+        valores = {v for par in evidencias for v in par[indice].get(campo, [])}
+        if valores:
+            return sorted(valores), 'artista:' + fuente
+    return [], 'desconocido'
 
 
 def describir(cancion: dict, id_cancion: int) -> dict:
@@ -309,8 +342,7 @@ def describir(cancion: dict, id_cancion: int) -> dict:
     origenes_artistas = defaultdict(set)
     for artista in artistas:
         mbid = artista['mbid']
-        mb = _entidad(cancion, 'musicbrainz', 'artista', mbid)
-        wiki = _entidad(cancion, 'wikidata', 'artista', mbid)
+        wiki, mb = _atributos_artista(cancion, artista)
         if wiki.get('paises_origen'):
             origenes = ['wikidata:' + p for p in wiki['paises_origen']]
             origen_pais.add('artista:wikidata')

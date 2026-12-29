@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import psycopg2
 from psycopg2.extras import Json
 #--| Mis imports
-from src.backend.catalogo import entidades
+from src.backend.catalogo import atributos, entidades
 from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.identidades import _normalizar, enriquecer
@@ -252,6 +252,8 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
           AND w.parametros->>'habilitado' = 'true'
           AND t.estado IN ('pendiente', 'espera')
     """)
+    atributos.sincronizar(cursor, id_artista)
+
 
 def _siguiente(cursor, id_artista: int | None = None,
                futuro: bool = False) -> tuple | None:
@@ -261,6 +263,7 @@ def _siguiente(cursor, id_artista: int | None = None,
                GREATEST(t.proximo, COALESCE(p.reanudar_desde, t.proximo))
         FROM catalogo.trabajo t
         LEFT JOIN catalogo.pausa p ON p.fuente = CASE
+            WHEN t.tipo = 'buscar' AND left(t.clave, 8) = 'spotify:' THEN 'wikidata'
             WHEN t.tipo IN ('buscar', 'grabacion', 'ediciones',
                             'entidad_musicbrainz')
                 THEN 'musicbrainz'
@@ -276,7 +279,18 @@ def _siguiente(cursor, id_artista: int | None = None,
               LEFT JOIN catalogo.trabajo b ON b.tipo = 'buscar'
                   AND b.clave = ac.id_cancion::TEXT
               WHERE ac.id_artista = %s AND (
-                  (t.tipo = 'buscar' AND t.clave = ac.id_cancion::TEXT)
+                  (t.tipo = 'buscar' AND (t.clave = ac.id_cancion::TEXT
+                      OR t.clave = 'recording:' || v.grabacion::text
+                      OR t.clave = 'release:' || v.edicion::text
+                      OR EXISTS (
+                          SELECT 1 FROM analisis.dim_artista a
+                          LEFT JOIN catalogo.trabajo s ON s.tipo='buscar'
+                            AND s.clave='spotify:' || split_part(a.spotify_uri, ':', 3)
+                          WHERE a.id_artista=ac.id_artista AND (t.clave=s.clave
+                             OR t.clave='artist:' || (s.parametros->>'mbid')))
+                      OR EXISTS (SELECT 1 FROM catalogo.registro r
+                          CROSS JOIN LATERAL jsonb_array_elements(r.datos->'creditos') x
+                          WHERE r.mbid=v.grabacion AND t.clave='artist:' || (x->>'mbid'))))
                   OR (t.tipo = 'grabacion' AND (
                       t.clave = ANY(v.candidatos::TEXT[])
                       OR b.parametros->'candidatos' ? t.clave))
@@ -327,6 +341,8 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
     """Ejecuta como máximo una petición HTTP por trabajo."""
     tipo, clave, parametros = trabajo[:3]
     if tipo == 'buscar':
+        if ':' in clave:
+            return atributos.consultar(clave, contacto)
         datos = _datos_busqueda(cursor, clave)
         if not datos:
             return {'estado': 'sin_datos'}
@@ -414,7 +430,11 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
             codigo = resultado.get('codigo')
             detalle = (f'http_{codigo}' if type(codigo) is int
                        and 100 <= codigo <= 599 else 'error_proveedor')
-        if tipo == 'buscar' and estado == 'ok':
+        if tipo == 'buscar' and ':' in clave:
+            parametros = resultado.get('atributos', {})
+            if clave.startswith('spotify:') and parametros.get('mbid'):
+                _encolar(cursor, 'buscar', 'artist:' + parametros['mbid'], {}, prioridad + 1)
+        elif tipo == 'buscar' and estado == 'ok':
             mbid = resultado['candidatos'][0]
             _encolar(cursor, 'grabacion', mbid, {}, prioridad + 1)
         if tipo == 'wikidata' and estado == 'ok' and 'qid' in resultado:
@@ -422,7 +442,7 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
                      {'qid': resultado['qid'],
                       'tipo_entidad': trabajo[2]['tipo_entidad'],
                       'habilitado': True}, prioridad + 1)
-        if tipo == 'buscar':
+        if tipo == 'buscar' and ':' not in clave:
             parametros = {'candidatos': resultado.get('candidatos', [])}
     cursor.execute("""
         UPDATE catalogo.trabajo SET estado = %s, intentos = %s,
@@ -437,8 +457,10 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
 def _resumen(cursor) -> list:
     """Resume el trabajo pendiente y resuelto por etapa."""
     cursor.execute("""
-        SELECT t.tipo, t.estado, COUNT(*)::BIGINT FROM catalogo.trabajo t
-        GROUP BY t.tipo, t.estado ORDER BY t.tipo, t.estado
+        SELECT CASE WHEN t.tipo='buscar' AND strpos(t.clave, ':') > 0
+                    THEN 'buscar_' || split_part(t.clave, ':', 1) ELSE t.tipo END,
+               t.estado, COUNT(*)::BIGINT FROM catalogo.trabajo t
+        GROUP BY 1, 2 ORDER BY 1, 2
     """)
     return [{'tipo': tipo, 'estado': estado, 'cantidad': cantidad}
             for tipo, estado, cantidad in cursor.fetchall()]
