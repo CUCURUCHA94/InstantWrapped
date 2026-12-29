@@ -1,5 +1,10 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.6 · Perfiles anuales en la miniweb
+
+- El resumen permite elegir año, consultar similitudes e intensidades y descargar las tres tarjetas en PNG.
+- Los totales temporales consultan las asociaciones de álbum una vez por pista para evitar esperas en historiales extensos.
+
 ## v1.9.5 · Personalidades y tiempo efectivo
 
 - Las doce personalidades combinan seis intensidades y conservan las mediciones originales.

@@ -1,4 +1,5 @@
 import "./style.css";
+import { initProfileCards } from "./profile-cards";
 import { config } from "./config";
 import type { CambioTendencia, Dato, Fila, GeneralResponse, MetricaTendencias, PanelMusical, Seccion, TendenciasResponse } from "./types";
 
@@ -57,6 +58,48 @@ function appendHighlight(dato: Dato): HTMLElement {
   return item;
 }
 
+const annualNames:Record<string,string>={exploracion:"Exploración",fidelidad:"Fidelidad",diversidad:"Diversidad",
+  nostalgia:"Nostalgia",constancia:"Constancia",repeticion:"Repeticiones seguidas"};
+const indicatorColors=["#51D9E7","#FF93BC","#B49AFF","#FFBD68","#85B6FF","#FF8875"];
+const personalityAxis:Record<string,number>={Explorador:0,Fiel:1,"Ecléctico":2,Nostálgico:3,Constante:4,Repetidor:5};
+
+const cards = initProfileCards(document.body,annualNames,indicatorColors,personalityAxis);
+function renderProfiles(current:PanelMusical) {
+  const years = [...(current.perfiles_anuales ?? [])].sort((a,b)=>b.anio-a.anio);
+  if (!years.length) return;
+  const select = $<HTMLSelectElement>("#profile-year");
+  select.replaceChildren(...years.map(item=>new Option(String(item.anio),String(item.anio))));
+  $("#annual-profile").hidden = false;
+  function draw() {
+    const item = years[select.selectedIndex];
+    const best = item.personalidades?.[0];
+    $("#annual-title").textContent = item.perfil + (best ? " · "+formatNumber(best.puntos)+" / 100" : "");
+    $("#annual-description").textContent = best?.descripcion ?? item.secundario ?? "";
+    $("#annual-range").textContent = formatDate(item.desde)+" — "+formatDate(item.hasta);
+    $("#annual-traits").replaceChildren(...Object.entries(annualNames).map(([key,label])=>{
+      const raw = item.indicadores[key];
+      const intensity = (item.intensidades ?? item.indicadores)[key];
+      const pct = (n:number|null)=>typeof n==="number"?formatNumber(Math.round(n*10000)/100)+" %":"Sin datos";
+      const tile = appendHighlight({nombre:label,valor:pct(intensity)});
+      const detail = document.createElement("small");
+      detail.textContent = "Valor medido · "+pct(raw);
+      tile.append(detail);
+      return tile;
+    }));
+    $("#annual-scores").replaceChildren(...(item.personalidades??[]).map(p=>{
+      const row=document.createElement("p");
+      const title=document.createElement("strong");
+      title.textContent=p.nombre+" · "+formatNumber(p.puntos)+" / 100";
+      row.append(title,document.createElement("br"),p.descripcion);
+      return row;
+    }));
+    $("#annual-scores").parentElement!.hidden = !best;
+    $("#export-profile").onclick=()=>cards.open(item);
+  }
+  select.onchange=draw;
+  draw();
+}
+
 function renderSummary(data: GeneralResponse, current: PanelMusical): void {
   $("#profile-name").textContent = current.perfil;
   $("#profile-secondary").textContent = current.secundario || "";
@@ -80,6 +123,7 @@ function renderSummary(data: GeneralResponse, current: PanelMusical): void {
     return item;
   }));
   $("#highlights").replaceChildren(...current.destacados.slice(0, 6).map(appendHighlight));
+  renderProfiles(current);
   renderFavoriteRankings(current);
   renderGeneralDetails(data);
 }
@@ -516,7 +560,7 @@ async function loadPanel(): Promise<void> {
     const response = await getJson<GeneralResponse>("/api/v1/analisis/general?limite_top=5");
     if (!response.panel) {
       const state = response.panel_estado?.estado;
-      showStatus(state ? messages[state] : "La API respondió sin un panel musical disponible. Revisa IW_PANEL_WEB y la configuración local.", "error");
+      showStatus(state === "desactualizado" ? response.panel_estado!.motivo + " Vuelve a generar el panel de la miniweb." : state ? messages[state] : "La API respondió sin un panel musical disponible. Revisa IW_PANEL_WEB y la configuración local.", "error");
       return;
     }
     panel = response.panel;

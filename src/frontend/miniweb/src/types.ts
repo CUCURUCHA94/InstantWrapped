@@ -27,7 +27,18 @@ export interface Seccion {
   series: Serie[];
 }
 
+type Personality = { nombre:string; puntos:number; color:string; descripcion:string };
+export type Annual = { anio:number; desde:string; hasta:string; perfil:string; secundario?:string;
+  personalidades?:Personality[]; constancia_ponderada?:number;
+  intensidades?:Record<string,number|null>;
+  indicadores:Record<string,number|null>; disponibles:string[];
+  evidencia:{escuchas_validas:number;dias_activos:number;dias_observables:number;
+    artistas?:number;artistas_recurrentes?:number;artistas_descubiertos?:number;bucles?:number;regresos_adicionales?:number;
+    historial_previo_90_dias?:boolean;historial_anterior_365_dias?:boolean;escuchas_de_canciones_antiguas?:number};
+  avisos:string[]; hechos:string[] };
+
 export interface PanelMusical {
+  perfiles_anuales?: Annual[] | null;
   version: 1;
   generado: string;
   desde: string;

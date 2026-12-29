@@ -43,13 +43,43 @@
           </div>
           <article class="profile-panel">
             <div class="profile-copy">
-              <span class="profile-mark" aria-hidden="true">Perfil musical</span>
+              <span class="profile-mark" aria-hidden="true">Perfil histórico</span>
               <h3 id="profile-name">—</h3>
               <p id="profile-secondary" class="secondary-profile"></p>
             </div>
             <div class="total-reading"><strong id="total-minutes">—</strong><span>minutos escuchados</span></div>
           </article>
           <div id="summary-metrics" class="summary-metrics" aria-label="Resumen general"></div>
+          <section class="summary-block" id="annual-profile" hidden aria-labelledby="annual-title">
+            <div class="block-heading">
+              <label class="select-wrap">Perfil anual <select id="profile-year"></select></label>
+              <button id="export-profile">Exportar imagen</button>
+            </div>
+            <h3 id="annual-title"></h3>
+            <p id="annual-description"></p>
+            <p class="range-label" id="annual-range"></p>
+            <h4>Intensidad de los rasgos</h4>
+            <div class="highlight-grid" id="annual-traits"></div>
+            <details><summary>Ver puntuaciones de todas las personalidades</summary><div id="annual-scores"></div></details>
+          </section>
+          <dialog data-card-dialog aria-labelledby="card-title">
+            <form method="dialog" class="block-heading">
+              <h3 id="card-title">Mi Wrapped · <span data-card-year></span></h3>
+              <button>Cerrar</button>
+            </form>
+            <label class="select-wrap">Tarjeta
+              <select data-card-kind>
+                <option value="identity">Identidad musical</option>
+                <option value="year">Mi año</option>
+                <option value="summary">Resumen completo</option>
+              </select>
+            </label>
+            <canvas width="1080" height="1920" data-card-preview aria-label="Vista previa de la tarjeta"></canvas>
+            <p data-card-status role="status"></p>
+            <button data-card-retry hidden>Reintentar</button>
+            <button data-card-download disabled>Descargar PNG</button>
+            <button data-card-share hidden>Compartir</button>
+          </dialog>
           <section class="summary-block" aria-labelledby="highlights-title">
             <div class="block-heading"><h3 id="highlights-title">Cifras destacadas</h3></div>
             <div id="highlights" class="highlight-grid"></div>

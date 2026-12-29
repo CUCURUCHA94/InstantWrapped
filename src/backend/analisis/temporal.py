@@ -66,7 +66,12 @@ def _obtener_totales(cursor, condicion: str, parametros: tuple, *, incluir_fecha
     extremos = ', MIN(f.ts), MAX(f.ts)' if incluir_fechas else ''
     cursor.execute(
         """
-        WITH filtradas AS (
+        WITH albumes AS MATERIALIZED (
+            SELECT c.id_cancion, al.id_album
+            FROM analisis.dim_cancion c
+            """ + ALBUM_SPOTIFY_JOIN_SQL + """
+            WHERE """ + ALBUM_SPOTIFY_SQL + """
+        ), filtradas AS MATERIALIZED (
             SELECT r.id_cancion, vi.id_cancion_identidad,
                    r.ms_played, r.ts
             FROM analisis.v_reproduccion_efectiva r
@@ -83,10 +88,8 @@ def _obtener_totales(cursor, condicion: str, parametros: tuple, *, incluir_fecha
             ) AS artistas_distintos,
             (
                 SELECT COUNT(DISTINCT al.id_album)::BIGINT
-                FROM filtradas fa
-                JOIN analisis.dim_cancion c ON c.id_cancion = fa.id_cancion
-                """ + ALBUM_SPOTIFY_JOIN_SQL + """
-                WHERE """ + ALBUM_SPOTIFY_SQL + """
+                FROM (SELECT DISTINCT id_cancion FROM filtradas) fa
+                JOIN albumes al USING (id_cancion)
             ) AS albumes_distintos,
             COALESCE(SUM(f.ms_played), 0)::BIGINT AS tiempo_total_ms,
             COALESCE(AVG(f.ms_played), 0)::DOUBLE PRECISION AS promedio_ms,

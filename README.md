@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.5**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.6**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
@@ -96,6 +96,11 @@ con `API_PORT` e `IW_PUERTO_WEB`. Si usas Astro en el 4321, elige otro puerto
 o usa el modo de desarrollo. Para detener esta instalación ejecuta
 `docker compose --profile web down`. Los datos y los registros quedan en
 `data/` y `logs/`.
+
+En la miniweb, el selector de perfil anual cambia los rasgos y las puntuaciones.
+**Exportar imagen** permite previsualizar y descargar Identidad musical, Mi año
+o Resumen completo como PNG de 1080 × 1920. Si falta el selector, regenera
+el panel con `docker compose exec miniweb python -m src.backend.generar_panel`.
 
 La [miniweb de referencia](docs/INSTALACION.md#miniweb-local-de-referencia)
 se sirve desde FastAPI en `http://127.0.0.1:8001/miniweb/`, sin depender de
