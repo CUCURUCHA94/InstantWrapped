@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from config.settings import settings
 from src.backend.analisis.datos_personales import (
     Escucha, describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
-    obtener_datos_personales,
+    obtener_datos_personales, origen_comun,
 )
 from src.backend.analisis.estado_personal import (
     FORMATO, anotaciones_eventos, guardar_estado, huellas_eventos, leer_estado, prefijo_comun,
@@ -381,7 +381,7 @@ def obtener_diversidad(eventos: list[Escucha], descripciones: dict,
         valores = {'artistas': [a['id'] for a in d['artistas']],
             'canciones': [d['cancion']['id']], 'generos': d['generos'],
             'decadas': [str(anio // 10 * 10)] if anio else [],
-            'paises_origen': d['paises'], 'areas_inicio': d['areas_inicio'],
+            'paises_origen': {origen_comun(p) for p in d['paises']}, 'areas_inicio': d['areas_inicio'],
             'idiomas_obra': d['idiomas_obra']}
         for campo, lista in valores.items():
             unicos = set(lista)
@@ -399,10 +399,13 @@ def obtener_diversidad(eventos: list[Escucha], descripciones: dict,
                 niveles[nivel].update(valores_nivel)
         for origen in d['origen_pais']:
             evidencia['paises_origen'][origen] += 1
-        for pais in set(d['paises']):
+        por_pais = defaultdict(set)
+        for pais in d['paises']:
+            por_pais[origen_comun(pais)].update(d['origenes_artistas'][pais])
+        for pais, ids in por_pais.items():
             g = pasaporte.setdefault(pais, {'artistas': set(), 'escuchas': 0})
             g['escuchas'] += 1
-            g['artistas'].update(d['origenes_artistas'][pais])
+            g['artistas'].update(ids)
     resumen = {c: _medidas(pesos[c], faltan[c], total, limite) for c in campos}
     atlas = [{'origen': p, 'escuchas': g['escuchas'], 'artistas': len(g['artistas'])}
              for p, g in pasaporte.items()]

@@ -377,6 +377,25 @@ def _valores(cancion: dict, campo: str, artistas: list[dict]) -> tuple[list[str]
     return sorted(valores), origen
 
 
+# Equivalencias de país. Los identificadores sin correspondencia conservan su fuente.
+_PAISES_ISO = {
+    'Q16': 'CA', 'Q17': 'JP', 'Q27': 'IE', 'Q29': 'ES', 'Q30': 'US',
+    'Q31': 'BE', 'Q38': 'IT', 'Q39': 'CH', 'Q45': 'PT', 'Q55': 'NL',
+    'Q96': 'MX', 'Q142': 'FR', 'Q145': 'GB', 'Q155': 'BR', 'Q183': 'DE',
+    'Q241': 'CU', 'Q408': 'AU', 'Q414': 'AR', 'Q717': 'VE', 'Q739': 'CO',
+}
+
+
+def origen_comun(valor: str) -> str:
+    """Agrupa un país aunque los artistas usen fuentes distintas."""
+    fuente, _, codigo = valor.partition(':')
+    if fuente == 'musicbrainz' and re.fullmatch('[A-Z]{2}', codigo):
+        return 'iso:' + codigo
+    if fuente == 'wikidata' and codigo in _PAISES_ISO:
+        return 'iso:' + _PAISES_ISO[codigo]
+    return valor
+
+
 def describir(cancion: dict, id_cancion: int) -> dict:
     """Reúne identidades y atributos sin equiparar obras, ediciones y pistas."""
     artistas = _artistas(cancion)

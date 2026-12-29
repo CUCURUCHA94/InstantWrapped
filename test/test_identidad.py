@@ -86,6 +86,19 @@ def test_logros_ocultan_secretos_y_conservan_evidencia():
     assert all(f['clase'] != 'ultrasecreto' for f in inicial['logros'])
 
 
+def test_nuevas_metas_y_equivalencias_de_paises():
+    eventos, fichas, _ = _preparados()
+    fichas[1]['paises'] = ['wikidata:Q29', 'musicbrainz:ES', 'iso:ES']
+    fichas[1]['generos'] = ['Q' + str(i) for i in range(1, 76)]
+    resultado = evaluar_logros(eventos[:1], fichas, ZONA, {})
+    assert resultado['progreso']['origen_04'] == 1
+    assert CATALOGO['origen_04'][2] == 20
+    assert 'genero_04' in resultado['encontrados']
+    assert 'genero_05' not in resultado['encontrados']
+    antiguo = {'genero_08': {'titulo': '60 géneros musicales', 'fecha': '2024-01-01'}}
+    assert 'genero_08' not in conservar_logros(antiguo, resultado['encontrados'])
+
+
 def test_album_completo_exige_lista_y_grabaciones_distintas():
     """Una lista incompleta o repetida no desbloquea el álbum."""
     eventos, descripciones, canciones = _preparados()

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 
+from src.backend.analisis.datos_personales import origen_comun
 from src.backend.analisis.estado_personal import RANURAS, _texto
 from src.backend.analisis.sesiones_personales import fecha_local
 
@@ -38,11 +39,11 @@ METAS = {
                          'artistas distintos'),
     'albumes': _niveles('album', (15, 30, 45, 60, 80, 100, 125, 150),
                         'álbumes distintos'),
-    'generos': _niveles('genero', (1, 3, 5, 8, 18, 30, 45, 60),
+    'generos': _niveles('genero', (1, 10, 35, 75, 110, 150, 200, 250),
                         'géneros musicales', 'género musical'),
     'decadas': _niveles('decada', (1, 2, 3, 4, 5, 6, 7, 8),
                         'décadas musicales', 'década musical'),
-    'origenes': _niveles('origen', (1, 2, 4, 8, 10, 12, 14, 15),
+    'origenes': _niveles('origen', (1, 5, 10, 20, 30, 45, 60, 80),
                          'orígenes musicales', 'origen musical'),
     'colaboraciones': _niveles('colaboracion', (10, 25, 50, 100, 250, 500, 750, 1000),
                                'colaboraciones distintas'),
@@ -265,7 +266,7 @@ def _datos_evento(evento, descripcion, dia, estado, zona):
     dias_artista = max((_dia_identidad(estado['artistas'], a, dia) for a in artistas), default=0)
     return {
         'canciones': {cancion}, 'artistas': artistas, 'albumes': {album['id']} if album else set(),
-        'generos': set(descripcion['generos']), 'origenes': set(descripcion['paises']),
+        'generos': set(descripcion['generos']), 'origenes': {origen_comun(p) for p in descripcion['paises']},
         'decadas': {anio // 10 * 10} if anio and 0 < anio <= dia.year else set(),
         'colaboraciones': {cancion} if len(artistas) >= 2 else set(),
         'dias': {dia}, 'meses': {(dia.year, dia.month)}, 'anios': {dia.year},
@@ -524,7 +525,7 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
         for genero in d['generos']:
             registrar('generos', genero, dia, {'tipo': 'genero', 'id': genero})
         for origen in d['paises']:
-            registrar('origenes', origen, dia, {'tipo': 'origen_artista', 'id': origen})
+            registrar('origenes', origen_comun(origen), dia, {'tipo': 'origen_artista', 'id': origen})
         anio = d['anio_primera_publicacion']
         if anio and 0 < anio <= dia.year:
             decada = anio // 10 * 10
@@ -546,7 +547,8 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
 def conservar_logros(guardados: dict, encontrados: dict) -> dict:
     """Reevalúa extras y descarta IDs antiguos que ya no están en el catálogo."""
     resultado = {k: {**v, 'recompensas': {}} for k, v in guardados.items()
-                 if k in CATALOGO}
+                 if k in CATALOGO and (REGLAS.get(k) not in ('generos', 'origenes')
+                     or k.endswith('_01') or v.get('titulo') == CATALOGO[k][1])}
     for clave, nuevo in encontrados.items():
         anterior = resultado.get(clave)
         if anterior is None:
