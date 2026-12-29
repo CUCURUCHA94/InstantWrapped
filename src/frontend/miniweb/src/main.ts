@@ -124,6 +124,19 @@ function renderSummary(data: GeneralResponse, current: PanelMusical): void {
   }));
   $("#highlights").replaceChildren(...current.destacados.slice(0, 6).map(appendHighlight));
   renderProfiles(current);
+  const genres = current.secciones.flatMap(section=>section.series).find(series=>series.titulo==="Géneros");
+  if (genres?.filas.length) {
+    $("#history-genres").hidden = false;
+    const coverage = genres.resumen.find(d=>d.nombre==="Cobertura");
+    $("#genre-coverage").textContent = coverage
+      ? "Porcentajes sobre el " + displayDatum(coverage.valor,coverage.unidad) + " de escuchas con género conocido."
+      : genres.nota;
+    $("#genre-list").replaceChildren(...genres.filas.map(row=>{
+      const li=document.createElement("li");
+      li.textContent=row.nombre+" · "+displayDatum(row.valor,row.unidad);
+      return li;
+    }));
+  }
   renderFavoriteRankings(current);
   renderGeneralDetails(data);
 }

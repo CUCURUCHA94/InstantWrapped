@@ -302,7 +302,7 @@ def _diversidad(v, artistas, canciones, areas):
         filas = []
         for i, x in enumerate(bloque['distribucion']):
             key = x['valor']
-            nombre = nombres.get(key) or (f'Área {i+1}' if campo == 'areas_inicio' else str(key))
+            nombre = x.get('nombre') or nombres.get(key) or (f'Área {i+1}' if campo == 'areas_inicio' else str(key))
             filas.append(fila(nombre, round(x['cuota'] * 100, 2), 'porcentaje',
                               dato('Escuchas ponderadas', x['peso'])))
         resumen = [cuota('Cobertura', bloque['cobertura']),
@@ -507,7 +507,7 @@ def construir_panel():
                                 LIMITE, limite_favoritos=100)
     tendencias = obtener_tendencias(eventos, seleccion, descripciones, zona, hasta, 5,
                                     limite_etapas=100)
-    diversidad = obtener_diversidad(seleccion, descripciones, zona, LIMITE)
+    diversidad = obtener_diversidad(seleccion, descripciones, zona, LIMITE, limite_generos=250)
     records = obtener_records(eventos, seleccion, descripciones, zona, 5)
     privados = leer_logros_privados()
     evaluacion = evaluar_logros(eventos, descripciones, zona, {}, privados)

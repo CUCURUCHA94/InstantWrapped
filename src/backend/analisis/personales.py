@@ -8,6 +8,7 @@ from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
+from src.backend.catalogo.etiquetas import nombre_genero, nombre_idioma
 from src.backend.analisis.datos_personales import (
     Escucha, describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
     obtener_datos_personales, origen_comun,
@@ -359,7 +360,8 @@ def _medidas(pesos: Counter, desconocidos: int, total: int,
 
 #----| Atlas y pasaporte de origen de artistas
 def obtener_diversidad(eventos: list[Escucha], descripciones: dict,
-                       zona: ZoneInfo, limite: int, jerarquia: dict | None = None) -> dict:
+                       zona: ZoneInfo, limite: int, jerarquia: dict | None = None,
+                       *, limite_generos: int | None = None) -> dict:
     """Distribuye cada escucha entre sus valores y conserva la procedencia."""
     campos = ('artistas', 'canciones', 'generos', 'decadas', 'paises_origen',
               'areas_inicio', 'idiomas_obra')
@@ -406,7 +408,12 @@ def obtener_diversidad(eventos: list[Escucha], descripciones: dict,
             g = pasaporte.setdefault(pais, {'artistas': set(), 'escuchas': 0})
             g['escuchas'] += 1
             g['artistas'].update(ids)
-    resumen = {c: _medidas(pesos[c], faltan[c], total, limite) for c in campos}
+    resumen = {c: _medidas(pesos[c], faltan[c], total,
+                           (limite_generos or limite) if c == 'generos' else limite)
+               for c in campos}
+    for campo, etiqueta in [('generos', nombre_genero), ('idiomas_obra', nombre_idioma)]:
+        for elemento in resumen[campo]['distribucion']:
+            elemento['nombre'] = etiqueta(elemento['valor'])
     atlas = [{'origen': p, 'escuchas': g['escuchas'], 'artistas': len(g['artistas'])}
              for p, g in pasaporte.items()]
     jerarquia_salida = None

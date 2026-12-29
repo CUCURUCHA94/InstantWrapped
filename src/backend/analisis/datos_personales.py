@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from src.backend.catalogo.fuentes import validar_id
+from src.backend.catalogo.etiquetas import genero_comun, idioma_comun
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.albumes import (
     ALBUM_FECHA_SQL, ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
@@ -384,7 +385,7 @@ _PAISES_ISO = {
     'Q16': 'CA', 'Q17': 'JP', 'Q27': 'IE', 'Q29': 'ES', 'Q30': 'US',
     'Q31': 'BE', 'Q38': 'IT', 'Q39': 'CH', 'Q45': 'PT', 'Q55': 'NL',
     'Q96': 'MX', 'Q142': 'FR', 'Q145': 'GB', 'Q155': 'BR', 'Q183': 'DE',
-    'Q241': 'CU', 'Q408': 'AU', 'Q414': 'AR', 'Q717': 'VE', 'Q739': 'CO',
+    'Q241': 'CU', 'Q408': 'AU', 'Q414': 'AR', 'Q717': 'VE', 'Q739': 'CO', 'Q884': 'KR',
 }
 
 
@@ -403,6 +404,7 @@ def describir(cancion: dict, id_cancion: int) -> dict:
     artistas = _artistas(cancion)
     album = _album(cancion)
     generos, origen_genero = _valores(cancion, 'generos', artistas)
+    generos = sorted({genero_comun(g) for g in generos})
     paises, origen_pais, areas = set(), set(), set()
     origenes_artistas = defaultdict(set)
     for artista in artistas:
@@ -429,7 +431,7 @@ def describir(cancion: dict, id_cancion: int) -> dict:
         mb = _entidad(cancion, 'musicbrainz', 'obra', obra['mbid'])
         wiki = _entidad(cancion, 'wikidata', 'obra', obra['mbid'])
         idiomas.update('musicbrainz:' + i for i in mb.get('idiomas', []))
-        idiomas.update('wikidata:' + i for i in wiki.get('idiomas', []))
+        idiomas.update(idioma_comun(i) for i in wiki.get('idiomas', []))
     fecha = cancion['datos'].get('primera_publicacion', '')
     anio = int(fecha[:4]) if isinstance(fecha, str) and re.match(
         r'^[0-9]{4}', fecha) else None

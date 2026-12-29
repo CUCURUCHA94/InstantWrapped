@@ -178,3 +178,7 @@ h2 { margin: 0; font-size: clamp(23px, 4vw, 30px); line-height: 1.12; letter-spa
 [data-card-dialog]::backdrop { background: #000b; }
 [data-card-dialog] form button { background: #30323a; color: white; }
 [data-card-preview] { display: block; margin: 16px auto; width: min(100%, 29vh); height: auto; border-radius: 12px; }
+
+#history-genres summary { cursor: pointer; font-weight: 600; }
+#genre-list { columns: 220px; padding-left: 24px; font-size: 14px; }
+#genre-list li { padding: 5px 0; break-inside: avoid; }

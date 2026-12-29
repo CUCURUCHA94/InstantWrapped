@@ -11,6 +11,7 @@ import psycopg2
 from psycopg2.extras import Json
 #--| Mis imports
 from src.backend.catalogo import atributos, entidades
+from src.backend.catalogo.etiquetas import ampliar_generos
 from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.identidades import _normalizar, enriquecer
@@ -703,7 +704,18 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
         return True
 
     if contacto and not solo_local:
+        siguiente_revision = 0
         while max_peticiones is None or hechas < max_peticiones:
+            if supervisar and id_artista is None and hechas >= siguiente_revision:
+                siguiente_revision = hechas + 250
+                try:
+                    if _con_reconexion(lambda: ampliar_generos(contacto), 'nombres de géneros', progreso):
+                        hechas += 1
+                        continue
+                except (OSError, ValueError, AttributeError, TypeError):
+                    if progreso:
+                        progreso('No se pudieron actualizar los nombres de géneros.')
+
             if cambios >= _LOTE_VINCULOS:
                 if not actualizar_vinculos():
                     estado_final = 'ocupado'

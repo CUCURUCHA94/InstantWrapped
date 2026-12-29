@@ -99,6 +99,19 @@ WHERE v.vigente AND p.activo AND p.fuente = 'musicbrainz'
 LIMIT 50;
 ```
 
+## Nombres de géneros
+
+El diccionario `src/backend/catalogo/generos.json` usa etiquetas de Wikidata
+(CC0) y equivalencias revisadas. La primera entrada es el nombre visible.
+Las demás son alias. Los nombres de MusicBrainz se comparan ignorando
+mayúsculas, guiones y espacios repetidos. Los alias ambiguos permanecen
+separados. La unificación precede al reparto de escuchas, la diversidad y los logros.
+
+Con `--supervisar` y acceso a la red, el enriquecimiento general consulta
+hasta 45 identificadores de género nuevos al inicio y cada 250 trabajos.
+Guarda las etiquetas en `data/nombres-generos.json`. El análisis local funciona
+sin red. Regenera el panel para reflejar los cambios en las dos webs.
+
 ## Enriquecimiento automático
 
 Configura una URL HTTPS pública de contacto de la aplicación. MusicBrainz exige identificar al cliente. Sustituye el ejemplo por la URL pública de tu proyecto. No se necesita una clave.
