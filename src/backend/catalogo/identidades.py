@@ -26,6 +26,10 @@ def _resolver(artista: str, album: str, fichas: list[dict],
     candidatos, artistas, ediciones = set(), set(), set()
     principal = _normalizar(artista)
     titulo_album = _normalizar(album)
+    # Un ISRC verificado distingue versiones incluso si difiere el álbum.
+    por_codigo = [f for f in fichas if f.get('_isrc_coincide')]
+    if not manual and por_codigo:
+        fichas = por_codigo
     for ficha in fichas:
         nombres = {a['mbid'] for a in ficha['creditos']
                    if principal and principal in (
@@ -49,7 +53,7 @@ def _resolver(artista: str, album: str, fichas: list[dict],
         resultado.update(estado='manual', confianza=1.0, grabacion=manual)
     elif len(candidatos) > 1 or len(artistas) > 1:
         resultado.update(estado='ambiguo')
-    elif candidatos and ediciones:
+    elif candidatos and (ediciones or por_codigo):
         resultado.update(estado='probable', confianza=0.8,
                          grabacion=next(iter(candidatos)))
     elif candidatos:
@@ -79,7 +83,7 @@ def _obtener_pendientes(cursor, limite: int,
                    SUM(GREATEST(e.ms_played, 0))::BIGINT AS tiempo
             FROM escuchas e GROUP BY e.artista_principal
         ), pistas AS (
-            SELECT c.id_cancion, c.nombre, c.artista_principal, c.nombre_album,
+            SELECT c.id_cancion, c.nombre, c.artista_principal, c.nombre_album, UPPER(TRIM(c.isrc)) AS codigo,
                    4 AS nivel,
                    p.veces, p.dias, p.tiempo
             FROM (SELECT DISTINCT id_cancion FROM escuchas) e
@@ -97,6 +101,7 @@ def _obtener_pendientes(cursor, limite: int,
         )
         SELECT l.id_cancion, l.artista_principal, l.nombre_album, l.nivel,
                l.manual::TEXT, r.datos || jsonb_build_object(
+                   '_isrc_coincide', COALESCE(r.datos->'isrc' ? l.codigo, FALSE),
                    'ediciones', COALESCE(r.datos->'ediciones', '[]'::JSONB) ||
                    COALESCE((
                        SELECT jsonb_agg(e.datos) FROM catalogo.edicion_grabacion e
@@ -109,7 +114,11 @@ def _obtener_pendientes(cursor, limite: int,
             JOIN catalogo.paquete p USING (id_paquete)
             WHERE p.activo AND p.fuente = 'musicbrainz'
         ) r ON (l.manual IS NULL AND
-                LOWER(r.datos->>'titulo') = LOWER(TRIM(l.nombre)))
+                (LOWER(r.datos->>'titulo') = LOWER(TRIM(l.nombre))
+                 OR LOWER(r.datos->>'titulo') = regexp_replace(LOWER(TRIM(l.nombre)),
+                    '[[:space:]]*[(](feat[.]?|ft[.]?|featuring) [^()]+[)]$', '')
+                 OR (l.codigo ~ '^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}'
+                     AND r.datos->'isrc' ? l.codigo)))
             OR r.mbid = l.manual
         ORDER BY l.id_cancion
     """, (id_artista, id_artista, limite))

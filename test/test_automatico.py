@@ -188,6 +188,8 @@ def test_sincronizacion_prioriza_sin_excluir_y_conserva_parametros() -> None:
     cursor = cursor_mock(conexion)
     automatico._sincronizar(cursor, 4)
     consultas = cursor.execute.call_args_list
+    assert "90 days" in consultas[1].args[0]
+    consultas.pop(1)
     assert len(consultas) == 4
     desactivar = consultas[1].args[0]
     assert "parametros ||" in desactivar

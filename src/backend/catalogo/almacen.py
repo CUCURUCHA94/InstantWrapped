@@ -28,7 +28,7 @@ def _invalidar_vinculos(cursor, modulo: str, nuevo: int) -> None:
     """Revisa títulos añadidos o retirados y selecciones manuales afectadas."""
     cursor.execute("""
         WITH cambios AS (
-            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo
+            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo, r.datos->'isrc' AS codigos
             FROM catalogo.registro r JOIN catalogo.paquete p USING (id_paquete)
             WHERE p.fuente = 'musicbrainz' AND p.modulo = %s
               AND (p.activo OR p.id_paquete = %s)
@@ -37,6 +37,7 @@ def _invalidar_vinculos(cursor, modulo: str, nuevo: int) -> None:
         FROM analisis.dim_cancion c
         WHERE v.id_cancion = c.id_cancion AND v.vigente
           AND (LOWER(TRIM(c.nombre)) IN (SELECT titulo FROM cambios)
+               OR EXISTS (SELECT 1 FROM cambios WHERE codigos ? UPPER(TRIM(c.isrc)))
                OR v.grabacion IN (SELECT mbid FROM cambios))
     """, (modulo, nuevo))
 
@@ -59,7 +60,7 @@ def _invalidar_pendientes(cursor) -> None:
             WHERE tipo IN ('grabacion', 'ediciones')
               AND parametros->>'vinculos_pendientes' = 'true'
         ), cambios AS (
-            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo
+            SELECT r.mbid, LOWER(r.datos->>'titulo') AS titulo, r.datos->'isrc' AS codigos
             FROM pendientes t JOIN catalogo.registro r ON r.mbid = t.mbid
             JOIN catalogo.paquete p USING (id_paquete)
             WHERE t.tipo = 'grabacion' AND p.activo AND p.fuente = 'musicbrainz'
@@ -68,6 +69,10 @@ def _invalidar_pendientes(cursor) -> None:
         FROM analisis.dim_cancion c
         WHERE v.id_cancion = c.id_cancion AND v.vigente AND (
             LOWER(TRIM(c.nombre)) IN (SELECT titulo FROM cambios)
+            OR EXISTS (SELECT 1 FROM cambios WHERE codigos ? UPPER(TRIM(c.isrc)))
+            OR EXISTS (SELECT 1 FROM catalogo.trabajo b
+                       JOIN cambios x ON b.parametros->'candidatos' ? x.mbid::TEXT
+                       WHERE b.tipo = 'buscar' AND b.clave = c.id_cancion::TEXT)
             OR v.grabacion IN (SELECT mbid FROM cambios)
             OR v.grabacion IN (SELECT mbid FROM pendientes WHERE tipo = 'ediciones')
             OR (cardinality(v.candidatos) = 1 AND v.candidatos[1] IN

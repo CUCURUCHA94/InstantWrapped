@@ -56,7 +56,14 @@ def _url_busqueda(titulo: str, artista: str) -> str:
     return f'https://musicbrainz.org/ws/2/recording/?{parametros}'
 
 
-def _elegir(datos: dict, titulo: str, artista: str, album: str) -> dict:
+def _titulo(texto: str) -> str:
+    """Ignora el crédito invitado, conservando versiones y remixes."""
+    return re.sub(r'\s*[\[(](?:feat\.?|ft\.?|featuring)\s+[^()\[\]]+[\])]$',
+                  '', _normalizar(texto)).strip()
+
+
+def _elegir(datos: dict, titulo: str, artista: str, album: str,
+            por_isrc: bool = False) -> dict:
     """Selecciona solo una coincidencia exacta y conserva la ambigüedad."""
     filas = datos.get('recordings')
     total = datos.get('count')
@@ -65,7 +72,7 @@ def _elegir(datos: dict, titulo: str, artista: str, album: str) -> dict:
         raise ValueError('Búsqueda de MusicBrainz incompleta')
     candidatos = {}
     for fila in filas:
-        if _normalizar(fila.get('title')) != _normalizar(titulo):
+        if not por_isrc and _titulo(fila.get('title')) != _titulo(titulo):
             continue
         creditos = fila.get('artist-credit') or []
         nombres = {_normalizar(nombre) for c in creditos if isinstance(c, dict)
@@ -129,7 +136,7 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
         ), nuevos AS (
             SELECT c.id_cancion::TEXT AS clave,
                    md5(concat_ws('|', c.nombre, c.artista_principal,
-                                 COALESCE(c.nombre_album, ''))) AS firma,
+                                 COALESCE(c.nombre_album, ''), NULLIF(UPPER(TRIM(c.isrc)), ''))) AS firma,
                    p.veces
             FROM catalogo.vinculo v
             JOIN analisis.dim_cancion c USING (id_cancion)
@@ -156,6 +163,14 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
                               ELSE t.parametros END,
             firma = EXCLUDED.firma
     """, (id_artista, id_artista))
+    # Los negativos caducan. No se repiten ni errores ni ambiguos sin intervención.
+    cursor.execute("""
+        UPDATE catalogo.trabajo SET estado = 'pendiente', intentos = 0,
+            proximo = CURRENT_TIMESTAMP, actualizado = CURRENT_TIMESTAMP,
+            parametros = parametros - 'por_titulo'
+        WHERE estado = 'sin_datos' AND tipo IN ('buscar','wikidata')
+          AND actualizado < CURRENT_TIMESTAMP - INTERVAL '90 days'
+    """)
     # Solo se reactivan trabajos con referencias vigentes. Se conserva el progreso.
     cursor.execute("""
         UPDATE catalogo.trabajo SET parametros = parametros ||
@@ -299,7 +314,7 @@ def _siguiente(cursor, id_artista: int | None = None,
 def _datos_busqueda(cursor, clave: str) -> tuple | None:
     """Lee únicamente título, artista y álbum para la búsqueda local."""
     cursor.execute("""
-        SELECT c.nombre, c.artista_principal, c.nombre_album
+        SELECT c.nombre, c.artista_principal, c.nombre_album, UPPER(TRIM(c.isrc))
         FROM analisis.dim_cancion c
         JOIN catalogo.vinculo v USING (id_cancion)
         WHERE c.id_cancion = %s::BIGINT
@@ -315,12 +330,20 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
         datos = _datos_busqueda(cursor, clave)
         if not datos:
             return {'estado': 'sin_datos'}
-        titulo, artista, album = datos
-        respuesta = pedir_json('musicbrainz', _url_busqueda(titulo, artista),
-                               contacto)
+        titulo, artista, album, codigo = datos
+        por_isrc = bool(not parametros.get('por_titulo') and
+                        re.fullmatch(r'[A-Z]{2}[A-Z0-9]{3}[0-9]{7}', codigo or ''))
+        url = _url_busqueda(_titulo(titulo), artista)
+        if por_isrc:
+            url = 'https://musicbrainz.org/ws/2/recording/?' + urlencode({
+                'query': 'isrc:' + codigo, 'fmt': 'json', 'limit': _LIMITE_BUSQUEDA})
+        respuesta = pedir_json('musicbrainz', url, contacto)
         if respuesta['estado'] != 'ok':
             return respuesta
-        return _elegir(respuesta['datos'], titulo, artista, album)
+        resultado = _elegir(respuesta['datos'], titulo, artista, album, por_isrc)
+        if por_isrc and resultado['estado'] == 'sin_datos':
+            return {'estado': 'por_titulo'}
+        return resultado
     if tipo == 'grabacion':
         return obtener_entidad('musicbrainz', clave, contacto,
                                diferir_invalidacion=True)
@@ -367,8 +390,11 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
         return estado
     proximo = datetime.now(timezone.utc)
     detalle = resultado.get('detalle')
-    parametros = {}
-    if estado in ('pausa', 'ocupado'):
+    parametros = dict(trabajo[2])
+    if estado == 'por_titulo':
+        estado = 'pendiente'
+        parametros['por_titulo'] = True
+    elif estado in ('pausa', 'ocupado'):
         estado = 'espera'
         proximo = resultado.get('reanudar_desde') or (
             proximo + timedelta(seconds=2))
