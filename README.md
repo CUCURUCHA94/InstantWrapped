@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.6**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.7**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
@@ -166,3 +166,25 @@ de TakeChi. Para sustituir `temporal` selecciona un periodo en la web. Los
 scripts pueden usar las [rutas GET de la API](docs/API_PRIVADA.md#configuración).
 El resumen de consola conserva `--top` y muestra los favoritos por tiempo.
 Las consultas avanzadas mantienen sus filtros, archivos privados y resultados JSON.
+
+
+### Supervisión y diagnóstico local
+
+`python -m src.backend.cli catalogo diagnostico` consulta las colas sin llamar
+a proveedores. El diagnóstico distingue los trabajos aplazados de los activos.
+Un posible estancamiento indica trabajo vencido sin actividad durante 30 minutos.
+Comprueba que el supervisor sigue activo antes de iniciar otro. Los resultados
+ambiguos y los errores definitivos requieren revisión. Los negativos de búsqueda
+y Wikidata se reconsideran tras 90 días durante la sincronización.
+
+Con el contacto público configurado, usa
+`python -m src.backend.cli catalogo enriquecer --supervisar --actualizar-panel`.
+El supervisor espera las pausas programadas y termina al agotar el trabajo
+habilitado o alcanzar el límite solicitado. Puedes interrumpirlo con Ctrl+C.
+La opción `--actualizar-panel` también está disponible en
+`python -m src.backend.spotify.enriquecimiento`. Actívala solo en el proceso
+administrativo que comparte la configuración de origen y el directorio de
+informes con la API. Requiere permisos para refrescar la vista materializada.
+El informe anterior se conserva si hay otro generador, el origen difiere o
+falla la generación. Comprueba el resultado con
+`python -m src.backend.cli panel estado`. No se regenera en consultas web.

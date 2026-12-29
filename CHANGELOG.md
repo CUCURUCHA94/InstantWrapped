@@ -1,5 +1,12 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.7 — Supervisión del catálogo y actualización de Mi Wrapped
+
+- El supervisor respeta las pausas largas y vuelve a conectar tras errores temporales de PostgreSQL.
+- El diagnóstico reúne las colas de catálogo y Spotify, los reintentos y las coincidencias que necesitan revisión.
+- Las consultas de géneros avanzan aunque un lote carezca de etiquetas. Se reconoce el idioma principal de obras sin lista de idiomas.
+- La opción `--actualizar-panel` recalcula el tiempo efectivo y genera el informe al terminar el lote.
+
 ## v1.9.6 · Perfiles anuales en la miniweb
 
 - El resumen permite elegir año, consultar similitudes e intensidades y descargar las tres tarjetas en PNG.
