@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.5 · Personalidades y tiempo efectivo
+
+- Las doce personalidades combinan seis intensidades y conservan las mediciones originales.
+- La migración 11 reparte el tiempo solapado entre pistas y conserva las escuchas válidas.
+- Se ajustan los niveles de orígenes y géneros.
+
 ## v1.9.4 · Enriquecimiento del catálogo abierto
 
 - La búsqueda de artistas funciona con el historial importado sin requerir
