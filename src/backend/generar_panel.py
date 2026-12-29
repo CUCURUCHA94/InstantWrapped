@@ -9,7 +9,7 @@ from config.settings import settings
 from src.backend.analisis.datos_personales import (
     describir_canciones, incorporar_primeras_escuchas, obtener_datos_personales,
 )
-from src.backend.analisis.personales import obtener_diversidad
+from src.backend.analisis.personales import obtener_albumes, obtener_diversidad
 from src.backend.analisis.estado_personal import guardar_atomico, identidad_vacia
 from src.backend.analisis.identidad_logros import (
     CATALOGO, METAS, evaluar_logros, leer_logros_privados, mostrar_logros,
@@ -27,7 +27,7 @@ from src.backend.analisis.sesiones_personales import (
 )
 from src.backend.panel_web import (
     MAX_BYTES, Dato, Dia, Fila, PanelMusical, RecuerdoDia, Seccion, Serie, SesionDia, origen_hash,
-    huella_catalogo_actual, ruta_panel,
+    MAX_DETALLE, huella_catalogo_actual, ruta_detalle, ruta_panel,
 )
 
 ## -- ## -- ## -- ## --| PRESENTACION DEL INFORME WEB |-- ## -- ## -- ## -- ##
@@ -486,6 +486,19 @@ def _sesiones_diarias(seleccion, zona, calendario):
         por_fecha[fecha].sesiones = tramos
 
 
+def _colaboraciones(datos: dict) -> Seccion:
+    """Reutiliza las parejas confirmadas y la red del análisis personal."""
+    return seccion('Álbumes', [
+        serie('Dúos', [
+            fila(' y '.join(par['artistas'])[:350], par['reproducciones'], 'numero',
+                 dato('Canciones', par['canciones']), dato('Primera escucha', par['primera'], 'fecha'),
+                 dato('Última escucha', par['ultima'], 'fecha')) for par in datos['duos']]),
+        serie('Red de colaboradores', [
+            fila(nodo['nombre'], nodo['colaboradores'], 'numero',
+                 dato('Canciones', nodo['canciones'])) for nodo in datos['conexiones']]),
+    ])
+
+
 def construir_panel():
     """Una secuencia compartida para todos los bloques. Ninguna escritura en la BD."""
     zona = ZoneInfo(settings.ZONA_HORARIA)
@@ -554,6 +567,7 @@ def construir_panel():
                     _records(records, zona, dias).series),
             _rankings(rankings), tendencias_seccion,
             _logros(logros),
+            _colaboraciones(obtener_albumes(eventos, seleccion, descripciones, {}, zona, LIMITE)),
             seccion('Calendario', [
                 serie('Actividad mensual', meses[::-1], 'Escuchas válidas por mes.'),
                 serie('Reencuentros', regresos,
@@ -581,7 +595,7 @@ def _serializar_panel(panel):
     return panel.model_dump_json(exclude_none=True).encode('utf-8')
 
 
-def actualizar_tras_lote():
+def actualizar_tras_lote(*, comprobar=False, refrescar=True):
     """Actualiza el reparto y publica una vez, sin solapar dos generaciones."""
     from src.backend.conexdb import gestionar_conexion
     from src.backend.logs import logger_personalizado
@@ -599,9 +613,16 @@ def actualizar_tras_lote():
                     previo = PanelMusical.model_validate_json(ruta.read_bytes())
                     if previo.origen_hash != origen_hash():
                         return 'origen_distinto'
+                    if comprobar and ruta_detalle(previo).is_file():
+                        from src.backend.analisis.general import resumen_para_validar_panel
+                        from src.backend.panel_web import inspeccionar_panel
+                        estado = inspeccionar_panel(resumen_para_validar_panel())
+                        if estado.get('verificacion') == 'comprobada':
+                            return 'vigente'
                 inicio = huella_catalogo_actual()
-                cursor.execute("SET LOCAL lock_timeout = '5s'")
-                cursor.execute('REFRESH MATERIALIZED VIEW CONCURRENTLY analisis.reparto_tiempo')
+                if refrescar:
+                    cursor.execute("SET LOCAL lock_timeout = '5s'")
+                    cursor.execute('REFRESH MATERIALIZED VIEW CONCURRENTLY analisis.reparto_tiempo')
             conexion.commit()
             return publicar(inicio)['estado']
     except Exception as error:  # El enriquecimiento ya confirmado debe continuar.
@@ -627,6 +648,9 @@ def publicar(huella_inicial=None):
         return sha256(ruta.read_bytes()).hexdigest() if ruta.exists() else None
 
     anterior = huella()
+    previo = PanelMusical.model_validate_json(ruta.read_bytes()) if anterior else None
+    if previo and previo.origen_hash != origen_hash():
+        raise ValueError('El informe procede de otra base local.')
     panel = construir_panel()
     resumen = obtener_estadisticas_generales(limite_top=1)
     total_actual = resumen.get('totales', {}).get('reproducciones')
@@ -646,13 +670,30 @@ def publicar(huella_inicial=None):
         'origen_hash': origen_hash(),
         'catalogo_hash': catalogo_hash,
     })
-    contenido = _serializar_panel(panel)
+    detalle = panel.model_dump_json(exclude_none=True).encode()
+    if len(detalle) > MAX_DETALLE:
+        raise ValueError('El detalle supera el tamaño admitido.')
+    # El límite histórico de v1 no debe recortar el calendario de v2.
+    compatible = panel.model_copy(deep=True)
+    compatible.secciones = [g for g in compatible.secciones if g.titulo != 'Álbumes']
+    contenido = _serializar_panel(compatible)
     if len(contenido) > MAX_BYTES:
         raise ValueError('El informe supera el tamaño admitido.')
     panel_validado = PanelMusical.model_validate_json(contenido)
     if total_actual is not None and panel_validado.total != total_actual:
         raise ValueError('El informe no coincide con el resumen actual de la API.')
-    guardar_atomico(ruta, contenido, anterior, huella)
+    complemento = ruta_detalle(panel_validado)
+    guardar_atomico(complemento, detalle, None, lambda: 'existe' if complemento.exists() else None)
+    try:
+        guardar_atomico(ruta, contenido, anterior, huella)
+    except Exception:
+        complemento.unlink(missing_ok=True)
+        raise
+    if previo:
+        try:
+            ruta_detalle(previo).unlink(missing_ok=True)
+        except OSError:
+            pass  # Un lector de Windows puede mantener abierta la copia anterior.
     if huella_inicial is None:
         print(f'Panel generado hasta {panel.hasta} · {len(panel.secciones)} secciones · '
               f'{len(contenido)} bytes')
