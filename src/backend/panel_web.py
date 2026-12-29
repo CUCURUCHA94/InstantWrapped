@@ -112,6 +112,11 @@ class EvidenciaAnual(Modelo):
     dias_previos: int
     historial_previo_90_dias: bool
     historial_anterior_365_dias: bool
+    artistas_recurrentes: int | None = Field(default=None, ge=0)
+    artistas_descubiertos: int | None = Field(default=None, ge=0)
+    artistas: int | None = Field(default=None, ge=0)
+    bucles: int | None = Field(default=None, ge=0)
+    regresos_adicionales: int | None = Field(default=None, ge=0)
     escuchas_de_canciones_antiguas: int | None = Field(default=None, ge=0)
 
 
@@ -134,6 +139,7 @@ class PerfilAnual(Modelo):
     personalidades: list[PuntuacionPersonalidad] | None = Field(default=None, max_length=12)
     constancia_ponderada: float | None = Field(default=None, ge=0, le=1)
     indicadores: dict[IndicadorAnual, float | None]
+    intensidades: dict[IndicadorAnual, float | None] | None = None
     disponibles: list[IndicadorAnual] = Field(max_length=6)
     evidencia: EvidenciaAnual
     avisos: list[str] = Field(default_factory=list, max_length=8)

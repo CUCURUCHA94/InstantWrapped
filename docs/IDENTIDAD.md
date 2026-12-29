@@ -33,17 +33,16 @@ mediante `--zona-origen`. Conviene conservar ambas al comparar resultados.
 
 | Rasgo | Cálculo sobre las escuchas válidas |
 | --- | --- |
-| Exploración | Porcentaje de artistas del periodo que aparecen por primera vez en tu historial durante ese intervalo. |
-| Fidelidad | Proporción del peso de escucha que concentra el artista principal del ranking. |
-| Diversidad | Uno menos la suma de las cuotas de cada artista al cuadrado. Aumenta al repartir la escucha entre más artistas y se puede medir sin géneros. |
-| Nostalgia | Porcentaje de escuchas de canciones cuya primera escucha válida ocurrió al menos 365 días antes de cada reproducción. |
-| Constancia | Porcentaje de días observables con al menos una escucha válida. La puntuación de personalidad ajusta este dato por minutos. |
-| Repetición | Porcentaje de escuchas válidas que repiten la misma grabación de forma consecutiva, con hasta 60 segundos de pausa. |
+| Exploración | Porcentaje de artistas nuevos entre los que aparecen en tres o más escuchas válidas del periodo. Cada participante en una colaboración suma una aparición. |
+| Fidelidad | Cuota conjunta de los cinco artistas más escuchados. Cada escucha reparte su peso entre los artistas acreditados. La intensidad duplica la cuota hasta un máximo del 100 %. |
+| Diversidad | Entropía de Shannon de las cuotas de artista dividida por el logaritmo del número de artistas. Un solo artista da cero. La intensidad usa al menos 20 artistas en el denominador. |
+| Nostalgia | Escuchas de canciones conocidas desde hace al menos 365 días o recuperadas tras una pausa de al menos 180 días. Si coinciden ambas condiciones, la escucha cuenta una sola vez. |
+| Constancia | Proporción de días activos. La intensidad usa días equivalentes según el tiempo efectivo de escucha válida, con un máximo diario de dos horas. |
+| Repetición | Porcentaje de escuchas que repiten la misma grabación inmediatamente después de otra válida, con hasta 60 segundos de pausa. La intensidad multiplica el porcentaje por cuatro hasta el 100 %. |
 
-En fidelidad y diversidad, una colaboración reparte su peso entre los artistas
-acreditados. En nostalgia, cinco escuchas de una canción que ya supera el
-umbral suman cinco al numerador. El Calendario marca un reencuentro cuando
-han pasado al menos 180 días desde la última escucha válida de esa canción.
+El radar y las tarjetas muestran intensidades. Los desplegables conservan los
+valores medidos. Exploración y nostalgia usan el mismo porcentaje en ambas escalas.
+Las intensidades se calculan antes de redondear.
 
 ## Personalidades musicales
 
@@ -54,32 +53,26 @@ es una elección de diseño, sin entrenamiento sobre otros oyentes.
 
 | Personalidad | Exploración | Fidelidad | Diversidad | Nostalgia | Constancia | Repetición |
 |---|---:|---:|---:|---:|---:|---:|
-| Peso máximo con datos completos | 20 | 20 | 20 | 12 | 8 | 20 |
-| Distancia máxima en puntos porcentuales | 80 | 55 | 50 | 65 | 100 | 35 |
-| Aventurero | 82 | 8 | 98 | 8 | 75 | 4 |
-| Coleccionista | 45 | 28 | 90 | 22 | 65 | 8 |
-| Viajero temporal | 58 | 18 | 94 | 44 | 80 | 14 |
-| En bucle | 18 | 68 | 46 | 15 | 72 | 48 |
-| Guardián de recuerdos | 12 | 45 | 72 | 70 | 85 | 24 |
-| Melómano | 46 | 16 | 95 | 10 | 95 | 7 |
-| Espíritu libre | 76 | 11 | 96 | 14 | 28 | 1 |
-| Primera fila | 25 | 55 | 62 | 18 | 82 | 6 |
-| Cazador de himnos | 72 | 22 | 92 | 10 | 62 | 30 |
-| Selector | 32 | 34 | 81 | 14 | 43 | 3 |
-| Archivista | 18 | 12 | 96 | 65 | 67 | 5 |
-| DJ de guardia | 35 | 18 | 94 | 21 | 86 | 28 |
+| Peso máximo con datos completos | 18 | 15 | 15 | 18 | 16 | 18 |
+| Distancia máxima en puntos porcentuales | 100 | 100 | 100 | 100 | 100 | 100 |
+| Aventurero | 75 | 25 | 90 | 10 | 75 | 15 |
+| Coleccionista | 40 | 75 | 65 | 20 | 65 | 25 |
+| Viajero temporal | 55 | 45 | 75 | 50 | 80 | 40 |
+| En bucle | 20 | 85 | 40 | 15 | 72 | 100 |
+| Guardián de recuerdos | 12 | 88 | 52 | 75 | 85 | 65 |
+| Melómano | 45 | 40 | 85 | 10 | 95 | 25 |
+| Espíritu libre | 70 | 30 | 85 | 15 | 28 | 5 |
+| Primera fila | 20 | 100 | 35 | 20 | 82 | 10 |
+| Cazador de himnos | 70 | 55 | 70 | 10 | 62 | 90 |
+| Selector | 32 | 65 | 60 | 15 | 43 | 12 |
+| Archivista | 18 | 30 | 85 | 70 | 67 | 15 |
+| DJ de guardia | 35 | 55 | 75 | 20 | 86 | 80 |
 
-Cada fila de personalidad indica objetivos en porcentaje. Cada eje aporta
-`peso × max(0, 1 − |porcentaje observado − objetivo| / distancia máxima)`.
-Por ejemplo, 7 % de repetición frente a un objetivo del 14 % aporta
-16 de 20 puntos. Se suman los componentes, se redondea a una décima
-y se desempata por nombre. Los dos primeros puestos dan el perfil principal
-y secundario. El ranking de favoritos por afinidad sigue usando sus propios pesos.
-
-Solo al puntuar, la constancia usa los minutos de escuchas válidas de cada
-día, con un máximo de 30. Quince minutos cuentan como medio día. Se divide
-la suma de días equivalentes por los días observables. El radar conserva
-el porcentaje de días con al menos una escucha válida.
+Cada fila indica objetivos de intensidad. Cada eje aporta su peso multiplicado
+por la similitud, que equivale a uno menos la distancia absoluta entre ambas
+intensidades en escala de cero a uno. La suma se redondea a una décima y los
+empates se resuelven por nombre. Los dos primeros puestos dan el perfil principal
+y el secundario. El ranking de favoritos por afinidad conserva su propia fórmula.
 
 Se necesitan cinco escuchas válidas, tres días activos y créditos de artista.
 Exploración requiere 90 días de historial anterior al periodo con al menos
@@ -87,8 +80,8 @@ cinco escuchas válidas en tres días. En el perfil histórico se omite porque
 no hay un periodo anterior. Nostalgia exige un año de historial al cierre.
 Si falta un indicador se excluyen las personalidades que lo requieren
 y se reparte su peso entre exploración, fidelidad, diversidad y repetición
-cuando estén disponibles. Constancia mantiene 8 puntos y nostalgia, cuando
-se puede medir, 12.
+cuando estén disponibles. Constancia mantiene 16 puntos y nostalgia, cuando
+se puede medir, 18.
 
 El [catálogo](../src/backend/analisis/personalidades.py) define los objetivos,
 colores y requisitos. Para actualizar un panel anterior con la nueva fórmula,

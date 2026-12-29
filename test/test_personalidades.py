@@ -23,7 +23,7 @@ def test_constancia_acotada_con_cobertura_parcial(omitidos):
     valores = {eje: .40 for eje in disponibles}
     diario = puntuar(valores, disponibles, 1)
     minimo = {p['nombre']: p['puntos'] for p in puntuar(valores, disponibles, 0)}
-    assert all(abs(p['puntos'] - minimo[p['nombre']]) <= 8.001 for p in diario)
+    assert all(abs(p['puntos'] - minimo[p['nombre']]) <= 16.001 for p in diario)
     assert diario == puntuar({**valores, **dict.fromkeys(omitidos, 1)}, disponibles, 1)
     assert ('Viajero temporal' in minimo) == (not omitidos)
     assert not puntuar(valores, disponibles - {'fidelidad'}, 1)
@@ -32,17 +32,17 @@ def test_constancia_acotada_con_cobertura_parcial(omitidos):
 def test_igual_frecuencia_distintos_gustos():
     """El mismo hábito diario admite personalidades diferentes."""
     resultados = set()
-    for ejemplo in [(.83, .09, .98, .10, 1, .02), (.1, .71, .43, .2, 1, .47),
+    for ejemplo in [(.83, .09, .98, .10, 1, .02), (.1, .85, .43, .2, 1, .95),
                     (.2, .14, .95, .7, 1, .06)]:
         resultados.add(puntuar(dict(zip(EJES, ejemplo)), set(EJES), 1)[0]['nombre'])
     assert resultados == {'Aventurero', 'En bucle', 'Archivista'}
 
 
 @pytest.mark.parametrize('disponibles', [set(EJES), set(EJES) - {'exploracion'}])
-def test_nostalgia_no_supera_doce_puntos(disponibles):
+def test_nostalgia_no_supera_dieciocho_puntos(disponibles):
     """La falta de exploración nunca aumenta el peso de nostalgia."""
     valores = dict.fromkeys(EJES, .4)
     base = puntuar({**valores, 'nostalgia': 0}, disponibles, .5)
     altas = puntuar({**valores, 'nostalgia': 1}, disponibles, .5)
     puntos = {p['nombre']: p['puntos'] for p in base}
-    assert max(abs(p['puntos'] - puntos[p['nombre']]) for p in altas) <= 12.001
+    assert max(abs(p['puntos'] - puntos[p['nombre']]) for p in altas) <= 18.001

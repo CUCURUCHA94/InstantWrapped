@@ -2,6 +2,7 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 from calendar import monthrange
 from collections import Counter
+from math import log
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -24,7 +25,7 @@ from src.backend.analisis.resumen_personal import (
 )
 from src.backend.analisis.sesiones_personales import fecha_local, preparar, seleccionar
 
-MS_DIA_COMPLETO = 30 * 60 * 1000
+MS_DIA_COMPLETO = 120 * 60 * 1000
 
 
 @dataclass
@@ -46,7 +47,9 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
                          hasta: date) -> dict:
     """Mide proporciones observadas sin usar escuchas posteriores al corte."""
     primeras_artistas, primeras_canciones = {}, {}
-    artistas, dias = Counter(), Counter()
+    artistas, dias, presencias = Counter(), Counter(), Counter()
+    ultimas = {}
+    regresos = 0
     previas, dias_previos = 0, set()
     validas = nuevos = nostalgicas = bucles = 0
     primera = None
@@ -66,16 +69,20 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
             dias_previos.add(dia)
         cancion = d['cancion']['id']
         anterior = primeras_canciones.setdefault(cancion, dia)
-        if seleccionada and (dia - anterior).days >= 365:
-            nostalgicas += 1
+        if seleccionada:
+            if (dia - anterior).days >= 365:
+                nostalgicas += 1
+            elif cancion in ultimas and (dia - ultimas[cancion]).days >= 180:
+                regresos += 1
+        ultimas[cancion] = dia
         for artista in d['artistas']:
             clave = artista['id']
-            if clave not in primeras_artistas:
-                primeras_artistas[clave] = dia
-                if seleccionada:
-                    nuevos += 1
+            primeras_artistas.setdefault(clave, dia)
             if seleccionada:
+                presencias[clave] += 1
                 artistas[clave] += 1 / len(d['artistas'])
+    recurrentes = [k for k, n in presencias.items() if n >= 3]
+    nuevos = sum(desde is None or primeras_artistas[k] >= desde for k in recurrentes)
     inicio = max(desde or primera or hasta, primera or hasta)
     dias_posibles = max(1, (hasta - inicio).days + 1)
     peso = sum(artistas.values())
@@ -87,18 +94,24 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
         disponibles.update(('repeticion', 'constancia'))
         if artistas:
             disponibles.update(('fidelidad', 'diversidad'))
-            if cobertura_90:
+            if cobertura_90 and recurrentes:
                 disponibles.add('exploracion')
         if cobertura_365:
             disponibles.add('nostalgia')
     dias_ponderados = sum(min(ms / MS_DIA_COMPLETO, 1) for ms in dias.values())
-    valores = {'exploracion': nuevos / len(artistas) if artistas else 0,
-        'fidelidad': max(artistas.values(), default=0) / peso if peso else 0,
-        'diversidad': 1 - sum((v / peso) ** 2 for v in artistas.values()) if peso else 0,
-        'nostalgia': nostalgicas / validas if validas else 0,
+    entropia = -sum((v / peso) * log(v / peso) for v in artistas.values())
+    valores = {'exploracion': nuevos / len(recurrentes) if recurrentes else 0,
+        'fidelidad': sum(v for _, v in artistas.most_common(5)) / peso if peso else 0,
+        'diversidad': entropia / log(len(artistas)) if len(artistas) > 1 else 0,
+        'nostalgia': (nostalgicas + regresos) / validas if validas else 0,
         'constancia': len(dias) / dias_posibles,
         'repeticion': bucles / validas if validas else 0}
+    intensidad = {**valores, 'fidelidad': valores['fidelidad'] * 2,
+                   'constancia': dias_ponderados / dias_posibles,
+                   'diversidad': entropia / log(max(20, len(artistas))),
+                   'repeticion': valores['repeticion'] * 4}
     return {'indicadores': {k: round(v, 4) for k, v in valores.items()},
+            'intensidades': {k: round(min(1, max(0, v)), 4) for k, v in intensidad.items()},
             'disponibles': sorted(disponibles),
             'constancia_ponderada': round(dias_ponderados / dias_posibles, 4),
             'evidencia': {'escuchas_validas': validas, 'dias_activos': len(dias),
@@ -106,6 +119,7 @@ def calcular_indicadores(historia: list, descripciones: dict, zona, desde: date 
                 'historial_previo_90_dias': cobertura_90,
                 'historial_anterior_365_dias': cobertura_365,
                 'dias_observables': dias_posibles if primera else 0,
+                'artistas_recurrentes': len(recurrentes), 'regresos_adicionales': regresos,
                 'artistas': len(artistas), 'artistas_descubiertos': nuevos,
                 'escuchas_de_canciones_antiguas': nostalgicas, 'bucles': bucles},
             'suficiente': validas >= 5 and len(dias) >= 3}
@@ -115,7 +129,7 @@ def _arquetipos(medidas: dict) -> list[dict]:
     """La CLI y el informe aplican los mismos filtros y la misma puntuación."""
     if not medidas['suficiente']:
         return []
-    return puntuar(medidas['indicadores'], set(medidas['disponibles']),
+    return puntuar(medidas['intensidades'], set(medidas['disponibles']),
                    medidas['constancia_ponderada'])
 
 
@@ -136,7 +150,9 @@ def construir_perfiles_anuales_web(historia: list, descripciones: dict,
         avisos = []
         if not medidas['suficiente']:
             avisos.append('Perfil en formación. Se necesitan cinco escuchas válidas en tres días distintos.')
-        if 'exploracion' not in disponibles:
+        if not evidencia['artistas_recurrentes']:
+            avisos.append('Para medir exploración hace falta algún artista con tres escuchas válidas.')
+        if not evidencia['historial_previo_90_dias']:
             avisos.append('Para medir descubrimientos se necesitan 90 días previos, cinco escuchas válidas y tres días distintos.')
         if 'nostalgia' not in disponibles:
             avisos.append('Falta un año de historial anterior al corte para medir nostalgia.')
@@ -155,13 +171,16 @@ def construir_perfiles_anuales_web(historia: list, descripciones: dict,
             'secundario': candidatos[1]['nombre'] if len(candidatos) > 1 else None,
             'personalidades': candidatos,
             'constancia_ponderada': medidas['constancia_ponderada'],
+            'intensidades': {k: v if k in disponibles else None
+                             for k, v in medidas['intensidades'].items()},
             'indicadores': {k: v if k in disponibles else None
                             for k, v in medidas['indicadores'].items()},
             'disponibles': disponibles,
             'evidencia': {k: evidencia[k] for k in (
                 'escuchas_validas', 'dias_activos', 'dias_observables', 'escuchas_previas',
                 'dias_previos', 'historial_previo_90_dias', 'historial_anterior_365_dias',
-                'escuchas_de_canciones_antiguas')},
+                'escuchas_de_canciones_antiguas', 'regresos_adicionales', 'bucles',
+                'artistas_recurrentes', 'artistas_descubiertos', 'artistas')},
             'avisos': avisos,
             'hechos': [],
         })

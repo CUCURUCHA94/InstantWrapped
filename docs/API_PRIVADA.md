@@ -197,6 +197,11 @@ incorporan en v1.9.1. Cada personalidad incluye nombre, descripción, color
 hexadecimal y puntos de similitud. La lista se ordena de mayor a menor
 y puede estar vacía si falta muestra. Consulta [cómo se calcula](IDENTIDAD.md#personalidades-musicales).
 
+El campo anual opcional `intensidades` contiene los seis valores normalizados
+del radar. `indicadores` conserva los valores medidos. Ambos usan fracciones
+entre 0 y 1 y admiten valores nulos por falta de historial. Los cálculos de
+tiempo efectivo requieren la [migración 11](PROCESAMIENTO.md).
+
 Desde v1.9.2, Perfil incluye los cinco días con más artistas nuevos y
 los [récords diarios sin solapes](PERSONALES.md#bloques). En un informe
 anterior, TakeChi identifica la serie antigua como **Tiempo acumulado**.
@@ -311,7 +316,7 @@ GRANT USAGE ON SCHEMA analisis, cache_spotify TO takechi_reader;
 GRANT SELECT ON analisis.reproduccion, analisis.dim_cancion,
     analisis.dim_artista, analisis.dim_album, analisis.dim_contexto,
     analisis.artista_cancion, analisis.album_artista,
-    analisis.v_cancion_identidad TO takechi_reader;
+    analisis.v_cancion_identidad, analisis.v_reproduccion_efectiva TO takechi_reader;
 GRANT SELECT (clave, tipo, estado, aplicada, spotify_id, respuesta)
     ON cache_spotify.peticion TO takechi_reader;
 ```

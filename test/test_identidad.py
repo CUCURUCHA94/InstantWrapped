@@ -248,8 +248,30 @@ def test_nostalgia_cuenta_escuchas_desde_365_dias_con_o_sin_pausa():
     medidas = perfil_personal.calcular_indicadores(
         eventos, descripciones, ZONA, hoy - timedelta(days=1), hoy)
     assert medidas['evidencia']['escuchas_de_canciones_antiguas'] == 6
-    assert medidas['indicadores']['nostalgia'] == 6 / 8
+    # La escucha del día 364 cuenta una vez por el regreso tras más de 180 días.
+    assert medidas['evidencia']['regresos_adicionales'] == 1
+    assert medidas['indicadores']['nostalgia'] == 7 / 8
     assert len(resumir_calendario(eventos, descripciones, ZONA, hoy)[-1]['redescubrimientos']) == 1
+
+
+def test_radar_separa_intensidades_de_mediciones():
+    inicio = date(2024, 1, 1)
+    hoy = date(2026, 1, 1)
+    eventos = [_evento(i, inicio + timedelta(days=i), 1) for i in range(5)]
+    # Cinco artistas recurrentes y un invitado con solo dos escuchas.
+    for i, pista in enumerate([1, 2, 3, 4, 5] * 3 + [6, 6]):
+        eventos.append(_evento(i+5, hoy + timedelta(days=i), pista))
+    canciones = _datos()
+    preparar(eventos, canciones)
+    m = perfil_personal.calcular_indicadores(
+        eventos, describir_canciones(canciones), ZONA, hoy, hoy + timedelta(days=16))
+    assert m['indicadores']['exploracion'] == .8
+    assert m['indicadores']['fidelidad'] == round(15/17, 4)
+    assert m['intensidades']['fidelidad'] == 1
+    assert m['intensidades']['diversidad'] < m['indicadores']['diversidad']
+    assert m['evidencia']['regresos_adicionales'] == 0
+    assert m['indicadores']['nostalgia'] == round(3/17, 4)
+    assert m['intensidades']['nostalgia'] == m['indicadores']['nostalgia']
 
 
 def test_calendario_y_capsula_aniversario_y_retorno():

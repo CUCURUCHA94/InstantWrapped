@@ -189,8 +189,8 @@ def test_reparto_no_borra_la_validez_ni_desplaza_el_inicio():
     assert dias[0]['tiempo_ms'] == 40000
 
 
-def test_constancia_pondera_minutos_sin_cambiar_el_radar():
-    """Treinta segundos son un día activo, pero solo aportan 1/60 del máximo diario."""
+def test_constancia_separa_dias_activos_de_intensidad():
+    """Treinta segundos son un día activo y aportan 1/240 del máximo diario."""
     eventos = [_evento(i, f'2025-01-0{i}T12:00:00+00:00', ms=ms)
                for i, ms in enumerate((30000, 900000, 1800000, 3600000, 30000), 1)]
     canciones = _canciones()
@@ -198,7 +198,8 @@ def test_constancia_pondera_minutos_sin_cambiar_el_radar():
     descripciones = describir_canciones(canciones)
     anual = construir_perfiles_anuales_web(eventos, descripciones, ZONA, date(2025, 1, 5))[0]
     assert anual['indicadores']['constancia'] == 1
-    assert anual['constancia_ponderada'] == round((2.5 + 2 / 60) / 5, 4)
+    assert anual['constancia_ponderada'] == round((.875 + 2 / 240) / 5, 4)
+    assert anual['intensidades']['constancia'] == anual['constancia_ponderada']
     assert anual['perfil'] == anual['personalidades'][0]['nombre']
     assert anual['secundario'] == anual['personalidades'][1]['nombre']
     assert anual['indicadores']['exploracion'] is None
