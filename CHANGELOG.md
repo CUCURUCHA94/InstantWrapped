@@ -1,5 +1,14 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.4 · Enriquecimiento del catálogo abierto
+
+- La búsqueda de artistas funciona con el historial importado sin requerir
+  acceso a la API de Spotify. Si hay un ISRC, se usa para buscar la grabación.
+- Los géneros pueden proceder de Wikidata o de MusicBrainz. Se admiten
+  correcciones locales de género y país por artista.
+- Las búsquedas sin resultados se revisan después de 90 días al ejecutar
+  el enriquecimiento. Los casos ambiguos siguen sujetos a revisión.
+
 ## v1.9.3 · Cápsula del tiempo y calendario
 
 - El informe incluye hitos diarios para elegir un recuerdo por fecha.
