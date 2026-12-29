@@ -34,3 +34,12 @@ def test_interrumpe_espera():
         with patch.object(enriquecimiento, 'obtener_pausa', return_value=pausa):
             assert enriquecimiento.supervisar(esperar=lambda _: True) == 130
     ejecutar.assert_called_once()
+
+
+def test_publica_tras_pausa_con_fecha_y_al_terminar():
+    pausa = {'reanudar_desde': datetime.now(timezone.utc) + timedelta(seconds=30)}
+    with (patch.object(enriquecimiento, 'ejecutar_enriquecimiento', side_effect=[3, 0]),
+          patch.object(enriquecimiento, 'obtener_pausa', return_value=pausa),
+          patch('src.backend.generar_panel.actualizar_tras_lote', return_value='listo') as panel):
+        assert enriquecimiento.supervisar(esperar=lambda _: False, actualizar_panel=True) == 0
+    assert panel.call_count == 2

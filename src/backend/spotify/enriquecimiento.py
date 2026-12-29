@@ -475,20 +475,30 @@ def ejecutar_enriquecimiento(
     return codigo_salida
 
 
-def supervisar(limite_canciones=None, catalogo=False, esperar=None) -> int:
+def supervisar(limite_canciones=None, catalogo=False, esperar=None,
+               actualizar_panel=False) -> int:
     """Reanuda esperas con fecha y avisa por log si hace falta intervenir."""
     supervisor_logger = logger_personalizado('SPOTIFY_SUPERVISOR', 'spotify.log')
+    from src.backend.catalogo.automatico import _con_reconexion
     while True:
-        codigo = ejecutar_enriquecimiento(limite_canciones, catalogo)
+        codigo = _con_reconexion(
+            lambda: ejecutar_enriquecimiento(limite_canciones, catalogo),
+            'lote de Spotify', supervisar=True)
+        if actualizar_panel and codigo == 0:
+            from src.backend.generar_panel import actualizar_tras_lote
+            supervisor_logger.info('[PANEL] --> estado=%s', actualizar_tras_lote())
         if codigo != 3:
             if codigo not in (0, 130):
                 supervisor_logger.error('[REVISION_NECESARIA] --> código=%s', codigo)
             return codigo
-        pausa = obtener_pausa()
+        pausa = _con_reconexion(obtener_pausa, 'pausa de Spotify', supervisar=True)
         if not pausa or pausa['reanudar_desde'] is None:
             supervisor_logger.error(
                 '[REVISION_NECESARIA] --> acceso, credenciales o cuota sin fecha')
             return codigo
+        if actualizar_panel:
+            from src.backend.generar_panel import actualizar_tras_lote
+            supervisor_logger.info('[PANEL] --> estado=%s', actualizar_tras_lote())
         if not esperar_reanudacion(pausa['reanudar_desde'], supervisor_logger,
                                    esperar):
             return 130
@@ -516,6 +526,8 @@ def main() -> None:
         help='Inicia un supervisor independiente que reanuda las esperas.')
     parser.add_argument('--supervisar', action='store_true',
                         help=argparse.SUPPRESS)
+    parser.add_argument('--actualizar-panel', action='store_true',
+                        help='Actualiza Mi Wrapped al finalizar un lote.')
     argumentos = parser.parse_args()
     if argumentos.limite_canciones is not None and argumentos.limite_canciones < 0:
         parser.error('limite-canciones no puede ser negativo')
@@ -526,6 +538,8 @@ def main() -> None:
             comando.extend(['--limite-canciones', str(argumentos.limite_canciones)])
         if argumentos.catalogo:
             comando.append('--catalogo')
+        if argumentos.actualizar_panel:
+            comando.append('--actualizar-panel')
         opciones = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP |
                      subprocess.DETACHED_PROCESS} if os.name == 'nt'
                     else {'start_new_session': True})
@@ -535,9 +549,13 @@ def main() -> None:
         print(f'Supervisor iniciado. PID: {proceso.pid}. Consulta logs/spotify.log.')
         return
     if argumentos.supervisar:
-        sys.exit(supervisar(argumentos.limite_canciones, argumentos.catalogo))
-    sys.exit(ejecutar_enriquecimiento(
-        argumentos.limite_canciones, argumentos.catalogo))
+        sys.exit(supervisar(argumentos.limite_canciones, argumentos.catalogo,
+                            actualizar_panel=argumentos.actualizar_panel))
+    codigo = ejecutar_enriquecimiento(argumentos.limite_canciones, argumentos.catalogo)
+    if argumentos.actualizar_panel and codigo in (0, 3):
+        from src.backend.generar_panel import actualizar_tras_lote
+        print('Estado de Mi Wrapped:', actualizar_tras_lote())
+    sys.exit(codigo)
 
 
 if __name__ == '__main__':

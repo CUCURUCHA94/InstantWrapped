@@ -256,7 +256,8 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
         **obtener_estado(), 'trabajos': estado_trabajos()})
     diagnostico = acciones.add_parser(
         'diagnostico', help='Resume errores, pausas y vínculos pendientes.')
-    diagnostico.set_defaults(operacion=lambda _: diagnosticar())
+    diagnostico.set_defaults(operacion=lambda _: {
+        **diagnosticar(), 'spotify': obtener_diagnostico()})
 
     lote = acciones.add_parser('enriquecer', help='Enriquece desde catálogo y red.')
     lote.add_argument('--limite', type=_entero_positivo, default=100)
@@ -267,7 +268,9 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
     lote.add_argument('--solo-local', action='store_true',
                       help='Desactiva las consultas externas.')
     lote.add_argument('--supervisar', action='store_true',
-                      help='Espera hasta 15 minutos para reanudar.')
+                      help='Respeta pausas largas y reintenta desconexiones temporales.')
+    lote.add_argument('--actualizar-panel', action='store_true',
+                      help='Actualiza el tiempo efectivo y Mi Wrapped al cerrar el lote.')
     lote.add_argument('--id-artista', type=_entero_positivo,
                       help='Limita el trabajo a un artista local.')
     lote.set_defaults(operacion=lambda a: enriquecer_automatico(
@@ -315,6 +318,9 @@ def _configurar_catalogo(parser: argparse.ArgumentParser) -> None:
 def comando_catalogo(args: argparse.Namespace) -> int:
     """Presenta los metadatos, la procedencia y el estado de reanudación."""
     datos = args.operacion(args)
+    if getattr(args, 'actualizar_panel', False) and datos.get('estado') in ('local', 'procesado'):
+        from src.backend.generar_panel import actualizar_tras_lote
+        datos['panel'] = actualizar_tras_lote()
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
     if args.accion == 'obtener':
         return {'local': 0, 'pausa': 3, 'ocupado': 3,

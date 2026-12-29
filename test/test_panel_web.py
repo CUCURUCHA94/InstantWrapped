@@ -287,3 +287,27 @@ def test_rechazar_informes_incompatibles(informe, monkeypatch):
     assert panel_web.leer_panel(2) is None
     monkeypatch.setattr(settings, 'DATA_DIR', informe.parent / 'ausente')
     assert panel_web.leer_panel(2) is None
+
+
+def test_cambio_durante_generacion_conserva_panel(informe):
+    anterior = informe.read_bytes()
+    with pytest.raises(ValueError, match='catálogo'):
+        generar_panel.publicar('b' * 64)
+    assert informe.read_bytes() == anterior
+
+
+def test_actualizacion_exclusiva_y_origen(informe, monkeypatch):
+    from unittest.mock import MagicMock
+    conexion = MagicMock()
+    cursor = conexion.__enter__.return_value.cursor.return_value.__enter__.return_value
+    monkeypatch.setattr('src.backend.conexdb.gestionar_conexion', lambda: conexion)
+    cursor.fetchone.return_value = (False,)
+    assert generar_panel.actualizar_tras_lote() == 'ocupado'
+    cursor.fetchone.return_value = (True,)
+    assert generar_panel.actualizar_tras_lote() == 'listo'
+    assert any('REFRESH MATERIALIZED VIEW CONCURRENTLY' in c.args[0]
+               for c in cursor.execute.call_args_list)
+    anterior = informe.read_bytes()
+    monkeypatch.setattr(generar_panel, 'origen_hash', lambda: 'otro')
+    assert generar_panel.actualizar_tras_lote() == 'origen_distinto'
+    assert informe.read_bytes() == anterior

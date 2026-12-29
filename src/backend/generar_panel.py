@@ -581,7 +581,36 @@ def _serializar_panel(panel):
     return panel.model_dump_json(exclude_none=True).encode('utf-8')
 
 
-def publicar():
+def actualizar_tras_lote():
+    """Actualiza el reparto y publica una vez, sin solapar dos generaciones."""
+    from src.backend.conexdb import gestionar_conexion
+    from src.backend.logs import logger_personalizado
+
+    try:
+        with gestionar_conexion() as conexion:
+            with conexion.cursor() as cursor:
+                cursor.execute('SELECT pg_try_advisory_lock(%s)', (187946216,))
+                if not cursor.fetchone()[0]:
+                    return 'ocupado'
+                ruta = ruta_panel()
+                if ruta.exists():
+                    if ruta.stat().st_size > MAX_BYTES:
+                        return 'requiere_revision'
+                    previo = PanelMusical.model_validate_json(ruta.read_bytes())
+                    if previo.origen_hash != origen_hash():
+                        return 'origen_distinto'
+                inicio = huella_catalogo_actual()
+                cursor.execute("SET LOCAL lock_timeout = '5s'")
+                cursor.execute('REFRESH MATERIALIZED VIEW CONCURRENTLY analisis.reparto_tiempo')
+            conexion.commit()
+            return publicar(inicio)['estado']
+    except Exception as error:  # El enriquecimiento ya confirmado debe continuar.
+        logger_personalizado('PANEL_LOTE', 'catalogo.log').warning(
+            '[PANEL_PENDIENTE] --> tipo=%s', type(error).__name__)
+        return 'pendiente'
+
+
+def publicar(huella_inicial=None):
     """Reemplaza el informe de forma atómica si su versión anterior no ha cambiado."""
     ruta = ruta_panel()
     ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -608,6 +637,8 @@ def publicar():
         catalogo_hash = huella_catalogo_actual()
     except Exception:  # pylint: disable=broad-exception-caught
         catalogo_hash = None
+    if huella_inicial is not None and catalogo_hash != huella_inicial:
+        raise ValueError('El catálogo cambió durante la publicación.')
     panel = panel.model_copy(update={
         'tiempo_ms_total': resumen.get('tiempos_ms', {}).get('total'),
         'resumen_desde': rangos.get('desde'),
@@ -622,8 +653,9 @@ def publicar():
     if total_actual is not None and panel_validado.total != total_actual:
         raise ValueError('El informe no coincide con el resumen actual de la API.')
     guardar_atomico(ruta, contenido, anterior, huella)
-    print(f'Panel generado hasta {panel.hasta} · {len(panel.secciones)} secciones · '
-          f'{len(contenido)} bytes')
+    if huella_inicial is None:
+        print(f'Panel generado hasta {panel.hasta} · {len(panel.secciones)} secciones · '
+              f'{len(contenido)} bytes')
     return {'estado': 'listo', 'generado': panel.generado.isoformat(),
             'desde': panel.desde.isoformat(), 'hasta': panel.hasta.isoformat(),
             'total': panel.total, 'bytes': len(contenido)}
