@@ -71,3 +71,24 @@ def test_generos_positivos_y_cola_de_artista():
         automatico._terminar(Mock(), ('buscar', 'spotify:' + 'x'*22, {}, 0, 3),
                              {'estado': 'ok', 'atributos': {'mbid': ARTISTA}})
         assert cola.call_args.args[2] == 'artist:' + ARTISTA
+
+
+def test_correccion_privada_de_artista(tmp_path):
+    import json
+    import pytest
+    from src.backend.analisis.datos_personales import _correcciones, describir
+
+    ruta = tmp_path / 'artistas-locales.json'
+    uri = 'spotify:artist:' + 'x'*22
+    assert _correcciones(ruta) == {}
+    ruta.write_text(json.dumps({uri: {'pais': 'ES', 'generos': ['Q123']}}))
+    ficha = {'nombre': 'Luz', 'estado': None, 'datos': {}, 'entidades': {},
+             'grabacion': None, 'edicion': None, 'artista_principal': 'Eco',
+             'artistas_locales': [{'nombre': 'Eco', 'id': 1, 'uri': uri,
+                                   'manual': _correcciones(ruta)[uri]}]}
+    datos = describir(ficha, 1)
+    assert datos['origen_genero'] == 'artista:manual'
+    assert datos['origen_pais'] == ['artista:manual']
+    ruta.write_text(json.dumps({uri: {'generos': ['inválido']}}))
+    with pytest.raises(ValueError):
+        _correcciones(ruta)
