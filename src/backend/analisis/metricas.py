@@ -26,10 +26,10 @@ SECUENCIA_SQL = """
            r.id_contexto,
            CASE WHEN r.ms_played IS NOT NULL AND LAG(r.ms_played) OVER orden IS NOT NULL
                  AND r.ts - LAG(r.ts) OVER orden
-                     <= INTERVAL '60 seconds' + r.ms_played * INTERVAL '1 millisecond'
+                     <= INTERVAL '60 seconds' + r.ms_tramo * INTERVAL '1 millisecond'
                 THEN LAG(COALESCE(vi.id_cancion_identidad, r.id_cancion)) OVER orden
            END AS cancion_anterior
-    FROM analisis.reproduccion r
+    FROM analisis.v_reproduccion_efectiva r
     LEFT JOIN analisis.v_cancion_identidad vi
       ON vi.id_cancion = r.id_cancion
     WINDOW orden AS (ORDER BY r.ts, r.id_reproduccion)
@@ -54,7 +54,7 @@ def obtener_patrones(cursor, condicion: str = '', parametros: tuple = ()) -> dic
         SELECT COALESCE(ctx.platform, 'desconocida') AS plataforma,
                COUNT(*) AS total, COUNT(*) FILTER (WHERE ctx.shuffle IS TRUE),
                """ + COMPORTAMIENTO_SQL + """
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         """ + condicion + """
         GROUP BY plataforma ORDER BY total DESC, plataforma ASC
@@ -136,7 +136,7 @@ def rankings(cursor, entidad: str, limite: int, condicion: str = '',
     consulta = f"""
         SELECT {clave} AS identidad, {nombre} AS nombre, COUNT(*) AS reproducciones,
                COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         {union} {condicion}
         GROUP BY {clave}, {nombre}
     """
@@ -157,7 +157,7 @@ def momentos_escucha(cursor, condicion: str = '', parametros: tuple = ()) -> dic
                    EXTRACT(ISODOW FROM r.ts)::INT AS dia, TO_CHAR(r.ts, 'TMDay') AS dia_nombre,
                    EXTRACT(MONTH FROM r.ts)::INT AS mes, TO_CHAR(r.ts, 'TMMonth') AS mes_nombre,
                    COUNT(*) AS rep
-            FROM analisis.reproduccion r """ + condicion + """
+            FROM analisis.v_reproduccion_efectiva r """ + condicion + """
             GROUP BY 1, 2, 3, 4, 5
         )
         SELECT (SELECT hora FROM calendario GROUP BY hora ORDER BY SUM(rep) DESC, hora LIMIT 1),

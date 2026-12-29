@@ -24,7 +24,8 @@ def preparar(eventos: list[Escucha], canciones: dict,
     anotaciones = anotaciones or []
     for indice, evento in enumerate(eventos):
         evento.orden = indice
-        ms = evento.ms
+        ms = evento.ms_tramo if evento.ms_tramo is not None else evento.ms
+        original = evento.ms_original if evento.ms_original is not None else ms
         duracion = canciones[evento.cancion]['datos'].get('duracion_ms')
         duracion = duracion if type(duracion) is int and duracion > 0 else None
         if ms is None or ms <= 0:
@@ -38,14 +39,14 @@ def preparar(eventos: list[Escucha], canciones: dict,
         evento.completo = ms >= duracion * .9 if duracion else None
         calidad['validas' if evento.valido else
                 'accidentales' if ms < 5000 else 'breves'] += 1
-        if duracion and ms > max(duracion * 1.1, duracion + 10000):
+        if duracion and original > max(duracion * 1.1, duracion + 10000):
             calidad['duracion_sospechosa'] += 1
         if previo_positivo:
             diferencia = (evento.instante.astimezone(timezone.utc) -
                           previo_positivo.instante.astimezone(timezone.utc))
             pausa = int(diferencia.total_seconds() * 1000) - ms
             evento.pausa_ms = max(0, pausa)
-            if pausa < 0:
+            if pausa + ms - original < 0:
                 calidad['solapes'] += 1
         else:
             pausa = None
@@ -111,7 +112,7 @@ def _grupos(eventos: list[Escucha], campo: str, ids: set[int],
                     'prolongada' if tiempo >= 3600000 else 'normal')
         resultado.append({
             'id': clave, 'inicio_estimado': (grupo[0].instante.astimezone(timezone.utc)
-                - timedelta(milliseconds=grupo[0].ms)).astimezone(zona),
+                - timedelta(milliseconds=grupo[0].ms_tramo or grupo[0].ms)).astimezone(zona),
             'fin': grupo[-1].instante.astimezone(zona),
             'inicio_anterior_al_periodo': grupo[0].id not in ids,
             'cierre_observado': clave != ultimo_grupo,

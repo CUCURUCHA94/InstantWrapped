@@ -165,9 +165,9 @@ def test_cli_catalogo_local() -> None:
         ficha.assert_called_once_with(7)
     with patch.object(cli, 'ejecutar_archivo_sql') as ejecutar:
         assert cli.main(['init-db']) == 0
-        assert [llamada.args[0].name for llamada in ejecutar.call_args_list][-3:] == [
+        assert [llamada.args[0].name for llamada in ejecutar.call_args_list][-4:] == [
             '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
-            '10_creditos_artista.sql']
+            '10_creditos_artista.sql', '11_tiempo_efectivo.sql']
 
 
 def test_cli_exportacion_de_enriquecimiento(capsys) -> None:

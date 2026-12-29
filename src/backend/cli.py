@@ -63,7 +63,7 @@ def comando_init_db(_args: argparse.Namespace) -> None:
                        '4_spotify_cache.sql', '5_spotify_reanudacion.sql',
                        '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
                        '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
-                       '10_creditos_artista.sql'):
+                       '10_creditos_artista.sql', '11_tiempo_efectivo.sql'):
         ejecutar_archivo_sql(settings.SQL_DIR / nombre_sql)
 
 
@@ -394,9 +394,9 @@ def comando_procesar(args: argparse.Namespace) -> int:
     """Ejecuta acciones locales sin exponer operaciones administrativas por HTTP."""
     if args.accion == 'preparar':
         for nombre in ('8_procesamiento_local.sql', '9_identidad_grabacion.sql',
-                       '10_creditos_artista.sql'):
+                       '10_creditos_artista.sql', '11_tiempo_efectivo.sql'):
             ejecutar_archivo_sql(settings.SQL_DIR / nombre)
-        print('Migraciones locales 8-10 preparadas.')
+        print('Migraciones locales 8-11 preparadas.')
         return 0
     if args.accion == 'estado':
         datos = estado_procesamiento()

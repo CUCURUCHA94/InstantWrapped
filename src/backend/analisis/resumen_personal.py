@@ -274,7 +274,7 @@ def _tiempo_diario(eventos: list[Escucha], zona: ZoneInfo, desde: date) -> Count
     for evento in eventos:
         if evento.ms and evento.ms > 0:
             fin = evento.instante.astimezone(timezone.utc)
-            intervalos.append((fin - timedelta(milliseconds=evento.ms), fin))
+            intervalos.append((fin - timedelta(milliseconds=evento.ms_tramo or evento.ms), fin))
     tiempos = Counter()
     cubierto = datetime.combine(desde, time.min, zona).astimezone(timezone.utc)
     for inicio, fin in sorted(intervalos):
@@ -340,7 +340,7 @@ def obtener_records(historia: list[Escucha], seleccion: list[Escucha],
         if not any(e.id in elegidos for e in grupo):
             continue
         inicio = (grupo[0].instante.astimezone(timezone.utc)
-                  - timedelta(milliseconds=grupo[0].ms)).astimezone(zona)
+                  - timedelta(milliseconds=grupo[0].ms_tramo or grupo[0].ms)).astimezone(zona)
         sesiones_tiempo.append({'inicio': inicio, 'fin': grupo[-1].instante.astimezone(zona),
             'tiempo_ms': sum(e.ms for e in grupo), 'escuchas': len(grupo)})
     return {'alcance': 'máximos observados en el historial disponible',

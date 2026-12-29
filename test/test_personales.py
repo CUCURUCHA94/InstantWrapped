@@ -178,6 +178,17 @@ def test_perfil_anual_exige_cobertura_previa_y_conserva_muestra_pequena():
     assert any('90 días previos' in aviso for aviso in parcial['avisos'])
 
 
+def test_reparto_no_borra_la_validez_ni_desplaza_el_inicio():
+    eventos = [replace(_evento(i, '2025-01-02T10:00:00+00:00', ms=20000),
+                       ms_original=80000, ms_tramo=40000) for i in [1, 2]]
+    preparar(eventos, _canciones())
+    assert all(e.valido for e in eventos)
+    assert sum(e.ms for e in eventos) == 40000
+    assert eventos[1].bucle
+    dias = resumir_calendario(eventos, describir_canciones(_canciones()), ZONA, date(2025, 1, 2))
+    assert dias[0]['tiempo_ms'] == 40000
+
+
 def test_constancia_pondera_minutos_sin_cambiar_el_radar():
     """Treinta segundos son un día activo, pero solo aportan 1/60 del máximo diario."""
     eventos = [_evento(i, f'2025-01-0{i}T12:00:00+00:00', ms=ms)

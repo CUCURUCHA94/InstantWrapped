@@ -42,7 +42,7 @@ def _albumes_agrupados(rango: Rango, filtro: str) -> str:
     return """
         SELECT al.id_album, MAX(""" + ALBUM_NOMBRE_SQL + """) AS nombre,
                COUNT(*) AS rep, SUM(r.ms_played) AS ms
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         """ + ALBUM_SPOTIFY_JOIN_SQL + """
         WHERE """ + ALBUM_SPOTIFY_SQL + (RANGO_SQL if rango else '') + filtro + """
@@ -120,7 +120,7 @@ def _pistas_album_cte() -> str:
         ), escuchas AS MATERIALIZED (
             SELECT r.id_reproduccion, r.id_cancion, r.ts, r.ms_played, r.id_contexto
             FROM pistas p
-            JOIN analisis.reproduccion r ON r.id_cancion = p.id_cancion
+            JOIN analisis.v_reproduccion_efectiva r ON r.id_cancion = p.id_cancion
         )
     """
 

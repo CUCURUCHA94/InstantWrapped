@@ -36,7 +36,7 @@ def _obtener_totales_globales(cursor, rango: Rango) -> Tuple[int, int]:
         SELECT
             COUNT(*)::BIGINT AS total_reproducciones,
             COALESCE(SUM(ms_played), 0)::BIGINT AS tiempo_total_ms
-        FROM analisis.reproduccion r WHERE TRUE
+        FROM analisis.v_reproduccion_efectiva r WHERE TRUE
     """ + (RANGO_SQL if rango else ''), rango or ())
     fila = cursor.fetchone()
     return fila if fila else (0, 0)
@@ -54,7 +54,7 @@ def _obtener_totales_artista(
             COALESCE(MAX(r.ms_played), 0)::BIGINT AS max_ms,
             COALESCE(MIN(r.ms_played), 0)::BIGINT AS min_ms,
             COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos, """ + COMPORTAMIENTO_SQL + """
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE ac.id_artista = %s
@@ -76,7 +76,7 @@ def _obtener_metricas_canciones(cursor,
         WITH por_grabacion AS (
             SELECT vi.id_cancion_identidad,
                    BOOL_OR(ac.orden_credito = 0) AS principal
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
             JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
             WHERE ac.id_artista = %s """ + fechas + """
@@ -120,7 +120,7 @@ def cobertura_artista(cursor, id_artista: int, rango: tuple[date, date] | None =
             GROUP BY vi.id_cancion_identidad
         ), escuchadas AS (
             SELECT DISTINCT vi.id_cancion_identidad
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
             JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
             WHERE ac.id_artista = %s """ + fechas + """

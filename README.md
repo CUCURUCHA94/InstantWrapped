@@ -63,7 +63,7 @@ PostgreSQL solo tiene permiso de lectura, importa en el entorno de procesamiento
 ejecuta `docker compose exec api python -m src.backend.cli init-db`.
 En una instalación anterior, revisa las migraciones y haz una copia de seguridad
 antes de aplicar las pendientes. `procesar preparar` aplica las migraciones
-8 a 10 sobre las anteriores.
+8 a 11 sobre las anteriores.
 
 Para importar, descomprime el historial extendido y coloca los JSON de música de
 un solo propietario directamente en `data/entrante/`. Espera diez segundos

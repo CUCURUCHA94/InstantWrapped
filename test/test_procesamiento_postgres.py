@@ -28,8 +28,8 @@ def _base_v16(monkeypatch, dsn_postgres):
         with conexion.cursor() as cursor:
             comprobar_esquemas_libres(cursor, procesamiento=True)
             for archivo in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
-                            '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
-                            '10_creditos_artista.sql'):
+                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql', '8_procesamiento_local.sql', '9_identidad_grabacion.sql',
+                            '10_creditos_artista.sql', '11_tiempo_efectivo.sql'):
                 cursor.execute((RAIZ / 'sql' / archivo).read_text(encoding='utf-8'))
         conexion.commit()
     monkeypatch.setattr(conexdb, 'crear_conexion', lambda: psycopg2.connect(dsn, connect_timeout=3))

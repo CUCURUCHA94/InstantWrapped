@@ -30,7 +30,7 @@ def _obtener_totales(
             COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_activos,
             MIN(r.ts)::DATE AS desde,
             MAX(r.ts)::DATE AS hasta
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         LEFT JOIN analisis.v_cancion_identidad vi
           ON vi.id_cancion = r.id_cancion
     """)
@@ -44,7 +44,7 @@ def _obtener_artistas_distintos(cursor) -> int:
     """Calcula el número total de artistas distintos reproducidos."""
     cursor.execute("""
         SELECT COUNT(DISTINCT ac.id_artista)::BIGINT
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.artista_cancion ac ON ac.id_cancion = r.id_cancion
     """)
     fila = cursor.fetchone()
@@ -55,7 +55,7 @@ def _obtener_albumes_distintos(cursor) -> int:
     """Calcula el número total de álbumes distintos reproducidos."""
     cursor.execute("""
         SELECT COUNT(DISTINCT al.id_album)::BIGINT
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         """ + ALBUM_SPOTIFY_JOIN_SQL + ' WHERE ' + ALBUM_SPOTIFY_SQL)
     fila = cursor.fetchone()
@@ -80,7 +80,7 @@ def resumen_para_validar_panel() -> dict:
     with gestionar_conexion() as conexion, conexion.cursor() as cursor:
         cursor.execute("""
             SELECT COUNT(*), COALESCE(SUM(ms_played), 0)::BIGINT, MIN(ts)::DATE, MAX(ts)::DATE
-            FROM analisis.reproduccion
+            FROM analisis.v_reproduccion_efectiva
         """)
         fila = cursor.fetchone()
         assert fila is not None, 'La consulta de totales del historial debe devolver una fila'

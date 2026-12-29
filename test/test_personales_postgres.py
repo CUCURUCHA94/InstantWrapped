@@ -46,7 +46,7 @@ def postgres_personal(monkeypatch, dsn_postgres):
             comprobar_esquemas_libres(cursor)
             for nombre in ('1_raw.sql', '2_analisis.sql', '4_spotify_cache.sql',
                            '6_catalogo_abierto.sql', '7_catalogo_trabajos.sql',
-                           '9_identidad_grabacion.sql'):
+                           '9_identidad_grabacion.sql','11_tiempo_efectivo.sql'):
                 cursor.execute((RAIZ / 'sql' / nombre).read_text(encoding='utf-8'))
             cursor.execute("""
                 INSERT INTO analisis.dim_cancion

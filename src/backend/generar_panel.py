@@ -197,6 +197,8 @@ def _perfil(perfil, calidad, diagnostico, capsula, cobertura):
               [fila(t, calidad.get(k, 0), 'numero') for k, t in clasificacion.items()],
               'Los solapamientos y las duraciones atípicas pueden contar como escuchas válidas.',
               [dato('Registros', diagnostico['conteos']['total']),
+               dato('Tiempo original', calidad.get('original_ms'), 'ms'),
+               dato('Tiempo efectivo', calidad.get('efectivo_ms'), 'ms'),
                dato('Sin canción', diagnostico['conteos']['sin_cancion']),
                dato('Escucha más larga', maximo.get('nombre')),
                dato('Tiempo registrado', maximo.get('tiempo_ms'), 'ms'),
@@ -473,7 +475,7 @@ def _sesiones_diarias(seleccion, zona, calendario):
         for _, grupo in groupby(eventos, key=lambda e: e.sesion):
             filas = list(grupo)
             inicio = (filas[0].instante.astimezone(timezone.utc)
-                      - timedelta(milliseconds=filas[0].ms)).astimezone(zona)
+                      - timedelta(milliseconds=filas[0].ms_tramo or filas[0].ms)).astimezone(zona)
             tramos.append(SesionDia(
                 inicio=inicio.strftime('%H:%M'), inicio_anterior=inicio.date() < fecha or None,
                 fin=filas[-1].instante.astimezone(zona).strftime('%H:%M'),
@@ -488,6 +490,8 @@ def construir_panel():
     zona = ZoneInfo(settings.ZONA_HORARIA)
     eventos, fichas = obtener_datos_personales(None)
     calidad = preparar(eventos, fichas)
+    calidad['original_ms'] = sum(e.ms_original or e.ms or 0 for e in eventos)
+    calidad['efectivo_ms'] = sum(e.ms or 0 for e in eventos)
     seleccion = seleccionar(eventos, None, zona)
     if not seleccion:
         raise ValueError('No hay historial con tiempo de escucha para preparar el panel.')

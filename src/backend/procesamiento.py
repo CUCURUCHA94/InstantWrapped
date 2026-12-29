@@ -150,7 +150,7 @@ def _crear_fuente(cursor, zona: str, zona_origen: str) -> None:
         CREATE TEMP TABLE iw_actual ON COMMIT DROP AS
         WITH fuente AS (
             SELECT DISTINCT ON (r.hash_evento) r.hash_evento, r.id_cancion,
-                r.ms_played AS ms, raw.master_metadata_track_name AS nombre,
+                r.ms_played AS ms, r.ms_tramo, raw.master_metadata_track_name AS nombre,
                 raw.master_metadata_album_artist_name AS artista,
                 CASE WHEN raw.id_raw IS NOT NULL THEN raw.platform
                      ELSE ctx.platform END AS plataforma,
@@ -160,7 +160,7 @@ def _crear_fuente(cursor, zona: str, zona_origen: str) -> None:
                      THEN raw.ts::timestamptz
                      WHEN raw.ts IS NOT NULL THEN raw.ts::timestamp AT TIME ZONE %s
                      ELSE r.ts AT TIME ZONE %s END AS instante
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
             LEFT JOIN raw.reproducciones raw ON raw.hash_evento = r.hash_evento
             LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
@@ -169,9 +169,9 @@ def _crear_fuente(cursor, zona: str, zona_origen: str) -> None:
             ORDER BY r.hash_evento, r.ts, r.id_reproduccion
         )
         SELECT hash_evento, instante, (instante AT TIME ZONE %s)::date AS fecha,
-               id_cancion, ms, nombre, artista, plataforma, incognito
+               id_cancion, ms, ms_tramo, nombre, artista, plataforma, incognito
         FROM fuente
-        WHERE NOT (ms < 30000 AND lower(trim(coalesce(plataforma, ''))) = 'unknown')
+        WHERE NOT (ms_tramo < 30000 AND lower(trim(coalesce(plataforma, ''))) = 'unknown')
     """, (zona_origen, zona_origen, zona))
     cursor.execute('CREATE UNIQUE INDEX ON iw_actual (hash_evento)')
     cursor.execute('CREATE INDEX ON iw_actual (instante, hash_evento)')
@@ -226,7 +226,7 @@ def _actualizar_dias(cursor, dias: list) -> None:
         SELECT a.hash_evento, a.instante, a.fecha, a.id_cancion, a.ms, a.nombre,
                a.artista, a.plataforma, a.incognito,
                previo.instante IS NULL OR
-               EXTRACT(EPOCH FROM (a.instante - previo.instante)) * 1000 - a.ms > 300000
+               EXTRACT(EPOCH FROM (a.instante - previo.instante)) * 1000 - a.ms_tramo > 300000
         FROM iw_actual a
         LEFT JOIN LATERAL (
             SELECT p.instante FROM iw_actual p
@@ -265,6 +265,7 @@ def publicar(conexion, zona: str, zona_origen: str, reconstruir: bool = False) -
             cursor.execute('DELETE FROM procesamiento.evento')
             cursor.execute('DELETE FROM procesamiento.dia')
         transformados = _transformar_pendientes(cursor)
+        cursor.execute('REFRESH MATERIALIZED VIEW analisis.reparto_tiempo')
         _crear_fuente(cursor, zona, zona_origen)
         dias = _dias_afectados(cursor)
         _actualizar_dias(cursor, dias)

@@ -23,11 +23,11 @@ METRICAS = frozenset({'reproducciones', 'tiempo'})
 _EVENTOS_VALIDOS = """
     WITH unicos AS MATERIALIZED (
         SELECT DISTINCT ON (r.hash_evento)
-               r.id_reproduccion, r.hash_evento, r.id_cancion, r.ms_played, r.ts,
+               r.id_reproduccion, r.hash_evento, r.id_cancion, r.ms_played, r.ms_tramo, r.ts,
                COALESCE(NULLIF(raw.platform, ''), ctx.platform) AS plataforma,
                COALESCE(raw.skipped, ctx.skipped) AS saltada,
                COALESCE(raw.reason_end, ctx.reason_end) AS fin
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
         LEFT JOIN raw.reproducciones raw ON raw.hash_evento = r.hash_evento
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
@@ -38,10 +38,10 @@ _EVENTOS_VALIDOS = """
         JOIN analisis.dim_cancion c ON c.id_cancion = u.id_cancion
         LEFT JOIN analisis.catalogo_cancion cat ON cat.spotify_uri = c.uri_original
         WHERE u.ms_played > 0
-          AND NOT (u.ms_played < 30000 AND LOWER(COALESCE(u.plataforma, 'unknown')) = 'unknown')
-          AND (u.ms_played >= 30000 OR (
+          AND NOT (u.ms_tramo < 30000 AND LOWER(COALESCE(u.plataforma, 'unknown')) = 'unknown')
+          AND (u.ms_tramo >= 30000 OR (
                 cat.duracion_ms > 0 AND cat.duracion_ms < 30000
-                AND u.ms_played >= cat.duracion_ms * 0.9
+                AND u.ms_tramo >= cat.duracion_ms * 0.9
                 AND u.fin = 'trackdone' AND u.saltada IS NOT TRUE
           ))
     )

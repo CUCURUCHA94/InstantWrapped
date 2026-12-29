@@ -10,7 +10,21 @@ y cambia `/app/data/` por `./data/`. Comprueba qué base utiliza cada entorno.
 En una base vacía, `init-db` crea los esquemas. Para una instalación anterior
 con las migraciones 0 a 7 ya aplicadas, haz una copia de seguridad antes de
 ejecutar `docker compose exec api python -m src.backend.cli procesar preparar`.
-Se aplican las migraciones 8, 9 y 10. Arrancar Compose no las ejecuta.
+Se aplican las migraciones 8 a 11 sobre los esquemas anteriores, incluidos
+los de catálogo. Arrancar Compose no las ejecuta.
+
+La migración 11 crea `analisis.v_reproduccion_efectiva` y la vista materializada
+`analisis.reparto_tiempo`. Conserva los eventos originales. Limita la duración
+al dato de pista verificado de Spotify o a la duración inequívoca de la grabación
+vinculada en MusicBrainz. Sin referencia disponible usa la duración registrada.
+Cada intervalo simultáneo se divide por igual entre sus reproducciones activas.
+Los milisegundos se redondean sobre el acumulado para conservar el tiempo total.
+La validez y las pausas se calculan antes del reparto.
+
+La publicación de nuevos eventos actualiza el reparto. Tras enriquecer la
+duración de pistas existentes, ejecuta `python -m src.backend.cli procesar preparar`
+para actualizar las vistas y regenera el panel. El rol de consulta necesita
+lectura de `analisis.v_reproduccion_efectiva`. Calidad conserva el tiempo original.
 
 ```powershell
 docker compose exec api python -m src.backend.cli procesar ejecutar --panel

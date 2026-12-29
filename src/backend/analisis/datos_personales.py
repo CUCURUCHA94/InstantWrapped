@@ -36,6 +36,8 @@ class Escucha:
     maraton: int = 0
     pausa_ms: int | None = None
     orden: int = 0
+    ms_original: int | None = None
+    ms_tramo: int | None = None
 
 
 #----| Listas de edición aportadas por el propietario
@@ -81,12 +83,12 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
     consulta = """
         WITH unicos AS (
             SELECT DISTINCT ON (r.hash_evento) r.*
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             WHERE (%s::date IS NULL OR r.ts >= %s::date - INTERVAL '1 day')
               AND (%s::date IS NULL OR r.ts < %s::date + INTERVAL '2 days')
             ORDER BY r.hash_evento, r.ts, r.id_reproduccion
         ), eventos AS (
-            SELECT r.id_reproduccion, r.id_cancion, r.ms_played,
+            SELECT r.id_reproduccion, r.id_cancion, r.ms_played, r.ms_original, r.ms_tramo,
                    CASE WHEN raw.id_raw IS NOT NULL THEN raw.platform
                         ELSE ctx.platform END AS platform,
                    CASE WHEN raw.id_raw IS NOT NULL THEN raw.skipped
@@ -109,7 +111,7 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
             WHERE c.uri_original ~ '^spotify:track:[A-Za-z0-9]{22}$'
         )
         SELECT id_reproduccion, instante, id_cancion, ms_played, platform,
-               skipped, reason_start, reason_end, shuffle
+               skipped, reason_start, reason_end, shuffle, ms_original, ms_tramo
         FROM eventos
         WHERE (%s::date IS NULL OR instante <
               ((%s::date + 1)::timestamp AT TIME ZONE %s))
@@ -123,8 +125,8 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
         cursor.execute(consulta, (desde, desde, hasta, hasta, zona_origen, zona_origen,
                                   hasta, hasta, zona, desde, desde, zona))
         for fila in cursor:
-            evento = Escucha(*fila)
-            if (evento.ms is not None and evento.ms < 30000
+            evento = Escucha(*fila[:9], ms_original=fila[9], ms_tramo=fila[10])
+            if (evento.ms_original is not None and evento.ms_original < 30000
                     and (evento.plataforma or '').strip().lower() == 'unknown'):
                 continue
             eventos.append(evento)

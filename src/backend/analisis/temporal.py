@@ -23,7 +23,7 @@ def _obtener_rango_disponible(
     """Obtiene el primer y último día del historial antes de filtrar por entidad."""
     cursor.execute("""
         SELECT MIN(ts)::DATE, MAX(ts)::DATE
-        FROM analisis.reproduccion
+        FROM analisis.v_reproduccion_efectiva
     """)
     fila = cursor.fetchone()
     return fila if fila else (None, None)
@@ -69,7 +69,7 @@ def _obtener_totales(cursor, condicion: str, parametros: tuple, *, incluir_fecha
         WITH filtradas AS (
             SELECT r.id_cancion, vi.id_cancion_identidad,
                    r.ms_played, r.ts
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             JOIN analisis.v_cancion_identidad vi ON vi.id_cancion = r.id_cancion
             """ + condicion + """
         )
@@ -151,7 +151,7 @@ def _obtener_serie(
             COUNT(r.id_reproduccion)::BIGINT,
             COALESCE(SUM(r.ms_played), 0)::BIGINT
         FROM periodos p
-        LEFT JOIN analisis.reproduccion r
+        LEFT JOIN analisis.v_reproduccion_efectiva r
             ON r.ts >= p.periodo
            AND r.ts < p.periodo + %s::INTERVAL
         """ + filtro + """
@@ -171,7 +171,7 @@ def _obtener_mapa_calor(cursor, condicion: str, parametros: tuple) -> list[tuple
             EXTRACT(ISODOW FROM r.ts)::INT AS dia_semana,
             EXTRACT(HOUR FROM r.ts)::INT AS hora,
             COUNT(*)::BIGINT AS total
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         """ + condicion + """
         GROUP BY dia_semana, hora
         ORDER BY dia_semana, hora

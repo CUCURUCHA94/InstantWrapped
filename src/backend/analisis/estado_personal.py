@@ -55,7 +55,7 @@ def huellas_eventos(eventos: list[Escucha], canciones: dict) -> list[str]:
     huellas = []
     for e in eventos:
         cancion = canciones[e.cancion]
-        campos = (e.id, e.instante.isoformat(), e.cancion, e.ms, e.fin,
+        campos = (e.id, e.instante.isoformat(), e.cancion, e.ms, e.ms_tramo, e.ms_original, e.fin,
                   e.salto, e.plataforma, e.inicio, e.shuffle,
                   clave_cancion(e.cancion, canciones),
                   cancion['datos'].get('duracion_ms'))

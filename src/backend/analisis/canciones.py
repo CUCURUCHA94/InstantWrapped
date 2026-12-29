@@ -113,7 +113,7 @@ def _obtener_totales_cancion(
             COUNT(DISTINCT r.ts::DATE)::BIGINT AS dias_distintos,
             MIN(r.ts) AS primera_escucha,
             MAX(r.ts) AS ultima_escucha, """ + COMPORTAMIENTO_SQL + """
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         WHERE TRUE """ + filtro_cancion(por_pista=False), (id_cancion,))
     return cursor.fetchone()
@@ -178,7 +178,7 @@ def _obtener_mes_mas_escuchado(cursor, id_cancion: int, rango: Rango) -> tuple:
             TO_CHAR(r.ts, 'TMMonth'),
             COUNT(*)::BIGINT AS total_rep,
             COALESCE(SUM(r.ms_played), 0)::BIGINT AS total_ms
-        FROM analisis.reproduccion r
+        FROM analisis.v_reproduccion_efectiva r
         WHERE TRUE """ + _filtro_escuchas(rango) + """
         GROUP BY EXTRACT(YEAR FROM r.ts)::INT,
                  EXTRACT(MONTH FROM r.ts)::INT,
@@ -198,7 +198,7 @@ def _obtener_racha_dias(cursor, id_cancion: int, rango: Rango) -> int:
         """
         WITH dias AS (
             SELECT DISTINCT r.ts::DATE AS fecha
-            FROM analisis.reproduccion r
+            FROM analisis.v_reproduccion_efectiva r
             WHERE TRUE """ + _filtro_escuchas(rango) + """
         ),
         grupos AS (
