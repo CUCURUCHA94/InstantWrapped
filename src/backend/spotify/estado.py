@@ -57,7 +57,7 @@ def _obtener_pausa(cursor) -> dict | None:
     """)
     fila = cursor.fetchone()
     cursor.execute("""
-        SELECT MAX(SPLIT_PART(ultimo_error, ':', 2)::BIGINT),
+        SELECT MAX(NULLIF(SPLIT_PART(ultimo_error, ':', 2), '')::BIGINT),
                BOOL_OR(ultimo_error = 'CUOTA_EXCEDIDA')
         FROM cache_spotify.peticion
         WHERE estado = 'pendiente'

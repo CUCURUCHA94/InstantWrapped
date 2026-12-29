@@ -151,6 +151,10 @@ def proyectar_musicbrainz(tipo: str, mbid: str, datos: dict) -> dict:
         if codigos:
             salida['iswc'] = codigos
         idiomas = [_texto(c) for c in _lista(datos, 'languages')]
+        # Algunas obras solo indican el idioma principal.
+        idioma = datos.get('language')
+        if not idiomas and isinstance(idioma, str) and re.fullmatch('[a-z]{3}', idioma):
+            idiomas = [idioma]
         if idiomas:
             salida['idiomas'] = idiomas
         atributos = []

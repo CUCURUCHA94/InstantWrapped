@@ -162,13 +162,14 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
                            ELSE t.proximo END,
             parametros = CASE WHEN t.firma <> EXCLUDED.firma THEN '{}'::JSONB
                               ELSE t.parametros END,
+            detalle = CASE WHEN t.firma <> EXCLUDED.firma THEN NULL ELSE t.detalle END,
             firma = EXCLUDED.firma
     """, (id_artista, id_artista))
     # Los negativos caducan. No se repiten ni errores ni ambiguos sin intervención.
     cursor.execute("""
         UPDATE catalogo.trabajo SET estado = 'pendiente', intentos = 0,
             proximo = CURRENT_TIMESTAMP, actualizado = CURRENT_TIMESTAMP,
-            parametros = parametros - 'por_titulo'
+            detalle = NULL, parametros = parametros - 'por_titulo'
         WHERE estado = 'sin_datos' AND tipo IN ('buscar','wikidata')
           AND actualizado < CURRENT_TIMESTAMP - INTERVAL '90 days'
     """)
@@ -336,7 +337,7 @@ def _datos_busqueda(cursor, clave: str) -> tuple | None:
         SELECT c.nombre, c.artista_principal, c.nombre_album, UPPER(TRIM(c.isrc))
         FROM analisis.dim_cancion c
         JOIN catalogo.vinculo v USING (id_cancion)
-        WHERE c.id_cancion = %s::BIGINT
+        WHERE c.id_cancion = %s::BIGINT AND v.vigente
           AND v.estado IN ('sin_datos', 'candidato')
     """, (clave, ))
     return cursor.fetchone()
@@ -437,7 +438,7 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
             codigo = resultado.get('codigo')
             detalle = (f'http_{codigo}' if type(codigo) is int
                        and 100 <= codigo <= 599 else 'error_proveedor')
-        if tipo == 'buscar' and ':' in clave:
+        if tipo == 'buscar' and ':' in clave and estado == 'ok':
             parametros = resultado.get('atributos', {})
             if clave.startswith('nombre:') and parametros.get('por_nombre'):
                 _encolar(cursor, 'buscar', 'wikigenero:' + parametros['mbid'], {}, prioridad + 1)
@@ -451,7 +452,7 @@ def _terminar(cursor, trabajo: tuple, resultado: dict) -> str:
                      {'qid': resultado['qid'],
                       'tipo_entidad': trabajo[2]['tipo_entidad'],
                       'habilitado': True}, prioridad + 1)
-        if tipo == 'buscar' and ':' not in clave:
+        if tipo == 'buscar' and ':' not in clave and estado in ('ok', 'ambiguo', 'sin_datos'):
             parametros = {'candidatos': resultado.get('candidatos', [])}
     cursor.execute("""
         UPDATE catalogo.trabajo SET estado = %s, intentos = %s,
@@ -524,9 +525,45 @@ def _diagnosticar() -> dict:
                   AND parametros->>'habilitado' IS DISTINCT FROM 'true'
             """)
             aplazados = cursor.fetchone()[0]
+            futuro = _siguiente(cursor, futuro=True)
+            siguiente = futuro[5] if futuro else None
+            cursor.execute('SELECT MAX(actualizado) FROM catalogo.trabajo')
+            ultimo = cursor.fetchone()[0]
+            cursor.execute("""
+                SELECT CASE WHEN tipo='buscar' AND strpos(clave, ':') > 0
+                            THEN split_part(clave, ':', 1) ELSE tipo END,
+                       estado, COUNT(*), SUM(prioridad)
+                FROM catalogo.trabajo
+                WHERE estado IN ('error','ambiguo','sin_datos')
+                GROUP BY 1, 2 ORDER BY 4 DESC, 1, 2
+            """)
+            revision = [dict(tipo=t, estado=s, cantidad=n, prioridad_acumulada=int(p or 0))
+                        for t, s, n, p in cursor.fetchall()]
     return {'trabajos': trabajos, 'pausas': pausas,
             'vinculos_por_revisar': revisiones, 'cambios_por_aplicar': lotes,
-            'trabajos_aplazados': aplazados}
+            'trabajos_aplazados': aplazados,
+            'resumen': _resumen_operativo(trabajos, aplazados, siguiente, ultimo),
+            'revision_por_tipo': revision}
+
+
+def _resumen_operativo(trabajos, aplazados, siguiente, ultimo):
+    """Distingue la cola ejecutable de resultados que requieren revisión."""
+    totales = Counter()
+    for fila in trabajos:
+        totales[fila['estado']] += fila['cantidad']
+    activos = totales['pendiente'] + totales['espera'] - aplazados
+    ahora = datetime.now(timezone.utc)
+    if not activos:
+        estado = 'sin_trabajo_activo'
+    elif siguiente and siguiente > ahora:
+        estado = 'en_espera'
+    elif siguiente and ultimo and max(siguiente, ultimo) < ahora - timedelta(minutes=30):
+        estado = 'posible_estancamiento'
+    else:
+        estado = 'con_trabajo'
+    return {'estado': estado, 'activos': activos, 'proxima_ejecucion': siguiente,
+            'ultima_actividad': ultimo, 'errores': totales['error'],
+            'ambiguos': totales['ambiguo'], 'sin_datos': totales['sin_datos']}
 
 
 def diagnosticar() -> dict:
@@ -543,6 +580,7 @@ def reintentar(estado: str = 'error', tipo: str | None = None,
         with conexion.cursor() as cursor:
             cursor.execute("""
                 UPDATE catalogo.trabajo SET estado = 'pendiente', intentos = 0,
+                    parametros = parametros - 'por_titulo',
                     proximo = CURRENT_TIMESTAMP, detalle = NULL,
                     actualizado = CURRENT_TIMESTAMP
                 WHERE estado = %s AND (%s::TEXT IS NULL OR tipo = %s)
@@ -574,9 +612,11 @@ def _sumar_local(acumulado: dict, lote: dict) -> None:
     acumulado.update(estados=dict(estados), revision=lote['revision'])
 
 
-def _con_reconexion(operacion, etapa: str, progreso=None):
+def _con_reconexion(operacion, etapa: str, progreso=None, supervisar=False):
     """Reintenta fallos transitorios con conexiones nuevas y mensajes seguros."""
-    for intento in range(1, _MAX_RECONEXIONES + 1):
+    intento = 0
+    while True:
+        intento += 1
         try:
             return operacion()
         except (psycopg2.Error, CatalogoOcupado) as error:
@@ -590,9 +630,9 @@ def _con_reconexion(operacion, etapa: str, progreso=None):
                 or (codigo is not None and
                     (codigo[:2] in ('08', '40', '53') or
                      codigo in ('55P03', '57P01', '57P02', '57P03'))))
-            if not transitorio or intento == _MAX_RECONEXIONES:
+            if not transitorio or (intento >= _MAX_RECONEXIONES and not supervisar):
                 raise ErrorCatalogoBD(etapa, type(error).__name__, codigo) from error
-            demora = min(16, 2 ** intento)
+            demora = min(300, 2 ** min(intento, 9))
             trabajos_logger.warning(
                 '[RECONEXION] --> etapa=%s tipo=%s codigo=%s intento=%s',
                 etapa, type(error).__name__, codigo or 'sin_codigo', intento)
@@ -666,7 +706,7 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
         contacto: URL pública de contacto para habilitar las consultas.
         solo_local: Impide cualquier consulta externa.
         id_artista: Restringe el trabajo a las canciones del artista local.
-        supervisar: Espera hasta quince minutos por una reanudación.
+        supervisar: Respeta pausas largas y reintenta desconexiones transitorias.
         progreso: Función opcional para comunicar el avance.
     """
     if (limite < 1 or (max_peticiones is not None and max_peticiones < 1)
@@ -679,8 +719,12 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
         if not contacto and not solo_local:
             progreso('Para consultar la red, configura CATALOGO_CONTACTO '
                      'con una URL HTTPS pública.')
-    local = _con_reconexion(lambda: _preparar(limite, id_artista),
-                            'preparación', progreso)
+
+    def reconectar(operacion, etapa):
+        return _con_reconexion(operacion, etapa, progreso, supervisar)
+
+    local = reconectar(lambda: _preparar(limite, id_artista),
+                       'preparación')
     if local is None:
         return {'estado': 'ocupado'}
     hechas = cambios = 0
@@ -696,20 +740,22 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
         Returns:
             True si el lote se actualizó; False si la base está ocupada.
         """
-        lote = _con_reconexion(lambda: _preparar(limite, id_artista),
-                               'actualización de vínculos', progreso)
+        lote = reconectar(lambda: _preparar(limite, id_artista),
+                          'actualización de vínculos')
         if lote is None:
             return False
         _sumar_local(local, lote)
         return True
 
+    consultados = set()
     if contacto and not solo_local:
         siguiente_revision = 0
         while max_peticiones is None or hechas < max_peticiones:
             if supervisar and id_artista is None and hechas >= siguiente_revision:
                 siguiente_revision = hechas + 250
                 try:
-                    if _con_reconexion(lambda: ampliar_generos(contacto), 'nombres de géneros', progreso):
+                    if reconectar(lambda: ampliar_generos(contacto, consultados),
+                                  'nombres de géneros'):
                         hechas += 1
                         continue
                 except (OSError, ValueError, AttributeError, TypeError):
@@ -721,8 +767,8 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
                     estado_final = 'ocupado'
                     break
                 cambios = 0
-            paso = _con_reconexion(lambda: _procesar_paso(id_artista, contacto),
-                                    'trabajo de catálogo', progreso)
+            paso = reconectar(lambda: _procesar_paso(id_artista, contacto),
+                               'trabajo de catálogo')
             if paso['estado'] == 'ocupado':
                 estado_final = 'ocupado'
                 break
@@ -737,13 +783,13 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
                 if not futuro:
                     break
                 segundos = max(0, (futuro - datetime.now(timezone.utc)).total_seconds())
-                if segundos > (900 if supervisar else 2):
+                if not supervisar and segundos > 2:
                     break
                 ahora = time.monotonic()
                 if progreso and segundos > 2 and ahora - ultimo_aviso >= 30:
                     progreso(f'Esperando al proveedor. Quedan {segundos:.0f} segundos.')
                     ultimo_aviso = ahora
-                time.sleep(min(5, max(0.1, segundos)))
+                time.sleep(min(60 if supervisar else 2, max(0.1, segundos)))
                 continue
             hechas += 1
             if paso['tipo'] in ('grabacion', 'ediciones') and paso['resultado'] == 'ok':
@@ -754,6 +800,6 @@ def enriquecer_automatico(limite: int = 100, max_peticiones: int | None = None,
                 ultimo_aviso = ahora
         if cambios and estado_final != 'ocupado' and not actualizar_vinculos():
             estado_final = 'ocupado'
-    resumen = _con_reconexion(estado_trabajos, 'resumen', progreso)
+    resumen = reconectar(estado_trabajos, 'resumen')
     return {'estado': estado_final, 'local': local, 'trabajos_procesados': hechas,
             'requiere_contacto': not contacto and not solo_local, 'cola': resumen}

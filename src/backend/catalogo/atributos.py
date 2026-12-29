@@ -49,7 +49,8 @@ def sincronizar(cursor, artista):
 
 
 def _qid(valor):
-    return validar_id('wikidata', valor.removeprefix('http://www.wikidata.org/entity/'))
+    codigo = re.sub(r'^https?://www\.wikidata\.org/entity/', '', valor)
+    return validar_id('wikidata', codigo)
 
 
 def _artista(filas):
@@ -88,8 +89,12 @@ def por_nombre(cursor, clave, contacto, literal):
         return respuesta
     datos = respuesta['datos']
     artistas = datos['artists']
+
+    def normalizar(texto):
+        return ' '.join(texto.casefold().split())
+
     ids = {validar_id('musicbrainz', a['id']) for a in artistas
-           if a['name'].strip().casefold() == nombre.strip().casefold()}
+           if normalizar(a['name']) == normalizar(nombre)}
     if datos['count'] != len(artistas) or len(ids) > 1:
         return {'estado': 'ambiguo'}
     if not ids:

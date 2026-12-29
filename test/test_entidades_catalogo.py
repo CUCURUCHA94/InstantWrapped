@@ -130,3 +130,10 @@ def test_edicion_y_artist_estructuras_musicbrainz() -> None:
     assert datos['vida']['begin'] == '1980'
     entidades.validar_registro('musicbrainz', 'artista', {
         'mbid': ARTISTA, 'identificador': ARTISTA, 'datos': datos})
+
+
+def test_idioma_principal_solo_si_no_hay_lista():
+    datos = dict(obra(), language='spa')
+    assert entidades.proyectar_musicbrainz('obra', OBRA, datos)['idiomas'] == ['spa']
+    datos['languages'] = ['eng', 'ita']
+    assert entidades.proyectar_musicbrainz('obra', OBRA, datos)['idiomas'] == ['eng', 'ita']
