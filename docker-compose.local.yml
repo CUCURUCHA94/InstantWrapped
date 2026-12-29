@@ -1,10 +1,7 @@
-# Extensión para npm run dev:local. Conserva la copia de desarrollo separada.
+# Desarrollo con la misma conexión y el mismo informe que la miniweb.
 services:
   api:
     environment:
-      DB_HOST: ${IW_DB_HOST:?Define el host de PostgreSQL en Docker}
-      DB_PORT: ${IW_LOCAL_DB_PORT:-5432}
-      DB_NAME: ${IW_LOCAL_DB_NAME:-instantwrapped_local}
       API_AUTH_REQUERIDA: "true"
       API_CLIENTES_JSON: ${API_CLIENTES_JSON:?Define los clientes de la API}
       API_HEALTH_TOKEN: ${API_HEALTH_TOKEN:?Define el token de salud}
@@ -15,8 +12,6 @@ services:
       uvicorn src.backend.api:app --host 0.0.0.0 --port 8000
       --reload --reload-dir /app/src --reload-dir /app/config
     volumes:
-      # La copia de desarrollo usa otra base y no debe reemplazar el panel de la miniweb.
-      - ./data/panel-local:/app/data/panel
       - ./src:/app/src:ro
       - ./config:/app/config:ro
       - ./sql:/app/sql:ro

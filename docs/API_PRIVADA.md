@@ -225,8 +225,7 @@ cada uno con clase, nombre y valor. Puede revelar el día de descubrimiento de
 una canción, artista o álbum. El calendario descuenta los solapamientos y
 divide el tiempo en cada medianoche local. Las sesiones mantienen las duraciones
 acumuladas de las reproducciones que terminan ese día.
-La extensión `docker-compose.local.yml` monta `data/panel-local` para la
-API de desarrollo. La miniweb conserva `data/panel` para su propia base.
+La API de desarrollo y la miniweb comparten la conexión de Compose y el informe de `data/panel`.
 
 Las tarjetas de logro usan `familia`, `nivel`, `clase`, `icono` y, para un
 especial ya obtenido, una `figura` de la lista cerrada de símbolos SVG locales.

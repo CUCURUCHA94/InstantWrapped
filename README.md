@@ -13,7 +13,7 @@ permisos de lectura. No separan historiales. La web no admite subidas de archivo
 | Uso | Compose | Host y puerto de PostgreSQL | Base de datos |
 | --- | --- | --- | --- |
 | API, CLI y web opcional | `docker-compose.yml` | `DB_HOST`, `DB_PORT` | `DB_NAME` |
-| Desarrollo con Astro | Base y `docker-compose.local.yml` | `IW_DB_HOST`, `IW_LOCAL_DB_PORT` | `IW_LOCAL_DB_NAME` (por defecto `instantwrapped_local`) |
+| Desarrollo con Astro | Base y `docker-compose.local.yml` | `DB_HOST`, `DB_PORT` | `DB_NAME` |
 | Servidor de lectura | Solo `docker-compose.private.yml` | `IW_DB_HOST`, `IW_DB_PORT` | `IW_READONLY_DB_NAME` |
 
 Los dos primeros modos usan `DB_USER` y `DB_PASSWORD`. El privado usa
@@ -39,7 +39,8 @@ sistema operativo y después la [guía de primera instalación](docs/INSTALACION
    `IW_DB_NETWORK`. Por defecto se usa `postgres_dbnet`. Para PostgreSQL en
    el propio equipo usa `DB_HOST=host.docker.internal`, el puerto accesible
    desde Docker, `IW_DB_EXTERNA=false` e `IW_DB_NETWORK=instantwrapped_host`
-   con un nombre de red libre. Dentro del contenedor, `localhost` es la API.
+   con un nombre de red libre. Para la CLI nativa en ese equipo, añade
+   `PGHOSTADDR=127.0.0.1` al archivo `.env` si usas el mismo puerto publicado. Dentro del contenedor, `localhost` es la API.
 4. Completa `DB_NAME`, `DB_USER` y `DB_PASSWORD`. Si ya tenías una instalación,
    revisa `DB_HOST` y `DB_PORT`. Antes Compose imponía `postgres_db:5432`.
 5. Configura los [tokens de lectura y salud](docs/API_PRIVADA.md#primera-instalación-con-docker).
@@ -108,12 +109,11 @@ TakeChi. El perfil independiente `miniweb` compila archivos estáticos y usa
 `IW_MINIWEB_LOCAL=true` para el acceso local sin token del navegador; esa
 instancia queda ligada a `127.0.0.1` y no se debe exponer a una red.
 
-## Desarrollo con una copia local
+## Desarrollo local
 
 Desde la carpeta de TakeChi, `npm run dev:local` usa el Compose de desarrollo
 de la carpeta hermana InstantWrapped y arranca Astro. Requiere la red externa
-`IW_DB_NETWORK` y la base de desarrollo ya creada. Conserva los valores de
-`IW_LOCAL_DB_NAME` e `IW_LOCAL_DB_PORT` en el entorno local. El panel se activa
+`IW_DB_NETWORK` y la misma base que la miniweb. El panel se activa
 por defecto en este modo y se puede desactivar con `IW_LOCAL_PANEL_WEB=false`.
 
 Para iniciar solo esa API desde InstantWrapped, usa el mismo proyecto y archivos
@@ -126,12 +126,10 @@ docker @iw exec api python -m src.backend.cli procesar ejecutar --panel
 docker @iw exec api python -m src.backend.cli panel estado
 ```
 
-En el equipo, el informe de desarrollo se guarda en
-`data/panel-local/musica-v1.json`. La miniweb y el Compose normal usan
-`data/panel/musica-v1.json`. Si cambian las fórmulas o las secciones del
+La API, la miniweb y la CLI comparten `data/panel/musica-v1.json`. Si cambian las fórmulas o las secciones del
 informe sin cambiar el historial, usa
 `docker @iw exec api python -m src.backend.generar_panel` para regenerar
-la copia de desarrollo y pulsa **Actualizar** en TakeChi.
+el informe compartido y pulsa **Actualizar** en TakeChi.
 Consulta los [formatos del informe y las tarjetas](docs/IDENTIDAD.md#recuerdos-y-cartas).
 
 También puedes ejecutar la API con Python mediante `python -m pip install -r requirements.txt` y `python -m src.backend.api`. Usa una dirección de PostgreSQL

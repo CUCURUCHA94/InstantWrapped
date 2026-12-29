@@ -48,8 +48,7 @@ fechas y reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
 
 - `procesar ejecutar --panel` actualiza el informe en
   `data/panel/musica-v1.json` cuando cambian los datos o la copia queda obsoleta.
-  Con la extensión de [desarrollo local](../README.md#desarrollo-con-una-copia-local),
-  la ruta en el equipo es `data/panel-local/musica-v1.json`.
+  [TakeChi local](../README.md#desarrollo-local) usa el mismo informe.
   `panel estado` permite comprobar su vigencia. La API verifica la base, los
   totales y el catálogo. Consulta [Mi Wrapped](API_PRIVADA.md#mi-wrapped).
 - `exportar` requiere una publicación de `procesar ejecutar` sin correcciones
