@@ -79,7 +79,7 @@ def leer_ediciones(ruta: Path | None) -> dict:
 
 def _leer_eventos(conexion, hasta: date | None, zona: str,
                   zona_origen: str, desde: date | None = None) -> list[Escucha]:
-    """Recupera el instante original cuando está disponible en raw."""
+    """Usa el instante importado. Las filas sin origen conservan la zona configurada."""
     consulta = """
         WITH unicos AS (
             SELECT DISTINCT ON (r.hash_evento) r.*
@@ -89,24 +89,13 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
             ORDER BY r.hash_evento, r.ts, r.id_reproduccion
         ), eventos AS (
             SELECT r.id_reproduccion, r.id_cancion, r.ms_played, r.ms_original, r.ms_tramo,
-                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.platform
-                        ELSE ctx.platform END AS platform,
-                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.skipped
+                   ctx.platform,
+                   CASE WHEN r.instante_original IS NOT NULL THEN ctx.skipped
                         WHEN ctx.skipped IS TRUE THEN TRUE END AS skipped,
-                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.reason_start
-                        ELSE ctx.reason_start END AS reason_start,
-                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.reason_end
-                        ELSE ctx.reason_end END AS reason_end,
-                   CASE WHEN raw.id_raw IS NOT NULL THEN raw.shuffle
-                        ELSE ctx.shuffle END AS shuffle,
-                   CASE WHEN raw.ts ~ '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$'
-                        THEN raw.ts::TIMESTAMPTZ
-                        WHEN raw.ts IS NOT NULL
-                        THEN raw.ts::TIMESTAMP AT TIME ZONE %s
-                        ELSE r.ts AT TIME ZONE %s END AS instante
+                   ctx.reason_start, ctx.reason_end, ctx.shuffle,
+                   COALESCE(r.instante_original, r.ts AT TIME ZONE %s) AS instante
             FROM unicos r
             JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-            LEFT JOIN raw.reproducciones raw ON raw.hash_evento = r.hash_evento
             LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
             WHERE c.uri_original ~ '^spotify:track:[A-Za-z0-9]{22}$'
         )
@@ -122,7 +111,7 @@ def _leer_eventos(conexion, hasta: date | None, zona: str,
     eventos = []
     with conexion.cursor(name='personales_eventos') as cursor:
         cursor.itersize = 2000
-        cursor.execute(consulta, (desde, desde, hasta, hasta, zona_origen, zona_origen,
+        cursor.execute(consulta, (desde, desde, hasta, hasta, zona_origen,
                                   hasta, hasta, zona, desde, desde, zona))
         for fila in cursor:
             evento = Escucha(*fila[:9], ms_original=fila[9], ms_tramo=fila[10])
@@ -269,9 +258,7 @@ def obtener_datos_personales(hasta: date | None, zona: str = settings.ZONA_HORAR
     """Lee el historial privado hasta el día indicado y sus metadatos locales."""
     ZoneInfo(zona)
     ZoneInfo(zona_origen)
-    with gestionar_conexion() as conexion:
-        with conexion.cursor() as cursor:
-            cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+    with gestionar_conexion(lectura_repetible=True) as conexion:
         eventos = _leer_eventos(conexion, hasta, zona, zona_origen, desde)
         with conexion.cursor() as cursor:
             canciones = _leer_catalogo(cursor, sorted({e.cancion for e in eventos}))

@@ -97,6 +97,33 @@ def _contrastar_api(monkeypatch):
             modelo.model_validate(respuesta.json())
 
 
+def test_instante_y_contexto_sin_acceso_raw(base_v16, tmp_path) -> None:
+    """Conserva el desfase horario y distingue desconocido de falso al reinicializar."""
+    entrada = tmp_path / 'entrada'
+    entrada.mkdir()
+    _guardar(entrada / 'zona.json', [
+        _evento('2026-03-29T03:01:00+02:00'),
+        {**_evento('2026-03-29T01:05:00Z'), 'skipped': False, 'shuffle': False},
+    ])
+    procesamiento.ejecutar_procesamiento(entrada, zona='Europe/Madrid', estabilidad=0)
+    with closing(psycopg2.connect(base_v16)) as conexion, conexion.cursor() as cursor:
+        consulta = """
+            SELECT r.instante_original AT TIME ZONE 'UTC', c.skipped, c.shuffle
+            FROM analisis.v_reproduccion_efectiva r
+            JOIN analisis.dim_contexto c USING (id_contexto)
+            ORDER BY r.instante_original
+        """
+        esperado = [(datetime(2026, 3, 29, 1, 1), None, None),
+                    (datetime(2026, 3, 29, 1, 5), False, False)]
+        cursor.execute(consulta)
+        assert cursor.fetchall() == esperado
+        cursor.execute('UPDATE analisis.reproduccion SET instante_original = NULL, id_contexto = NULL')
+        for _ in range(2):
+            cursor.execute((RAIZ / 'sql/8_procesamiento_local.sql').read_text(encoding='utf-8'))
+            cursor.execute(consulta)
+            assert cursor.fetchall() == esperado
+
+
 def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) -> None:
     """Contrasta reintentos, sesiones adyacentes y exportación con una reconstrucción."""
     entrada = tmp_path / 'entrada'

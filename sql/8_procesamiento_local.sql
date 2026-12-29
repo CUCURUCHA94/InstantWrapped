@@ -12,6 +12,42 @@ CREATE TABLE IF NOT EXISTS procesamiento.publicacion (
 ALTER TABLE procesamiento.publicacion
     ADD COLUMN IF NOT EXISTS ultimo_raw BIGINT NOT NULL DEFAULT 0;
 
+-- Al inicializar una base anterior, completar solo hechos que ya existen.
+-- No se reinsertan canciones, créditos ni reproducciones.
+DO $$
+DECLARE
+    origen TEXT := COALESCE((SELECT zona_origen FROM procesamiento.publicacion WHERE id), 'UTC');
+BEGIN
+    IF EXISTS (SELECT 1 FROM analisis.reproduccion WHERE instante_original IS NULL) THEN
+        INSERT INTO analisis.dim_contexto
+            (shuffle, skipped, incognito, reason_start, reason_end, conn_country, platform)
+        SELECT r.shuffle, r.skipped, COALESCE(r.incognito_mode, FALSE),
+               r.reason_start, r.reason_end, r.conn_country, r.platform
+        FROM analisis.reproduccion a JOIN raw.reproducciones r USING (hash_evento)
+        WHERE a.instante_original IS NULL
+        EXCEPT
+        SELECT shuffle, skipped, incognito, reason_start, reason_end, conn_country, platform
+        FROM analisis.dim_contexto;
+
+        WITH contextos AS (
+            SELECT MIN(id_contexto) AS id_contexto, shuffle, skipped, incognito,
+                   reason_start, reason_end, conn_country, platform
+            FROM analisis.dim_contexto
+            GROUP BY shuffle, skipped, incognito, reason_start, reason_end, conn_country, platform
+        )
+        UPDATE analisis.reproduccion a SET
+            instante_original = CASE WHEN r.ts ~ '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$'
+                THEN r.ts::TIMESTAMPTZ ELSE r.ts::TIMESTAMP AT TIME ZONE origen END,
+            id_contexto = d.id_contexto
+        FROM raw.reproducciones r JOIN contextos d
+          ON jsonb_build_array(d.shuffle, d.skipped, d.incognito, d.reason_start,
+                               d.reason_end, d.conn_country, d.platform)
+           = jsonb_build_array(r.shuffle, r.skipped, COALESCE(r.incognito_mode, FALSE),
+                               r.reason_start, r.reason_end, r.conn_country, r.platform)
+        WHERE a.hash_evento = r.hash_evento AND a.instante_original IS NULL;
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS procesamiento.archivo (
     sha256 TEXT PRIMARY KEY CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     nombre TEXT NOT NULL,

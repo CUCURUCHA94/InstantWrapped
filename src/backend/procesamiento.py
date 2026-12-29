@@ -115,11 +115,12 @@ def _transformar_pendientes(cursor) -> int:
         cursor.execute(sql.replace('raw.v_reproducciones_validas', 'pg_temp.iw_lote'))
         cursor.execute("""
             UPDATE analisis.reproduccion a SET
+                instante_original = r.ts::timestamptz,
                 id_cancion = coalesce((SELECT c.id_cancion FROM analisis.dim_cancion c
                     WHERE c.uri_original = r.spotify_track_uri), a.id_cancion),
                 id_contexto = (SELECT d.id_contexto FROM analisis.dim_contexto d
-                    WHERE d.shuffle = coalesce(r.shuffle, false)
-                      AND d.skipped = coalesce(r.skipped, false)
+                    WHERE d.shuffle IS NOT DISTINCT FROM r.shuffle
+                      AND d.skipped IS NOT DISTINCT FROM r.skipped
                       AND d.incognito = coalesce(r.incognito_mode, false)
                       AND d.reason_start IS NOT DISTINCT FROM r.reason_start
                       AND d.reason_end IS NOT DISTINCT FROM r.reason_end

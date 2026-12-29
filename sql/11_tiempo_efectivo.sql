@@ -55,7 +55,8 @@ CREATE OR REPLACE VIEW analisis.v_reproduccion_efectiva AS
 SELECT r.id_reproduccion, r.ts, r.hash_evento, r.id_cancion, r.id_fecha,
        r.id_contexto, r.ms_played AS ms_original,
        COALESCE(t.tramo, r.ms_played) AS ms_tramo,
-       COALESCE(t.efectivo, r.ms_played) AS ms_played
+       COALESCE(t.efectivo, r.ms_played) AS ms_played,
+       r.instante_original
 FROM analisis.reproduccion r
 LEFT JOIN analisis.reparto_tiempo t ON t.id_reproduccion=r.id_reproduccion
     AND t.ts=r.ts AND t.hash_evento=r.hash_evento AND t.original=r.ms_played;

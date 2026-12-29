@@ -112,6 +112,11 @@ CREATE TABLE IF NOT EXISTS analisis.reproduccion (
     FOREIGN KEY (id_contexto) REFERENCES analisis.dim_contexto (id_contexto)
 ) PARTITION BY RANGE (ts);
 
+-- ts conserva la partición y los filtros históricos. El instante no depende
+-- de la zona de la sesión que consulta una reproducción.
+ALTER TABLE analisis.reproduccion
+    ADD COLUMN IF NOT EXISTS instante_original TIMESTAMPTZ;
+
 -- PARTICIONES POR AÑO
 CREATE TABLE IF NOT EXISTS analisis.reproduccion_2020 PARTITION OF analisis.reproduccion
     FOR VALUES FROM ('2020-01-01') TO ('2021-01-01');

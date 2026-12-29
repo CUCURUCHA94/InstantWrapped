@@ -63,7 +63,7 @@ def crear_conexion(connect_timeout: int = 5,
 
 #----| Context manager para manejar transacciones y cierre
 @contextmanager
-def gestionar_conexion() -> Generator[PgConnection, None, None]:
+def gestionar_conexion(*, lectura_repetible: bool = False) -> Generator[PgConnection, None, None]:
     """Provee una conexión con commit automático o rollback ante error.
 
     Returns:
@@ -76,10 +76,11 @@ def gestionar_conexion() -> Generator[PgConnection, None, None]:
     try:
         conexion = crear_conexion()
         timeout = _timeout_api.get()
-        if timeout is not None:
+        if timeout is not None or lectura_repetible:
             with conexion.cursor() as cursor:
                 cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-                cursor.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout),))
+                if timeout is not None:
+                    cursor.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout),))
         yield conexion
         conexion.commit()
     except Exception as error:
