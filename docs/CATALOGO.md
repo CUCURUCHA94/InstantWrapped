@@ -1,4 +1,4 @@
-# Catálogo abierto de InstantWrapped · v1.3.0
+# Catálogo abierto de InstantWrapped
 
 El catálogo es opcional y se gestiona desde la CLI. La API sigue siendo de lectura. El enriquecimiento usa MusicBrainz y Wikidata sin token ni Spotify Premium.
 
@@ -8,11 +8,11 @@ Desde v1.2.0 se necesitan [la migración 6](../sql/6_catalogo_abierto.sql) y [la
 
 Valida primero en una copia desechable de PostgreSQL con datos ficticios. El nombre de la base del ejemplo es ficticio.
 
-~~~powershell
+```powershell
 python -m pytest -q -p no:cacheprovider -m "not ejecucion_real"
 psql -X -v ON_ERROR_STOP=1 -d instantwrapped_pruebas -f sql/6_catalogo_abierto.sql
 psql -X -v ON_ERROR_STOP=1 -d instantwrapped_pruebas -f sql/7_catalogo_trabajos.sql
-~~~
+```
 
 Las instalaciones nuevas incluyen ambos scripts en `python -m src.backend.cli init-db`. Evita ejecutar init-db sobre una instalación existente. Comprueba que la CLI apunta a la base prevista antes de utilizarla.
 
@@ -40,7 +40,7 @@ identificadores de Wikidata. Los campos opcionales ausentes no se rellenan.
 
 Estas consultas son de solo lectura y muestran los datos que haya guardados.
 
-~~~sql
+```sql
 SELECT r.datos->>'titulo' AS cancion,
        r.datos->>'duracion_ms' AS duracion_ms,
        p.fuente, p.modulo, p.version, p.fecha
@@ -60,7 +60,7 @@ SELECT e.fuente, e.mbid,
 FROM catalogo.entidad e
 WHERE e.vigente AND e.tipo = 'artista'
 LIMIT 50;
-~~~
+```
 
 Para ver los datos asociados a una canción local, usa
 `python -m src.backend.cli catalogo ficha --id-cancion 7 --completa`.
@@ -87,7 +87,7 @@ Para consultar ambos conjuntos desde SQL se pueden unir los vínculos vigentes
 con los registros activos. Una canción puede tener más de un registro si hay
 varios módulos activos que contienen la misma grabación.
 
-~~~sql
+```sql
 SELECT v.id_cancion, v.estado, v.confianza,
        r.datos->>'titulo' AS titulo,
        r.datos->>'duracion_ms' AS duracion_ms,
@@ -97,31 +97,34 @@ JOIN catalogo.registro r ON r.mbid = v.grabacion
 JOIN catalogo.paquete p USING (id_paquete)
 WHERE v.vigente AND p.activo AND p.fuente = 'musicbrainz'
 LIMIT 50;
-~~~
+```
 
 ## Enriquecimiento automático
 
 Configura una URL HTTPS pública de contacto de la aplicación. MusicBrainz exige identificar al cliente. Sustituye el ejemplo por la URL pública de tu proyecto. No se necesita una clave.
 
-~~~powershell
+```powershell
 $env:CATALOGO_CONTACTO = "https://github.com/TU_USUARIO/InstantWrapped"
 python -m src.backend.cli catalogo enriquecer --supervisar
 python -m src.backend.cli catalogo estado
 python -m src.backend.cli catalogo diagnostico
 python -m src.backend.cli catalogo ficha --id-cancion 7 --completa
-~~~
+```
 
 El comando utiliza primero los módulos instalados. Si faltan coincidencias, busca título y artista en MusicBrainz, consulta la grabación identificada y recorre las páginas de ediciones. Después amplía artistas, obras y ediciones mediante sus MBID. Wikidata se consulta por el identificador de MusicBrainz correspondiente a cada tipo. No se fusionan coincidencias ambiguas.
 
-La ampliación externa usa el nivel del artista según sus reproducciones locales.
-El nivel 0 busca la grabación básica. Desde 5 reproducciones se consultan los
-artistas en MusicBrainz, desde 25 las páginas y entidades de ediciones, desde
-100 las obras y desde 500 las entidades de Wikidata. Los días y el tiempo
-escuchado desempatan la prioridad local. `--id-artista` solicita el nivel 4.
-Los trabajos pendientes que aún no alcanzan su nivel quedan aplazados y se
-habilitan al aumentar la actividad. Sus datos y reintentos se conservan.
-`catalogo diagnostico` muestra cuántos trabajos están aplazados en
-`trabajos_aplazados`; también figuran en el resumen de pendientes o esperas.
+Las reproducciones determinan la prioridad. Incluso una pista escuchada una
+sola vez puede alcanzar el nivel 4. En la resolución local se atiende primero
+a los artistas más escuchados y se desempata por días y tiempo. Las consultas
+de entidades relacionadas suman las reproducciones de las pistas vinculadas.
+Las referencias vigentes pueden generar trabajos de artistas, ediciones,
+obras y Wikidata sin alcanzar un mínimo de reproducciones.
+
+La cola conserva las consultas ya resueltas y respeta las pausas de los
+proveedores. `catalogo diagnostico` muestra los trabajos aplazados cuando
+faltan referencias vigentes. La prioridad no garantiza que el proveedor
+tenga datos ni resuelve coincidencias ambiguas. Usa `--solo-local` para
+recalcular los vínculos y preparar la cola sin consultar la red.
 
 El servicio recibe el título y el artista para buscar una grabación. Las consultas posteriores usan identificadores públicos. No se envían reproducciones, fechas de escucha ni respuestas de Spotify. La biblioteca local de canciones debe existir previamente en `analisis`. Para consultar una grabación pública sin biblioteca, usa `catalogo ficha --mbid "$mbid" --completa` después de obtenerla o instalarla.
 
@@ -135,6 +138,26 @@ trabajo y los vínculos se revisan por lotes. Tras una interrupción, vuelve a
 ejecutar el comando para continuar. Los fallos temporales de PostgreSQL
 se reintentan hasta cinco intentos con conexiones nuevas. Un fallo de esquema
 o permisos muestra su código cuando PostgreSQL lo proporciona.
+
+### Cobertura de géneros
+
+Para asignar géneros se consultan los datos de Wikidata de la grabación,
+después los de la edición y, si aún faltan, los de los artistas acreditados.
+Una pista con datos de Spotify puede seguir sin género.
+
+Ejecuta estas consultas en el servicio que genera el panel. Para el entorno
+de desarrollo de TakeChi, iniciado con `npm run dev:local`, usa lo siguiente.
+
+```sh
+docker exec instantwrapped-api-1 python -m src.backend.cli catalogo estado
+docker exec instantwrapped-api-1 python -m src.backend.cli catalogo diagnostico
+```
+
+`estado` muestra módulos, vínculos y trabajos. `diagnostico` distingue pausas,
+errores y trabajos aplazados. Una cola vacía por sí sola no acredita que el
+catálogo esté completo. Si faltan también los módulos y los vínculos, comprueba
+primero la [base de datos elegida](../README.md#qué-instalación-elegir).
+Tras actualizar los metadatos, vuelve a [generar el informe](API_PRIVADA.md#mi-wrapped).
 
 ## Identidades y revisión
 
@@ -151,11 +174,11 @@ La ficha completa muestra los metadatos disponibles y su fuente, módulo, versi�
 
 Para confirmar una grabación, instala el módulo que la contiene o solicítala por su MBID público y luego vincúlala.
 
-~~~powershell
+```powershell
 python -m src.backend.cli catalogo obtener musicbrainz "$mbid" --contacto "$env:CATALOGO_CONTACTO"
 python -m src.backend.cli catalogo vincular --id-cancion 7 --mbid "$mbid"
 python -m src.backend.cli catalogo enriquecer --id-artista 4 --supervisar
-~~~
+```
 
 Para reabrir errores o búsquedas sin resultado, usa `catalogo reintentar` con `--estado error`, `sin_datos` o `ambiguo`. Puedes limitarlo con `--tipo` y `--clave`. Las pausas del proveedor permanecen vigentes. `--estado ok --tipo ediciones` vuelve a recorrer las páginas de ediciones.
 
@@ -163,31 +186,31 @@ Para reabrir errores o búsquedas sin resultado, usa `catalogo reintentar` con `
 
 Los módulos contienen únicamente proyecciones permitidas de datos públicos. La CLI verifica el manifiesto y SHA-256 antes de instalar. Los módulos de grabaciones de formato 1 y artistas Wikidata anteriores siguen funcionando.
 
-~~~powershell
+```powershell
 python -m src.backend.cli catalogo crear musicbrainz ejemplos/catalogo/grabaciones.jsonl demo-mb.json --modulo demo-mb --version 1
 python -m src.backend.cli catalogo crear wikidata ejemplos/catalogo/artistas.jsonl demo-wd.json --modulo demo-wd --version 1
 python -m src.backend.cli catalogo instalar demo-mb.json
 python -m src.backend.cli catalogo instalar demo-wd.json
 python -m src.backend.cli catalogo ficha --mbid 10000000-0000-4000-8000-000000000001
-~~~
+```
 
 Los ejemplos son sintéticos y deben usarse en una base de pruebas. Para módulos de entidades relacionadas, el formato 2 admite artistas, obras y ediciones de MusicBrainz, y los cuatro tipos de Wikidata. Para una grabación MusicBrainz usa el formato 1. Cada línea de MusicBrainz es una entidad JSON pública original. Cada línea de Wikidata tiene las claves `mbid` y `entidad`, con el MBID explícito y la entidad JSON original.
 
-~~~powershell
+```powershell
 python -m src.backend.cli catalogo crear-entidades musicbrainz obra ejemplos/catalogo/obras_musicbrainz.jsonl demo-obras-mb.json --modulo demo --version 1
 python -m src.backend.cli catalogo crear-entidades wikidata obra ejemplos/catalogo/obras_wikidata.jsonl demo-obras-wd.json --modulo demo --version 1
 python -m src.backend.cli catalogo instalar demo-obras-mb.json
 python -m src.backend.cli catalogo instalar demo-obras-wd.json
-~~~
+```
 
 Para actualizar, conserva fuente y módulo e incrementa la versión. Una versión anterior o reutilizada con otro contenido se rechaza. Los datos de versiones anteriores se conservan. Los destinos de archivos deben ser nuevos. Un módulo admite hasta 16 MiB.
 
 Para descargar un módulo de confianza, usa una URL HTTPS directa y la suma del archivo recibida por un canal independiente.
 
-~~~powershell
+```powershell
 python -m src.backend.cli catalogo descargar "$url" modulo-v2.json --sha256 "$huella"
 python -m src.backend.cli catalogo instalar modulo-v2.json
-~~~
+```
 
 La suma verifica integridad, pero no acredita autoría ni licencia. Esta entrega no aloja ni publica módulos. No compartas la base, los historiales, las respuestas privadas ni las fichas locales.
 

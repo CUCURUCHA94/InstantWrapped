@@ -50,6 +50,8 @@ def test_publicacion_agregada(informe):
     assert 'exploracion' not in datos['perfiles_anuales'][0]['disponibles']
     assert datos['calendario'][0]['tiempo_ms'] == 120000
     assert datos['calendario'][0]['escuchas_validas'] == 2
+    assert {h['clase']: h['valor'] for h in datos['calendario'][0]['recuerdos']} == {
+        'cancion': 2, 'artista': 2, 'record': 2}
     dias = {s['titulo']: s['filas'] for s in datos['secciones'][0]['series']
             if s['titulo'].startswith('Días ')}
     assert dias['Días por tiempo sin solapes'][0]['valor'] == 120000
@@ -99,6 +101,22 @@ def test_sesiones_cruzan_medianoche_y_respetan_el_limite(informe, monkeypatch):
     assert 'sesiones' not in salida['calendario'][0]
     assert salida['calendario'][0]['tiempo_ms'] == dia.tiempo_ms
     assert len(salida['calendario'][1]['sesiones']) == 2
+
+
+def test_recuerdos_diarios_sin_datos_futuros():
+    eventos = [Escucha(i, datetime.fromisoformat(d + 'T12:00:00+00:00'), 1, 60000,
+                       'web', False, 'playbtn', 'trackdone', True, valido=True)
+               for i, d in enumerate(['2025-01-01', '2025-01-02', '2025-01-03', '2025-07-03'])]
+    fichas = {1: {'cancion': {'id': 1, 'nombre': 'Tema'}, 'artistas': [],
+                  'album': {'id': 1, 'nombre': 'Disco'}}}
+    dias = [panel_web.Dia(fecha=e.instante.date(), tiempo_ms=60000, escuchas_validas=1,
+                          artistas_nuevos=0, record_tiempo_observado=False, regresos=0)
+            for e in eventos]
+    generar_panel._recuerdos_diarios(eventos, timezone.utc, dias, fichas)
+    assert [h.clase for h in dias[0].recuerdos] == ['cancion', 'album', 'record']
+    assert dias[1].recuerdos is None
+    assert [(h.clase, h.valor) for h in dias[2].recuerdos] == [('racha', 3)]
+    assert [(h.clase, h.valor) for h in dias[3].recuerdos] == [('regreso', 181)]
 
 
 def test_fechas_de_fila_se_normalizan_antes_del_contrato():

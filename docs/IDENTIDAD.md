@@ -29,16 +29,21 @@ históricas de esos metadatos. La zona predeterminada es `Europe/Madrid`.
 Se puede cambiar con `--zona` y fijar la zona de marcas sin desplazamiento
 mediante `--zona-origen`. Conviene conservar ambas al comparar resultados.
 
-Exploración mide la proporción de artistas descubiertos durante el periodo.
-Fidelidad mide el peso del artista más escuchado. Diversidad usa la distribución
-proporcional de artistas. Nostalgia mide las escuchas de canciones conocidas
-desde hace al menos 365 días. Cada reproducción válida cuenta una vez
-a partir de ese umbral. Una canción que escuchaste también el año pasado
-puede aportar una sola escucha o muchas. La pausa de 180 días solo se
-exige en los reencuentros del Calendario. Constancia divide días activos entre días
-observables y repetición usa los bucles de 1.4.
-Los favoritos calculados usan la estimación de 1.4. Los declarados son una
-lista independiente elegida por el propietario.
+### Qué mide cada rasgo
+
+| Rasgo | Cálculo sobre las escuchas válidas |
+| --- | --- |
+| Exploración | Porcentaje de artistas del periodo que aparecen por primera vez en tu historial durante ese intervalo. |
+| Fidelidad | Proporción del peso de escucha que concentra el artista principal del ranking. |
+| Diversidad | Uno menos la suma de las cuotas de cada artista al cuadrado. Aumenta al repartir la escucha entre más artistas y se puede medir sin géneros. |
+| Nostalgia | Porcentaje de escuchas de canciones cuya primera escucha válida ocurrió al menos 365 días antes de cada reproducción. |
+| Constancia | Porcentaje de días observables con al menos una escucha válida. La puntuación de personalidad ajusta este dato por minutos. |
+| Repetición | Porcentaje de escuchas válidas que repiten la misma grabación de forma consecutiva, con hasta 60 segundos de pausa. |
+
+En fidelidad y diversidad, una colaboración reparte su peso entre los artistas
+acreditados. En nostalgia, cinco escuchas de una canción que ya supera el
+umbral suman cinco al numerador. El Calendario marca un reencuentro cuando
+han pasado al menos 180 días desde la última escucha válida de esa canción.
 
 ## Personalidades musicales
 
@@ -90,6 +95,9 @@ colores y requisitos. Para actualizar un panel anterior con la nueva fórmula,
 ejecuta `python -m src.backend.generar_panel` en el mismo entorno que su API.
 
 ## Logros y personalización
+
+La CLI conserva las preferencias y las recompensas equipables en local.
+TakeChi muestra los logros y su progreso sin controles para equipar objetos.
 
 ```powershell
 python -m src.backend.cli identidad actualizar
@@ -164,7 +172,25 @@ El calendario resume días y meses observados. La cápsula elige recuerdos de fo
 determinista entre aniversarios, retornos, récords y cambios de artista en ventanas
 de 30 días con muestra suficiente. El 29 de febrero se recuerda el 28 en años no
 bisiestos. Si solo existe un recuerdo antiguo, se muestra como máximo una vez
-por semana.
+por semana. El aniversario corresponde a la primera escucha válida registrada
+de la canción elegida. Puede ser posterior al inicio de tu historial.
+
+En TakeChi, la cápsula muestra un solo recuerdo por fecha. Prioriza récords,
+logros ya conseguidos y curiosidades como un reencuentro tras al menos un año.
+Después considera aniversarios, descubrimientos de canciones, artistas o álbumes,
+otros reencuentros y rachas en curso. Los empates se resuelven de forma estable
+por fecha. Si faltan hitos, se indica la fecha real del recuerdo anterior.
+El selector no cambia los filtros del resumen ni el año del perfil.
+
+### Tarjetas PNG de TakeChi
+
+En **Mi Wrapped → Perfil**, el año seleccionado determina el periodo de la
+imagen de 1080 × 1920 píxeles. **Mi año** y **Resumen completo** usan los
+tops por reproducciones de `/analisis/temporal`. El tiempo desempata cuando
+coincide el número de reproducciones. **Identidad musical** usa el perfil y
+los seis rasgos. El navegador genera el PNG localmente.
+
+### Cartas JSON de la CLI
 
 ```powershell
 python -m src.backend.cli identidad compartir
@@ -174,7 +200,7 @@ python -m src.backend.cli identidad compartir --nivel completo --incluir-declara
 
 La salida JSON de una carta se imprime localmente. El nivel social es el predeterminado.
 El básico contiene el arquetipo y la personalización. El social añade nombres de
-favoritos calculados. El completo añade indicadores y evidencia agregada. Los
+favoritos calculados por [afinidad](PERSONALES.md#bloques). El completo añade indicadores y evidencia agregada. Los
 favoritos declarados solo se incluyen con `--incluir-declarados`. Ningún nivel
 incluye identificadores, eventos de escucha ni fechas individuales. Revisa los
 nombres y la personalización antes de compartir la carta. Ningún comando la envía.

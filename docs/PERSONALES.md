@@ -27,8 +27,9 @@ Las fechas son inclusivas. Sin `--hasta` se utiliza la última escucha disponibl
 La lectura recupera la marca original de `raw.reproducciones` cuando puede enlazarla
 por huella. Para marcas sin desplazamiento o sin original se asume `--zona-origen`
 (por defecto `UTC`). Si la base convirtió las marcas sin zona a otra zona al
-transformarlas, indica esa zona con `--zona-origen`. La marca final asigna toda la
-escucha a un día y una hora; no se reparte entre intervalos.
+transformarlas, indica esa zona con `--zona-origen`. La marca final determina
+el día y la hora de cada reproducción. El tiempo de los récords diarios se
+reparte entre los días que abarca cada intervalo de escucha.
 
 ## Secuencia y población
 
@@ -111,6 +112,8 @@ escucha a un día y una hora; no se reparte entre intervalos.
   Wikidata conservan su espacio de nombres; no se fusionan por nombre.
   `--generos` permite aportar una jerarquía de Wikidata para calcular los niveles
   superiores. Cada escucha reparte su peso entre los géneros y sus padres.
+  Si la cobertura de géneros es cero, revisa el [catálogo de la base activa](CATALOGO.md#cobertura-de-géneros).
+  El [rasgo de diversidad](IDENTIDAD.md#qué-mide-cada-rasgo) solo usa artistas.
 - **Récordes:** máximos observados por día, rachas, maratones y bucles, con fechas
   y alcance. La primera y última fecha disponible no demuestran que el historial
   esté completo. Las rachas se limitan al periodo seleccionado; los grupos que
@@ -118,7 +121,8 @@ escucha a un día y una hora; no se reparte entre intervalos.
   El tiempo del récord diario une los intervalos positivos estimados a partir
   del final y la duración, y los divide en cada medianoche local. Respeta los
   cambios de hora. Las escuchas y repeticiones se asignan al día de finalización.
-  El calendario y las sesiones conservan las duraciones acumuladas. El panel
+  Calendario y sus meses usan el mismo tiempo sin solapes. Las sesiones y
+  el resumen general conservan las duraciones acumuladas. El panel
   reutiliza el primer día de escucha válida de cada artista del calendario.
 
 La evidencia del catálogo es la vigente al consultar. No representa una copia

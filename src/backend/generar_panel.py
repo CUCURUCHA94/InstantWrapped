@@ -26,7 +26,7 @@ from src.backend.analisis.sesiones_personales import (
     fecha_local, preparar, seleccionar,
 )
 from src.backend.panel_web import (
-    MAX_BYTES, Dato, Dia, Fila, PanelMusical, Seccion, Serie, SesionDia, origen_hash,
+    MAX_BYTES, Dato, Dia, Fila, PanelMusical, RecuerdoDia, Seccion, Serie, SesionDia, origen_hash,
     huella_catalogo_actual, ruta_panel,
 )
 
@@ -327,7 +327,7 @@ def _records(r, zona, dias):
             fila(str(x['fecha']), x['tiempo_ms'], 'ms',
                  dato('Escuchas válidas', x['reproducciones'])) for x in r['dias_por_tiempo']],
             'Si dos canciones suenan a la vez, ese minuto cuenta una sola vez. '
-            'Si una cruza la medianoche, cada día recibe su parte. El calendario suma las duraciones completas.'),
+            'Si una cruza la medianoche, cada día recibe su parte, igual que en el calendario.'),
         serie('Días con más escuchas', [
             fila(str(x['fecha']), x['reproducciones'], 'numero',
                  dato('Tiempo sin solapes', x['tiempo_ms'], 'ms')) for x in r['dias_por_reproducciones']],
@@ -412,6 +412,57 @@ def _logros(datos):
     ])
 
 
+def _recuerdos_diarios(seleccion, zona, calendario, descripciones):
+    """Elige un estreno por categoría y los hitos alcanzados hasta cada día."""
+    por_fecha = {dia.fecha: dia for dia in calendario}
+    vistos, rachas = set(), {}
+    maximo = 0
+    for fecha, eventos in groupby(seleccion, key=lambda e: fecha_local(e, zona)):
+        nuevos, nombres, temas = Counter(), {}, set()
+        escuchas = 0
+        for evento in eventos:
+            if not evento.valido:
+                continue
+            escuchas += 1
+            ficha = descripciones[evento.cancion]
+            objetos = [('cancion', ficha['cancion']), ('album', ficha['album'])]
+            objetos.extend(('artista', a) for a in ficha['artistas'])
+            for clase, objeto in objetos:
+                if not objeto:
+                    continue
+                clave = (clase, objeto['id'])
+                if clave not in vistos:
+                    nuevos[clave] += 1
+                nombres[clave] = objeto['nombre']
+                if clase == 'cancion':
+                    temas.add(clave)
+        vistos.update(nuevos)
+        hitos = []
+        for clase in ('cancion', 'artista', 'album'):
+            candidatos = [k for k in nuevos if k[0] == clase]
+            if candidatos:
+                k = max(candidatos, key=nuevos.get)
+                hitos.append(RecuerdoDia(clase=clase, nombre=nombres[k], valor=nuevos[k]))
+        regreso = (0, '')
+        for clave in temas:
+            anterior, longitud = rachas.get(clave, (fecha, 0))
+            distancia = (fecha - anterior).days
+            rachas[clave] = (fecha, longitud + 1 if distancia == 1 else 1)
+            if distancia >= 180:
+                regreso = max(regreso, (distancia, nombres[clave]))
+        if regreso[0]:
+            hitos.append(RecuerdoDia(clase='regreso', nombre=regreso[1], valor=regreso[0]))
+        if temas:
+            k = max(temas, key=lambda k: (rachas[k][1], nombres[k]))
+            if rachas[k][1] >= 3:
+                hitos.append(RecuerdoDia(clase='racha', nombre=nombres[k], valor=rachas[k][1]))
+        if escuchas > maximo:
+            hitos.append(RecuerdoDia(clase='record', nombre='Récord de escuchas', valor=escuchas))
+            maximo = escuchas
+        if fecha in por_fecha and hitos:
+            por_fecha[fecha].recuerdos = hitos
+
+
 def _sesiones_diarias(seleccion, zona, calendario):
     """Usa los grupos de preparar y el día local de fin de cada escucha."""
     por_fecha = {dia.fecha: dia for dia in calendario}
@@ -463,8 +514,9 @@ def construir_panel():
             artistas_nuevos=d['artistas_nuevos'], regresos=len(d['redescubrimientos']),
             record_tiempo_observado=d['record_tiempo_observado']) for d in dias[-3660:]]
     _sesiones_diarias(seleccion, zona, calendario)
+    _recuerdos_diarios(seleccion, zona, calendario, descripciones)
     meses = [fila(f"{x['anio']}-{x['mes']:02d}", x['escuchas_validas'], 'numero',
-                  dato('Tiempo', x['tiempo_ms'], 'ms'), dato('Días activos', x['dias_activos']),
+                  dato('Tiempo sin solapes', x['tiempo_ms'], 'ms'), dato('Días activos', x['dias_activos']),
                   dato('Artistas nuevos', x['artistas_nuevos']),
                   dato('Cambio mensual', x['cambio_escuchas']))
              for x in resumir_meses(dias)[-100:]]
@@ -510,12 +562,15 @@ def _serializar_panel(panel):
     exceso = len(contenido) - MAX_BYTES
     if exceso <= 0:
         return contenido
-    for dia in panel.calendario:
-        if dia.sesiones is None:
-            continue
-        previo = len(dia.model_dump_json(exclude_none=True))
-        dia.sesiones = None
-        exceso -= previo - len(dia.model_dump_json(exclude_none=True))
+    for campo in ('sesiones', 'recuerdos'):
+        for dia in panel.calendario:
+            if getattr(dia, campo) is None:
+                continue
+            previo = len(dia.model_dump_json(exclude_none=True).encode('utf-8'))
+            setattr(dia, campo, None)
+            exceso -= previo - len(dia.model_dump_json(exclude_none=True).encode('utf-8'))
+            if exceso <= 0:
+                break
         if exceso <= 0:
             break
     return panel.model_dump_json(exclude_none=True).encode('utf-8')

@@ -14,7 +14,7 @@ from src.backend.analisis.estado_personal import leer_estado
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
 from src.backend.analisis import personales
 from src.backend.analisis.resumen_personal import (
-    obtener_rankings, obtener_records, obtener_tendencias,
+    obtener_rankings, obtener_records, obtener_tendencias, resumir_calendario, resumir_meses,
 )
 from src.backend.analisis.sesiones_personales import obtener_sesiones, preparar
 
@@ -111,6 +111,10 @@ def test_record_diario_separa_medianoche_y_une_solapes_sin_perder_escuchas():
         {'fecha': date(2025, 1, 2), 'tiempo_ms': 125000, 'reproducciones': 3},
         {'fecha': date(2025, 1, 1), 'tiempo_ms': 60000, 'reproducciones': 1}]
     assert records['sesiones_por_tiempo'][0]['tiempo_ms'] == 395000
+    dias = resumir_calendario(eventos, fichas, ZONA, date(2025, 1, 2))
+    assert [d['tiempo_ms'] for d in dias] == [60000, 125000]
+    assert resumir_meses(dias)[0]['tiempo_ms'] == 185000
+    assert resumir_calendario(eventos, fichas, ZONA, date(2025, 1, 1))[0]['tiempo_ms'] == 30000
     limitados = obtener_records(eventos, eventos[1:], fichas, ZONA, 5, desde=date(2025, 1, 2))
     assert limitados['dias_por_tiempo'] == records['dias_por_tiempo'][:1]
 

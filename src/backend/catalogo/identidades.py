@@ -10,9 +10,6 @@ from src.backend.catalogo.almacen import _bloquear, _obtener_ficha
 from src.backend.catalogo.fuentes import validar_id
 from src.backend.conexdb import gestionar_conexion
 
-UMBRALES = (5, 25, 100, 500)
-
-
 #----| Evidencias de la pista y del artista acreditado
 def _normalizar(texto: Optional[str]) -> str:
     """Conserva acentos y sufijos que distinguen versiones."""
@@ -83,8 +80,7 @@ def _obtener_pendientes(cursor, limite: int,
             FROM escuchas e GROUP BY e.artista_principal
         ), pistas AS (
             SELECT c.id_cancion, c.nombre, c.artista_principal, c.nombre_album,
-                   CASE WHEN %s::BIGINT IS NOT NULL THEN 4
-                        ELSE width_bucket(p.veces, %s::BIGINT[]) END AS nivel,
+                   4 AS nivel,
                    p.veces, p.dias, p.tiempo
             FROM (SELECT DISTINCT id_cancion FROM escuchas) e
             JOIN analisis.dim_cancion c USING (id_cancion)
@@ -95,7 +91,7 @@ def _obtener_pendientes(cursor, limite: int,
             FROM pistas t
             LEFT JOIN catalogo.vinculo v USING (id_cancion)
             WHERE v.vigente IS NOT TRUE OR v.nivel < t.nivel
-            ORDER BY t.nivel DESC, t.veces DESC, t.dias DESC,
+            ORDER BY t.veces DESC, t.dias DESC,
                      t.tiempo DESC, t.id_cancion
             LIMIT %s
         )
@@ -116,7 +112,7 @@ def _obtener_pendientes(cursor, limite: int,
                 LOWER(r.datos->>'titulo') = LOWER(TRIM(l.nombre)))
             OR r.mbid = l.manual
         ORDER BY l.id_cancion
-    """, (id_artista, id_artista, id_artista, list(UMBRALES), limite))
+    """, (id_artista, id_artista, limite))
     return cursor.fetchall()
 
 
@@ -151,7 +147,7 @@ def _guardar(cursor, revision: int, resultados: dict) -> None:
 
 
 def enriquecer(limite: int = 100, id_artista: Optional[int] = None) -> dict:
-    """Resuelve un lote pendiente o amplía localmente un artista al nivel 4."""
+    """Resuelve primero las pistas más escuchadas, todas con detalle completo."""
     if limite < 1 or (id_artista is not None and id_artista < 1):
         raise ValueError('Límite o artista inválido')
     with gestionar_conexion() as conexion:

@@ -138,8 +138,10 @@ esta opción para publicar la API en una red ni cambies el puerto enlazado a
 el perfil `web` existente de TakeChi no cambia. Si otra API ya ocupa el puerto
 8001, elige otro `IW_MINIWEB_PORT` local.
 
-La miniweb espera `data/panel/musica-v1.json`. Si el panel falta o está
-obsoleto, actualízalo con:
+La miniweb espera `data/panel/musica-v1.json`. El [entorno local de TakeChi](../README.md#desarrollo-con-una-copia-local)
+guarda su copia en `data/panel-local/musica-v1.json`. Cada informe debe
+generarse desde la base a la que se conecta su servicio. Para actualizar
+el informe de la miniweb, ejecuta en su entorno de procesamiento
 
 ```powershell
 docker compose exec miniweb python -m src.backend.cli procesar ejecutar --panel

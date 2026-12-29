@@ -79,6 +79,13 @@ class SesionDia(Modelo):
     bucles: int = Field(ge=0)
 
 
+class RecuerdoDia(Modelo):
+    """Un hito agregado, sin identificadores ni horas de escucha."""
+    clase: Literal['cancion', 'artista', 'album', 'racha', 'regreso', 'record']
+    nombre: str
+    valor: int = Field(gt=0)
+
+
 class Dia(Modelo):
     """Actividad diaria agregada para el calendario."""
     fecha: date
@@ -88,6 +95,7 @@ class Dia(Modelo):
     record_tiempo_observado: bool
     regresos: int
     sesiones: list[SesionDia] | None = Field(default=None, max_length=300)
+    recuerdos: list[RecuerdoDia] | None = Field(default=None, max_length=6)
 
 
 IndicadorAnual = Literal['exploracion', 'fidelidad', 'diversidad', 'nostalgia',

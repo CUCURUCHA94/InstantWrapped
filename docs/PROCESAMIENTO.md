@@ -34,6 +34,8 @@ fechas y reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
 
 - `procesar ejecutar --panel` actualiza el informe en
   `data/panel/musica-v1.json` cuando cambian los datos o la copia queda obsoleta.
+  Con la extensión de [desarrollo local](../README.md#desarrollo-con-una-copia-local),
+  la ruta en el equipo es `data/panel-local/musica-v1.json`.
   `panel estado` permite comprobar su vigencia. La API verifica la base, los
   totales y el catálogo. Consulta [Mi Wrapped](API_PRIVADA.md#mi-wrapped).
 - `exportar` requiere una publicación de `procesar ejecutar` sin correcciones
@@ -76,4 +78,4 @@ docker compose exec api python -m src.backend.cli procesar ejecutar --panel
 La caché de Spotify se aplica localmente. El [catálogo abierto](CATALOGO.md)
 recalcula los vínculos con las canciones de destino. Si solo tienes una de las
 dos exportaciones, ejecuta las órdenes correspondientes. Ninguna sustituye una
-copia de seguridad de PostgreSQL; consulta [respaldo y restauración](INSTALACION.md#respaldo-y-restauracion).
+copia de seguridad de PostgreSQL. Consulta [respaldo y restauración](INSTALACION.md#respaldo-y-restauración).

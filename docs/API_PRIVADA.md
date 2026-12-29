@@ -188,13 +188,20 @@ sin imprimir nombres ni métricas personales.
 
 El contrato continúa en la versión 1 e incluye periodo, zona, fecha de
 generación, perfil, calendario y series. `perfiles_anuales` es opcional, por lo
-que los informes v1 anteriores siguen siendo válidos. Cada informe presenta
-Perfil, Favoritos, Tendencias, Calendario y Logros. El perfil anual expone
-indicadores y cobertura agregados; no contiene eventos individuales.
+que los informes v1 anteriores siguen siendo válidos. El JSON contiene
+Perfil, Favoritos, Tendencias, Calendario y Logros. TakeChi integra las series
+de Favoritos en Tendencias y presenta cuatro pestañas. El perfil anual expone
+indicadores y cobertura agregados, sin eventos individuales.
 Los campos anuales opcionales `personalidades` y `constancia_ponderada` se
 incorporan en v1.9.1. Cada personalidad incluye nombre, descripción, color
 hexadecimal y puntos de similitud. La lista se ordena de mayor a menor
 y puede estar vacía si falta muestra. Consulta [cómo se calcula](IDENTIDAD.md#personalidades-musicales).
+
+Desde v1.9.2, Perfil incluye los cinco días con más artistas nuevos y
+los [récords diarios sin solapes](PERSONALES.md#bloques). En un informe
+anterior, TakeChi identifica la serie antigua como **Tiempo acumulado**.
+Para aplicar el cambio sin una nueva importación, vuelve a generar el informe
+con `python -m src.backend.generar_panel` en el entorno de procesamiento.
 
 Las nueve series de favoritos calculan todos sus candidatos y conservan hasta
 100 filas: Artistas, Canciones y Álbumes, cada uno por Afinidad, Escuchas y
@@ -208,6 +215,11 @@ local de inicio estimada y fin, tiempo musical, pausas, escuchas válidas y
 bucles. Cada escucha se atribuye al día en que acaba. Si el informe supera el
 límite, se omite primero el detalle de sesiones de los días más antiguos.
 Quienes tengan acceso al panel podrán ver las franjas horarias de escucha.
+El campo opcional `calendario[].recuerdos` contiene hasta seis hitos diarios,
+cada uno con clase, nombre y valor. Puede revelar el día de descubrimiento de
+una canción, artista o álbum. El calendario descuenta los solapamientos y
+divide el tiempo en cada medianoche local. Las sesiones mantienen las duraciones
+acumuladas de las reproducciones que terminan ese día.
 La extensión `docker-compose.local.yml` monta `data/panel-local` para la
 API de desarrollo. La miniweb conserva `data/panel` para su propia base.
 
@@ -287,8 +299,8 @@ límites adicionales en su punto de entrada si requiere una cuota global.
 Configura un usuario de PostgreSQL con acceso de lectura a las tablas necesarias
 para los análisis. El modo de solo lectura de la aplicación complementa los
 permisos de PostgreSQL. El Compose local publica el puerto 8000 solo en
-`127.0.0.1`. Para el despliegue usa el archivo adicional de Compose privado,
-que elimina esa publicación. Comprueba el alcance real de red y HTTPS antes de
+`127.0.0.1`. Para el despliegue usa solo `docker-compose.private.yml`,
+que no publica el puerto. Comprueba el alcance real de red y HTTPS antes de
 utilizar la API fuera del equipo. Los orígenes CORS deben indicarse explícitamente.
 
 Como propietario de la base, concede acceso al rol de lectura elegido. El
@@ -299,8 +311,9 @@ GRANT USAGE ON SCHEMA analisis, cache_spotify TO takechi_reader;
 GRANT SELECT ON analisis.reproduccion, analisis.dim_cancion,
     analisis.dim_artista, analisis.dim_album, analisis.dim_contexto,
     analisis.artista_cancion, analisis.album_artista,
-    analisis.v_cancion_identidad,
-    cache_spotify.peticion TO takechi_reader;
+    analisis.v_cancion_identidad TO takechi_reader;
+GRANT SELECT (clave, tipo, estado, aplicada, spotify_id, respuesta)
+    ON cache_spotify.peticion TO takechi_reader;
 ```
 
 Revisa los permisos heredados y de `PUBLIC`. El rol de la API no necesita

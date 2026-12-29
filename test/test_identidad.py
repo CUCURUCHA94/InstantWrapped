@@ -248,7 +248,10 @@ def test_calendario_y_capsula_aniversario_y_retorno():
     preparar(eventos, canciones)
     descripciones = describir_canciones(canciones)
     dias = resumir_calendario(eventos, descripciones, ZONA, date(2021, 2, 28), 2021)
-    assert len(dias) == 1 and dias[0]['redescubrimientos'][0]['ausencia_dias'] >= 180
+    # La escucha termina a medianoche. Su tiempo corresponde al día previo.
+    assert [(d['fecha'], d['tiempo_ms']) for d in dias] == [
+        (date(2021, 2, 27), 120000), (date(2021, 2, 28), 0)]
+    assert dias[1]['redescubrimientos'][0]['ausencia_dias'] >= 180
     assert resumir_meses(dias)[0]['escuchas_validas'] == 1
     capsula = obtener_capsula(eventos, descripciones, ZONA, date(2021, 2, 28))
     assert capsula == obtener_capsula(eventos, descripciones, ZONA, date(2021, 2, 28))

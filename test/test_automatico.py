@@ -183,7 +183,7 @@ def test_migracion_aditiva() -> None:
         assert palabra not in sql
 
 
-def test_sincronizacion_respeta_niveles_y_conserva_parametros() -> None:
+def test_sincronizacion_prioriza_sin_excluir_y_conserva_parametros() -> None:
     conexion = crear_conexion_mock([], [])
     cursor = cursor_mock(conexion)
     automatico._sincronizar(cursor, 4)
@@ -194,10 +194,10 @@ def test_sincronizacion_respeta_niveles_y_conserva_parametros() -> None:
     assert "'pendiente', 'espera'" in desactivar
     referencias, parametros = consultas[2].args
     assert parametros == (4, 4)
-    assert "r.tipo = 'artista' AND r.nivel >= 1" in referencias
-    assert "r.tipo = 'edicion' AND r.nivel >= 2" in referencias
-    assert "r.tipo = 'obra' AND r.nivel >= 3" in referencias
-    assert 'WHERE r.nivel >= 4' in referencias
+    assert "r.tipo IN ('artista', 'edicion', 'obra')" in referencias
+    assert "'wikidata' FROM referencias r" in referencias
+    assert 'nivel' not in referencias
+    assert 'SUM(pr.veces)' in referencias
     assert 't.parametros ||' in referencias
     assert "t.tipo = 'entidad_wikidata'" in consultas[3].args[0]
 

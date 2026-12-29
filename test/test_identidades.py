@@ -62,7 +62,8 @@ def test_lote_priorizado_y_reanudacion() -> None:
             assert guardar.call_args.args[2][0][:3] == (1, 7, 3)
     cursor = cursor_mock(conexion)
     sql, parametros = cursor.execute.call_args.args
-    assert parametros == (None, None, None, [5, 25, 100, 500], 3)
+    assert parametros == (None, None, 3)
+    assert '4 AS nivel' in sql and 'width_bucket' not in sql
     assert 't.veces DESC, t.dias DESC' in sql and 't.tiempo DESC' in sql
     assert 'v.vigente IS NOT TRUE' in sql and 'v.nivel < t.nivel' in sql
     assert 'cache_spotify' not in sql and 'duracion_ms' not in sql
@@ -75,7 +76,7 @@ def test_ampliacion_y_seleccion_manual() -> None:
     with patch.object(identidades, 'gestionar_conexion', return_value=conexion):
         identidades.enriquecer(10, 4)
         cursor = cursor_mock(conexion)
-        assert cursor.execute.call_args.args[1][:3] == (4, 4, 4)
+        assert cursor.execute.call_args.args[1] == (4, 4, 10)
         with patch.object(identidades, 'execute_values') as guardar:
             datos = identidades.vincular(9, GRABACION)
             assert datos['estado'] == 'manual'

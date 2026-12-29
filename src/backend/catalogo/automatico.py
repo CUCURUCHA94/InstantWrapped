@@ -121,7 +121,7 @@ def _encolar(cursor, tipo: str, clave: str, parametros: dict,
 
 
 def _sincronizar(cursor, id_artista: int | None = None) -> None:
-    """Prepara la cola y habilita las consultas según el nivel alcanzado."""
+    """Ordena por actividad sin excluir entidades por tener pocas escuchas."""
     cursor.execute("""
         WITH prioridad AS (
             SELECT r.id_cancion, COUNT(*)::BIGINT AS veces
@@ -156,7 +156,7 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
                               ELSE t.parametros END,
             firma = EXCLUDED.firma
     """, (id_artista, id_artista))
-    #Los trabajos ya terminados y sus datos se conservan al cambiar el nivel.
+    # Solo se reactivan trabajos con referencias vigentes. Se conserva el progreso.
     cursor.execute("""
         UPDATE catalogo.trabajo SET parametros = parametros ||
             '{"habilitado": false}'::JSONB
@@ -170,8 +170,7 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
             SELECT id_cancion, COUNT(*)::BIGINT AS veces
             FROM analisis.reproduccion GROUP BY id_cancion
         ), referencias AS (
-            SELECT e.tipo, e.mbid, MAX(pr.veces) AS prioridad,
-                   MAX(v.nivel) AS nivel,
+            SELECT e.tipo, e.mbid, SUM(pr.veces)::BIGINT AS prioridad,
                    BOOL_OR(%s::BIGINT IS NULL OR EXISTS (
                        SELECT 1 FROM analisis.artista_cancion ac
                        WHERE ac.id_cancion = v.id_cancion AND ac.id_artista = %s
@@ -184,16 +183,16 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
             JOIN catalogo.paquete p ON p.id_paquete = r.id_paquete
             CROSS JOIN LATERAL (
                 SELECT 'grabacion' AS tipo, r.mbid::TEXT AS mbid
-                UNION ALL
+                UNION
                 SELECT 'artista', a->>'mbid' FROM jsonb_array_elements(
                     COALESCE(r.datos->'creditos', '[]'::JSONB)) a
-                UNION ALL
+                UNION
                 SELECT 'obra', a->>'mbid' FROM jsonb_array_elements(
                     COALESCE(r.datos->'obras', '[]'::JSONB)) a
-                UNION ALL
+                UNION
                 SELECT 'edicion', a->>'mbid' FROM jsonb_array_elements(
                     COALESCE(r.datos->'ediciones', '[]'::JSONB)) a
-                UNION ALL
+                UNION
                 SELECT 'edicion', e.edicion::TEXT FROM catalogo.edicion_grabacion e
                 WHERE e.grabacion = r.mbid AND e.vigente
             ) e
@@ -203,14 +202,12 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
         ), trabajos AS (
             SELECT 'entidad_musicbrainz' AS tipo_trabajo, r.*, 'musicbrainz' AS fuente
             FROM referencias r
-            WHERE (r.tipo = 'artista' AND r.nivel >= 1)
-               OR (r.tipo = 'edicion' AND r.nivel >= 2)
-               OR (r.tipo = 'obra' AND r.nivel >= 3)
+            WHERE r.tipo IN ('artista', 'edicion', 'obra')
             UNION ALL
-            SELECT 'wikidata', r.*, 'wikidata' FROM referencias r WHERE r.nivel >= 4
+            SELECT 'wikidata', r.*, 'wikidata' FROM referencias r
             UNION ALL
             SELECT 'ediciones', r.*, NULL FROM referencias r
-            WHERE r.tipo = 'grabacion' AND r.nivel >= 2
+            WHERE r.tipo = 'grabacion'
         )
         INSERT INTO catalogo.trabajo AS t
             (tipo, clave, firma, parametros, prioridad)

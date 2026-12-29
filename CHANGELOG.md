@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.3 · Cápsula del tiempo y calendario
+
+- El informe incluye hitos diarios para elegir un recuerdo por fecha.
+- El calendario descuenta los solapamientos sin alterar las reproducciones.
+- El catálogo prioriza lo más escuchado y admite también pistas poco frecuentes.
+
 ## v1.9.2 · Días destacados
 
 - Los récords diarios cuentan una sola vez el tiempo simultáneo y reparten

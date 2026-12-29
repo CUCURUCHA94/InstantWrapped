@@ -374,6 +374,14 @@ def _aniversario(anterior: date, actual: date) -> bool:
     return aniversario == actual
 
 
+def _tiempos_hasta(eventos: list, zona: ZoneInfo, hasta: date) -> Counter:
+    """Calcula los tiempos de calendario sin incorporar escuchas posteriores al corte."""
+    visibles = [e for e in eventos if e.ms and e.ms > 0 and fecha_local(e, zona) <= hasta]
+    if not visibles:
+        return Counter()
+    return _tiempo_diario(visibles, zona, min(fecha_local(e, zona) for e in visibles))
+
+
 def resumir_calendario(eventos: list, descripciones: dict, zona, hasta: date,
                        anio: int | None = None) -> list[dict]:
     """Resume días activos y récords diarios usando solo datos hasta el corte."""
@@ -385,7 +393,9 @@ def resumir_calendario(eventos: list, descripciones: dict, zona, hasta: date,
     artistas, canciones = set(), {}
     maximo = 0
     salida = []
-    for dia, filas in sorted(dias.items()):
+    tiempos = _tiempos_hasta(eventos, zona, hasta)
+    for dia in sorted(dias.keys() | tiempos.keys()):
+        filas = dias[dia]
         nuevos, retornos = set(), {}
         for evento in filas:
             if not evento.valido:
@@ -401,7 +411,7 @@ def resumir_calendario(eventos: list, descripciones: dict, zona, hasta: date,
                 retornos[cancion['id']] = {'nombre': cancion['nombre'],
                     'ultima': anterior, 'ausencia_dias': (dia - anterior).days}
             canciones[cancion['id']] = dia
-        tiempo = sum(e.ms for e in filas)
+        tiempo = tiempos[dia]
         record = tiempo > maximo
         maximo = max(maximo, tiempo)
         if anio is None or dia.year == anio:
@@ -463,13 +473,13 @@ def _evolucion(eventos: list, descripciones: dict, zona, fecha: date) -> dict | 
 
 def obtener_capsula(eventos: list, descripciones: dict, zona, fecha: date) -> dict:
     """Selecciona un recuerdo reproducible sin usar fechas posteriores."""
-    primeras, ultimas, dias = {}, {}, Counter()
+    primeras, ultimas = {}, {}
+    dias = _tiempos_hasta(eventos, zona, fecha)
     candidatos = []
     for evento in eventos:
         dia = fecha_local(evento, zona)
         if dia > fecha or not evento.ms or evento.ms <= 0:
             continue
-        dias[dia] += evento.ms
         if not evento.valido:
             continue
         cancion = descripciones[evento.cancion]['cancion']

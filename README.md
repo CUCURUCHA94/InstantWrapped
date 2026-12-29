@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.2**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.3**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
@@ -90,7 +90,7 @@ Para servir TakeChi con Docker, coloca su repositorio en `../TakeChi` o ajusta
 docker compose --profile web up -d --build --wait
 ```
 
-Abre [Mi Wrapped](http://127.0.0.1:4321/instantwrapped#instantwrapped-beta).
+Abre [Mi Wrapped](http://127.0.0.1:4321/instantwrapped/#instantwrapped-beta).
 La API y la web se publican en el equipo local. Puedes cambiar los puertos
 con `API_PORT` e `IW_PUERTO_WEB`. Si usas Astro en el 4321, elige otro puerto
 o usa el modo de desarrollo. Para detener esta instalación ejecuta
@@ -120,6 +120,14 @@ docker @iw up -d --build --wait api
 docker @iw exec api python -m src.backend.cli procesar ejecutar --panel
 docker @iw exec api python -m src.backend.cli panel estado
 ```
+
+En el equipo, el informe de desarrollo se guarda en
+`data/panel-local/musica-v1.json`. La miniweb y el Compose normal usan
+`data/panel/musica-v1.json`. Si cambian las fórmulas o las secciones del
+informe sin cambiar el historial, usa
+`docker @iw exec api python -m src.backend.generar_panel` para regenerar
+la copia de desarrollo y pulsa **Actualizar** en TakeChi.
+Consulta los [formatos del informe y las tarjetas](docs/IDENTIDAD.md#recuerdos-y-cartas).
 
 También puedes ejecutar la API con Python mediante `python -m pip install -r requirements.txt` y `python -m src.backend.api`. Usa una dirección de PostgreSQL
 accesible desde ese proceso. En TakeChi, `npm run dev` usa su proxy configurado
