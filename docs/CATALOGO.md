@@ -111,7 +111,24 @@ python -m src.backend.cli catalogo diagnostico
 python -m src.backend.cli catalogo ficha --id-cancion 7 --completa
 ```
 
-El comando utiliza primero los módulos instalados. Si faltan coincidencias, busca título y artista en MusicBrainz, consulta la grabación identificada y recorre las páginas de ediciones. Después amplía artistas, obras y ediciones mediante sus MBID. Wikidata se consulta por el identificador de MusicBrainz correspondiente a cada tipo. No se fusionan coincidencias ambiguas.
+El comando utiliza primero los módulos instalados. Puede trabajar con el historial
+importado sin usar la API de Spotify. Si la pista tiene ISRC, consulta ese código
+en MusicBrainz. Si falta o no hay resultados compatibles, busca título y artista
+en otro turno. Puede omitir un crédito final como `(feat. Invitado)`, conservando
+indicaciones de versión como `(Remix)`. Una coincidencia ambigua exige revisión.
+
+Los artistas se buscan también por separado. Si ya hay un identificador de
+artista de Spotify, se consulta en Wikidata mediante [P1902](https://www.wikidata.org/wiki/Property:P1902).
+La alternativa por nombre exige una coincidencia exacta y única en una respuesta
+completa de MusicBrainz. Sirve para completar atributos y se indica con el sufijo
+`:nombre` en la procedencia. No reasigna la grabación ni los créditos.
+
+Al actualizar la CLI, cierra los supervisores antiguos antes de iniciar la nueva
+versión sobre la misma base. La cola usa claves adicionales en la etapa `buscar`.
+El resumen separa `buscar_nombre`, `buscar_spotify`, `buscar_artist`,
+`buscar_recording`, `buscar_release` y `buscar_wikigenero`. Las búsquedas sin
+datos de las etapas `buscar` y `wikidata` se reabren al ejecutar el comando una
+vez transcurridos 90 días. No se instala ningún proceso periódico.
 
 Las reproducciones determinan la prioridad. Incluso una pista escuchada una
 sola vez puede alcanzar el nivel 4. En la resolución local se atiende primero
@@ -126,7 +143,7 @@ faltan referencias vigentes. La prioridad no garantiza que el proveedor
 tenga datos ni resuelve coincidencias ambiguas. Usa `--solo-local` para
 recalcular los vínculos y preparar la cola sin consultar la red.
 
-El servicio recibe el título y el artista para buscar una grabación. Las consultas posteriores usan identificadores públicos. No se envían reproducciones, fechas de escucha ni respuestas de Spotify. La biblioteca local de canciones debe existir previamente en `analisis`. Para consultar una grabación pública sin biblioteca, usa `catalogo ficha --mbid "$mbid" --completa` después de obtenerla o instalarla.
+Las consultas pueden incluir el nombre del artista, el título, el ISRC y los identificadores públicos de artista, grabación y edición. No se envían reproducciones, fechas de escucha ni respuestas de Spotify. La biblioteca local de canciones debe existir previamente en `analisis`. Para consultar una grabación pública sin biblioteca, usa `catalogo ficha --mbid "$mbid" --completa` después de obtenerla o instalarla.
 
 Sin contacto, el comando resuelve lo disponible localmente y prepara la cola. `--solo-local` impide la red aunque exista contacto. `--limite` controla el tamaño del lote local. `--max-peticiones 25` limita el número de trabajos externos de una ejecución. `--id-artista 4` restringe el alcance al artista local. El comando continúa hasta agotar el trabajo disponible o encontrar una espera larga. Con `--supervisar` espera hasta quince minutos por una pausa. Si el proveedor pide más tiempo, repite el comando después. El progreso confirmado se conserva al interrumpir con Ctrl+C.
 
@@ -141,9 +158,27 @@ o permisos muestra su código cuando PostgreSQL lo proporciona.
 
 ### Cobertura de géneros
 
-Para asignar géneros se consultan los datos de Wikidata de la grabación,
-después los de la edición y, si aún faltan, los de los artistas acreditados.
-Una pista con datos de Spotify puede seguir sin género.
+Se priorizan la grabación, la edición y finalmente los artistas. En cada nivel
+se consulta Wikidata y, si faltan géneros, se usan los de la
+[API de MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) con voto neto
+positivo. Estos últimos se guardan en la cola local con el prefijo `mb:` y no se
+incluyen en los módulos CC0. Un género puede tener etiquetas distintas entre
+fuentes. Las bases independientes conservan su propia cola.
+
+Para corregir un artista puedes crear `data/artistas-locales.json` en la
+instalación que calcula el informe. Este archivo privado está excluido de Git.
+La clave es `local:` seguida del ID numérico de artista de esa base, o una URI
+de artista de Spotify. Indica el país con dos letras mayúsculas y los géneros
+con identificadores de Wikidata. Ambos campos son opcionales. Ejemplo ficticio.
+
+```json
+{"local:7": {"pais": "ES", "generos": ["Q37073"]}}
+```
+
+Las correcciones se aplican al artista local. Si la pista usa créditos de
+MusicBrainz, la corrección requiere que el artista local esté identificado
+con el mismo MBID. Una corrección de artista no sustituye un género específico
+de la grabación o de la edición.
 
 Ejecuta estas consultas en el servicio que genera el panel. Para el entorno
 de desarrollo de TakeChi, iniciado con `npm run dev:local`, usa lo siguiente.
@@ -167,7 +202,7 @@ Una coincidencia de título y artista puede quedar como candidata. Un álbum com
 | --- | ---: | --- |
 | sin_datos / ambiguo | 0 | Sin coincidencia o varias identidades posibles |
 | candidato | 0,5 | Título y crédito compatibles, sin edición coincidente |
-| probable | 0,8 | Grabación y artista únicos con álbum compatible |
+| probable | 0,8 | Grabación y artista únicos con álbum compatible o ISRC verificado |
 | manual | 1 | MBID elegido expresamente |
 
 La ficha completa muestra los metadatos disponibles y su fuente, módulo, versión, licencia, fecha y confianza de transcripción. La sección de búsqueda conserva los MBID candidatos cuando no hay una decisión automática. La cobertura depende de los proveedores y de sus datos disponibles. Las relaciones de edición paginadas se muestran como observaciones separadas.
@@ -239,7 +274,7 @@ instalados sin contactar con proveedores externos.
 
 ## Fuentes y límites
 
-- [Licencia de MusicBrainz](https://musicbrainz.org/doc/About/Data_License) y [núcleo de la base](https://musicbrainz.org/doc/MusicBrainz_Database). Se excluyen etiquetas comunitarias, puntuaciones, anotaciones, portadas y otros datos fuera de la selección CC0. La [API](https://musicbrainz.org/doc/MusicBrainz_API) requiere identificación y [limita las solicitudes](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting) a una por segundo para uso público gratuito no comercial. Las instalaciones que compartan IP deben coordinarse.
+- [Licencia de MusicBrainz](https://musicbrainz.org/doc/About/Data_License) y [núcleo de la base](https://musicbrainz.org/doc/MusicBrainz_Database). Los módulos portátiles excluyen etiquetas comunitarias, puntuaciones, anotaciones, portadas y otros datos fuera de la selección CC0. La [API](https://musicbrainz.org/doc/MusicBrainz_API) requiere identificación y [limita las solicitudes](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting) a una por segundo para uso público gratuito no comercial. Las instalaciones que compartan IP deben coordinarse.
 - [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access) ofrece datos estructurados CC0. La correspondencia usa [P434](https://www.wikidata.org/wiki/Property:P434), [P4404](https://www.wikidata.org/wiki/Property:P4404), [P435](https://www.wikidata.org/wiki/Property:P435) y [P5813](https://www.wikidata.org/wiki/Property:P5813). Se respetan las [pausas de Wikimedia](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) y Retry-After.
 - Las peticiones se espacian al menos 1,1 segundos por fuente e instalación. Una colección grande puede tardar mucho, especialmente con numerosas ediciones. Los reintentos y las pausas quedan guardados.
 - [AcoustID](https://acoustid.org/webservice) queda fuera. Requiere registro y huellas o identificadores adicionales. Su [licencia](https://acoustid.org/license) distingue la correspondencia y la base de datos.
