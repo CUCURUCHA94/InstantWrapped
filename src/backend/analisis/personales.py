@@ -8,7 +8,7 @@ from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
-from src.backend.catalogo.etiquetas import nombre_genero, nombre_idioma
+from src.backend.catalogo.fuentes import nombre_genero, nombre_idioma, validar_id
 from src.backend.analisis.datos_personales import (
     Escucha, describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
     obtener_datos_personales, origen_comun,
@@ -22,7 +22,6 @@ from src.backend.analisis.resumen_personal import (
 from src.backend.analisis.sesiones_personales import (
     fecha_local, obtener_sesiones, preparar, seleccionar,
 )
-from src.backend.catalogo.fuentes import validar_id
 
 BLOQUES = ('sesiones', 'albumes', 'tendencias', 'rankings', 'diversidad', 'recordes')
 

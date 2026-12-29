@@ -10,10 +10,9 @@ from urllib.parse import urlencode
 import psycopg2
 from psycopg2.extras import Json
 #--| Mis imports
-from src.backend.catalogo import atributos, entidades
-from src.backend.catalogo.etiquetas import ampliar_generos
+from src.backend.catalogo import entidades, remoto
+from src.backend.catalogo.fuentes import ampliar_generos, validar_id
 from src.backend.catalogo.almacen import CatalogoOcupado, _invalidar_pendientes
-from src.backend.catalogo.fuentes import validar_id
 from src.backend.catalogo.identidades import _normalizar, enriquecer
 from src.backend.catalogo.remoto import (
     obtener_ediciones, obtener_entidad, obtener_proyeccion, pedir_json, validar_contacto,
@@ -254,7 +253,7 @@ def _sincronizar(cursor, id_artista: int | None = None) -> None:
           AND w.parametros->>'habilitado' = 'true'
           AND t.estado IN ('pendiente', 'espera')
     """)
-    atributos.sincronizar(cursor, id_artista)
+    remoto.sincronizar(cursor, id_artista)
 
 
 def _siguiente(cursor, id_artista: int | None = None,
@@ -348,9 +347,9 @@ def _ejecutar(cursor, trabajo: tuple, contacto: str) -> dict:
     tipo, clave, parametros = trabajo[:3]
     if tipo == 'buscar':
         if clave.startswith('nombre:'):
-            return atributos.por_nombre(cursor, clave, contacto, _literal)
+            return remoto.por_nombre(cursor, clave, contacto, _literal)
         if ':' in clave:
-            return atributos.consultar(clave, contacto)
+            return remoto.consultar(clave, contacto)
         datos = _datos_busqueda(cursor, clave)
         if not datos:
             return {'estado': 'sin_datos'}
