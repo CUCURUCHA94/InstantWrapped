@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.10 — Álbumes completos y criterios de Tu Wrapped
+
+- Los ocho niveles de álbumes escuchados llegan a 500 y los de colaboraciones a 5.000. El panel detecta cambios de metas y de posiciones de pista.
+- Los logros y el informe de álbumes verifican las pistas de cada edición con el catálogo de Spotify disponible en local. Se mantienen los manifiestos opcionales.
+- Las tarjetas anuales reutilizan los totales trimestrales del ranking. Los logros y el perfil siguen usando escuchas válidas.
+
 ## v1.9.9 — Exportación de Tu Wrapped y miniweb local
 
 - La miniweb descarga un archivo único con perfiles, logros, rankings y agregados mensuales y trimestrales, sin eventos individuales.
