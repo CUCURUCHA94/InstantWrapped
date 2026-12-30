@@ -119,6 +119,7 @@ navegador en el puerto configurado. También funciona desde PowerShell.
 | Tarea | Comando en PowerShell |
 | --- | --- |
 | Abrir o aplicar cambios de código | `.\miniweb.cmd` |
+| Ir directamente a la descarga de Tu Wrapped | `.\miniweb.cmd exportar` |
 | Importar archivos y actualizar el informe | `.\miniweb.cmd actualizar` |
 | Consultar el estado del informe | `.\miniweb.cmd estado` |
 | Detener solo la miniweb | `.\miniweb.cmd parar` |
@@ -135,7 +136,10 @@ docker compose up -d --build --wait miniweb
 Abre [http://127.0.0.1:8001/miniweb/](http://127.0.0.1:8001/miniweb/). El perfil
 usa el `DB_*` y la carpeta `data/` ya configurados, y escucha solo en el equipo
 local. `IW_MINIWEB_LOCAL=true` desactiva la autenticación únicamente dentro de
-ese servicio para que el navegador no necesite ni reciba un token. No actives
+ese servicio para que el navegador no necesite ni reciba un token. Compose
+convierte esa opción en `IW_SERVICIO_MINIWEB` solo en el contenedor de la miniweb.
+Deja esa variable interna fuera de tu `.env`. La miniweb se abre con
+`127.0.0.1` o `localhost` y solo admite consultas desde su propio origen en el navegador. No actives
 esta opción para publicar la API en una red ni cambies el puerto enlazado a
 `127.0.0.1`. El servicio `api` normal conserva su autenticación configurada y
 el perfil `web` existente de TakeChi no cambia. Si otra API ya ocupa el puerto
@@ -153,12 +157,15 @@ guarda `tu-wrapped.json` en la carpeta de descargas que hayas elegido.
 El archivo incluye nombres musicales y estadísticas agregadas. Quedan fuera
 el detalle de cada reproducción, las escuchas de incógnito y los logros privados.
 
-**Abrir Tu Wrapped** abre TakeChi sin transferir el JSON. Arrástralo allí para
+**Abrir Tu Wrapped** abre [TakeChi](https://takechi.duckdns.org/instantwrapped/#instantwrapped-tu-wrapped) sin transferir el JSON. Arrástralo allí para
 consultar el informe y descargar las tarjetas PNG. Al salir de la sección o
 recargar se borra el informe. Los archivos descargados siguen en tu equipo.
 Si superas los 128 MiB, [exporta un periodo más corto](PROCESAMIENTO.md#panel-o-archivo-portátil).
 
 Para detener la miniweb ejecuta `docker compose stop miniweb`.
+La descarga se inicia al pulsar el botón. El acceso directo abre la sección sin consultar el panel.
+Si la web pública aún no está disponible, puedes abrir el mismo archivo en
+[TakeChi local](http://127.0.0.1:4321/instantwrapped/#instantwrapped-tu-wrapped) con TakeChi en marcha.
 
 Para desarrollo sin Docker, ejecuta `npm install` y `npm run build` desde
 `src/frontend/miniweb/` con Node.js 20 o posterior. FastAPI sirve el resultado

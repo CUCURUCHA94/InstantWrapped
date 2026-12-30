@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
@@ -28,12 +29,15 @@ from src.backend.contratos_api import (
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
-from src.backend.panel_web import detalle_panel, leer_panel, panel_vigente, respuesta_panel, revision_panel
+from src.backend.panel_web import (
+    detalle_panel, leer_panel, panel_vigente, respuesta_panel, revision_panel,
+)
 from src.backend.portabilidad import generar_portatil
 from src.backend.seguridad_api import CLIENTES_API, limites_api, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
 MAX_ENTERO_BD = 2**63 - 1
+PANEL_CAMBIADO = 'El informe ha cambiado o no se pudo comprobar. Actualiza el panel.'
 DOCUMENTACION_LOCAL = (
     settings.API_DOCUMENTACION_LOCAL and settings.ENVIRONMENT == 'development' and not CLIENTES_API
 )
@@ -46,13 +50,37 @@ app = FastAPI(
     redoc_url='/redoc' if DOCUMENTACION_LOCAL else None,
     openapi_url='/openapi.json' if DOCUMENTACION_LOCAL else None,
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=list(settings.API_CORS_ORIGINS),
-    allow_credentials=False,
-    allow_methods=['GET'],
-    allow_headers=['*'],
-)
+if settings.IW_MINIWEB_LOCAL:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost'],
+                       www_redirect=False)
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.API_CORS_ORIGINS),
+        allow_credentials=False,
+        allow_methods=['GET'],
+        allow_headers=['*'],
+    )
+
+
+@app.middleware('http')
+async def privacidad_respuestas(request: Request, call_next):
+    """Evita almacenar estadísticas privadas y aísla la interfaz local."""
+    respuesta = await call_next(request)
+    if request.url.path.startswith('/api/') or request.url.path == '/miniweb/exportar':
+        respuesta.headers['Cache-Control'] = 'private, no-store'
+    if settings.IW_MINIWEB_LOCAL:
+        respuesta.headers.update({
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+            'Content-Security-Policy': (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+                "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            ),
+        })
+    return respuesta
 
 
 def _panel_web_disponible() -> bool:
@@ -65,7 +93,7 @@ def exportar_miniweb(request: Request) -> JSONResponse:
     """Genera una descarga privada solo desde la propia miniweb de la instancia local."""
     if not settings.IW_MINIWEB_LOCAL or CLIENTES_API:
         raise HTTPException(404, 'Exportación local no disponible.')
-    if (request.url.hostname not in ('localhost', '127.0.0.1', '::1')
+    if (request.url.hostname not in ('localhost', '127.0.0.1')
             or request.headers.get('origin') != f'{request.url.scheme}://{request.url.netloc}'
             or request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin'
             or request.headers.get('x-instantwrapped') != 'miniweb'):
@@ -177,7 +205,7 @@ def analisis_panel(
         raise HTTPException(422, 'Indica fecha solo para días y recuerdos.')
     panel = _consultar_bd(lambda: panel_vigente(resumen_para_validar_panel(), revision))
     if panel is None:
-        raise HTTPException(409, 'El informe ha cambiado o no se pudo comprobar. Actualiza el panel.')
+        raise HTTPException(409, PANEL_CAMBIADO)
     if fecha is not None and not panel.desde <= fecha <= panel.hasta:
         raise HTTPException(422, 'Fecha fuera del informe.')
     return {'panel': {'revision': revision, **detalle_panel(panel, bloque, fecha)}}
@@ -281,7 +309,7 @@ def analisis_comparacion(
 
     resultado = _consultar_bd(consultar)
     if resultado is None:
-        raise HTTPException(409, 'El informe ha cambiado o no se pudo comprobar. Actualiza el panel.')
+        raise HTTPException(409, PANEL_CAMBIADO)
     return resultado
 
 
@@ -421,4 +449,5 @@ if __name__ == '__main__':
         host=settings.API_HOST,
         port=settings.API_PORT,
         reload=settings.ENVIRONMENT == 'development',
+        access_log=False,
     )

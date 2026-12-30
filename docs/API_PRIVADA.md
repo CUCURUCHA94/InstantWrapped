@@ -6,7 +6,7 @@ se puede desactivar explícitamente con `API_AUTH_REQUERIDA=false` y sin cliente
 Ese modo permite consultar las estadísticas a cualquiera que pueda alcanzar la
 API. Mantén el servicio en una red privada con HTTPS en el punto de entrada.
 
-Con la vista pública de TakeChi, el servidor envía el token y los visitantes
+Con la extensión opcional de estadísticas públicas de TakeChi, el servidor envía el token y los visitantes
 pueden consultar las estadísticas sin iniciar sesión. La configuración privada
 de Compose exige los clientes y no publica el puerto de la API. Su despliegue
 requiere las redes y el rol PostgreSQL indicados en la guía de TakeChi.
@@ -16,6 +16,17 @@ requiere las redes y el rol PostgreSQL indicados en la guía de TakeChi.
 La preparación de PostgreSQL, la conexión inicial y las copias de seguridad
 están en la [guía de instalación](INSTALACION.md). Este Compose privado también
 requiere una base y un rol ya preparados; no crea el servidor PostgreSQL.
+
+El servidor público de Tu Wrapped puede funcionar con el sitio estático de TakeChi.
+No necesita credenciales de InstantWrapped ni una conexión a PostgreSQL.
+
+El servicio de lectura monta `data/panel/` como solo lectura, junto con los
+registros de la aplicación en `logs/`. Mantén los JSON originales, la caché y las
+exportaciones fuera de esas carpetas. Prepara los permisos del directorio del
+panel para el proceso que lo genera y deja acceso de lectura al usuario del
+contenedor. La importación y el enriquecimiento se ejecutan en el entorno local.
+Las consultas se sirven a través del proxy del mismo origen. El Compose privado
+desactiva CORS y Uvicorn omite el registro de acceso.
 
 Desde la raíz de InstantWrapped, `docker-compose.private.yml` define la API
 completa. Usa el nombre del proyecto existente que muestre `docker compose ls`
@@ -164,8 +175,9 @@ desarrollo lo activa salvo que indiques `IW_LOCAL_PANEL_WEB=false`.
 1. En un entorno de procesamiento con el historial completo y el catálogo, ejecuta
    `python -m src.backend.generar_panel`. Reemplaza de forma atómica el archivo
    privado `data/panel/musica-v1.json`. La cuenta web no necesita acceso a `raw`.
-2. Si el servidor usa otra máquina, transfiere el archivo por un canal privado
-   al mismo directorio bajo el volumen `data`. Nunca lo copies al sitio estático.
+2. Si el servidor usa otra máquina, transfiere por un canal privado el complemento
+   `detalle-*.json` de la misma revisión cuando exista y después `musica-v1.json`.
+   Ambos se leen desde `data/panel/`. Nunca los copies al sitio estático.
 3. En una instalación privada, habilita la variable y recrea la API. Despliega
    también la versión de TakeChi que admite el panel. Caddy conserva las rutas.
 4. Genera el informe de nuevo tras actualizar el historial o sus metadatos.

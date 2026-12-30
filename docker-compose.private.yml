@@ -14,10 +14,11 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: "8000"
       API_AUTH_REQUERIDA: "true"
+      IW_SERVICIO_MINIWEB: "false"
       # Conserva la configuración anterior cuando ambas variantes están definidas.
       API_CLIENTES_JSON: ${IW_API_CLIENTES_JSON:-${API_CLIENTES_JSON:?Define los clientes de API}}
       API_HEALTH_TOKEN: ${IW_API_HEALTH_TOKEN:-${API_HEALTH_TOKEN:?Define el token de salud}}
-      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:4321,http://127.0.0.1:4321}
+      API_CORS_ORIGINS: ""
       API_CONCURRENCIA: ${API_CONCURRENCIA:-4}
       API_CONSULTAS_POR_MINUTO: ${API_CONSULTAS_POR_MINUTO:-120}
       API_TIMEOUT_SQL_MS: ${API_TIMEOUT_SQL_MS:-10000}
@@ -32,8 +33,10 @@ services:
         aliases:
           - instantwrapped-api
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     volumes:
-      - ./data:/app/data
+      - ./data/panel:/app/data/panel:ro
       - ./logs:/app/logs
     healthcheck:
       test:

@@ -27,8 +27,9 @@ COPY --from=miniweb-build /miniweb/dist ./src/frontend/miniweb/dist
 RUN printf '%s\n' '#!/bin/sh' 'exec python -m src.backend.cli "$@"' > /usr/local/bin/iw \
     && chmod 755 /usr/local/bin/iw \
     && useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/data/panel /app/logs \
     && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
-CMD ["uvicorn", "src.backend.api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "src.backend.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

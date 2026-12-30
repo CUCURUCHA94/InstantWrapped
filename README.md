@@ -2,7 +2,7 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.11**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.12**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
@@ -10,13 +10,14 @@ permisos de lectura. No separan historiales. Tu Wrapped lee el JSON localmente e
 
 ## Abrir Tu Wrapped
 
-Si ya tienes el JSON, arrástralo a **Tu Wrapped** en TakeChi.
+Si ya tienes el JSON, arrástralo a [Tu Wrapped en TakeChi](https://takechi.duckdns.org/instantwrapped/#instantwrapped-tu-wrapped).
 Si ya tienes el historial procesado, configura `IW_MINIWEB_LOCAL=true` en
 `.env`. En Windows abre **miniweb.cmd** con doble clic. En otros sistemas usa
 `docker compose up -d --build --wait miniweb` y abre la
 [miniweb](http://127.0.0.1:8001/miniweb/).
 
-En **Exportar perfil** pulsa **Descargar Tu Wrapped (.json)**. Abre TakeChi
+En Windows, `.\miniweb.cmd exportar` abre directamente **Exportar perfil**.
+Pulsa **Descargar Tu Wrapped (.json)**. Abre TakeChi
 y arrastra el archivo para ver tus estadísticas y descargar tarjetas.
 Consulta la [guía de la miniweb](docs/INSTALACION.md#miniweb-local-de-referencia)
 para actualizar el historial o detener el servicio.

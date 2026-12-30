@@ -1,5 +1,12 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.12 — Miniweb y privacidad del historial
+
+- Acceso directo con `.\miniweb.cmd exportar`, guía de descarga y enlace a Tu Wrapped en takechi.duckdns.org.
+- La miniweb abre cada sección con su propia URL, carga el resumen ligero solo cuando se necesita y permite reintentar consultas. La navegación móvil y los rankings admiten textos largos.
+- Resumen, tendencias, logros y exportación tienen módulos separados. Compose comparte la configuración común de la API y la miniweb.
+- El modo local queda aislado del arranque normal de Python. La API privada solo monta el panel en modo lectura dentro de los datos personales. Se desactivan los registros de acceso de Uvicorn y la caché de respuestas de la API.
+
 ## v1.9.11 — Comprobación de configuración de la miniweb
 
 - Corregida la detección de IW_MINIWEB_LOCAL=true en miniweb.cmd. El verificador anterior rechazaba el valor válido de .env.

@@ -11,6 +11,8 @@ venv
 data
 logs
 **/*.log
+**/node_modules
+src/frontend/miniweb/dist
 
 #----| Metadatos y archivos de prueba
 .git

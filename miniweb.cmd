@@ -5,7 +5,9 @@ pushd "%~dp0" || exit /b 1
 if /i "%~1"=="ayuda" goto ayuda
 if /i "%~1"=="parar" goto parar
 if /i "%~1"=="estado" goto estado
-if not "%~1"=="" if /i not "%~1"=="actualizar" goto ayuda
+set "SECCION="
+if /i "%~1"=="exportar" set "SECCION=#exportar"
+if not defined SECCION if not "%~1"=="" if /i not "%~1"=="actualizar" goto ayuda
 if not exist ".env" (
   echo Falta .env. Sigue la primera instalacion de docs\INSTALACION.md.
   goto fallo
@@ -15,9 +17,18 @@ if errorlevel 1 (
   echo Necesitas Docker Desktop con Docker Compose.
   goto fallo
 )
-docker compose config --environment | findstr /i /c:"IW_MINIWEB_LOCAL=true" >nul
+docker compose config --quiet
+if errorlevel 1 goto fallo
+set "ACCESO_LOCAL="
+for /f "tokens=1,* delims==" %%A in ('docker compose config --environment ^| findstr /b /c:"IW_MINIWEB_LOCAL="') do set "ACCESO_LOCAL=%%B"
+if /i not "%ACCESO_LOCAL%"=="true" (
+  echo En .env cambia IW_MINIWEB_LOCAL a true y guarda el archivo.
+  goto fallo
+)
+docker info --format "{{.ServerVersion}}" >nul
 if errorlevel 1 (
-  echo Revisa .env. Para usar la miniweb local configura IW_MINIWEB_LOCAL=true.
+  echo No se puede acceder al motor de Docker. Abre Docker Desktop y espera a que inicie.
+  echo Si ya esta activo, comprueba los permisos con docker info.
   goto fallo
 )
 echo Preparando la miniweb local...
@@ -31,9 +42,9 @@ if /i "%~1"=="actualizar" (
   docker compose exec -T miniweb iw procesar ejecutar --panel
   if errorlevel 1 goto fallo
 )
-for /f "delims=" %%P in ('docker compose port miniweb 8000 ^| findstr /r /x "127[.]0[.]0[.]1:[0-9][0-9]*"') do (
-  echo Abriendo http://%%P/miniweb/
-  start "" "http://%%P/miniweb/"
+for /f "tokens=1,2 delims=:" %%A in ('docker compose port miniweb 8000') do if "%%A"=="127.0.0.1" if not "%%B"=="" (
+  echo Abriendo http://127.0.0.1:%%B/miniweb/%SECCION%
+  start "" "http://127.0.0.1:%%B/miniweb/%SECCION%"
   goto fin
 )
 echo No se pudo obtener la direccion local. Revisa el puerto con docker compose port miniweb 8000.
@@ -53,6 +64,7 @@ goto fin
 
 :ayuda
 echo miniweb.cmd             Compila y abre la miniweb local.
+echo miniweb.cmd exportar    Abre directamente la descarga de Tu Wrapped.
 echo miniweb.cmd actualizar  Importa los JSON de data\entrante, actualiza el panel y abre la web.
 echo miniweb.cmd estado      Muestra el estado del servicio y del panel.
 echo miniweb.cmd parar       Detiene la miniweb.
