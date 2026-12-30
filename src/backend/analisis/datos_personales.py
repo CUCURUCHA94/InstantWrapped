@@ -1,5 +1,6 @@
 """Lee el historial y describe las canciones del catálogo para los análisis personales."""
 from collections import defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 import json
@@ -254,11 +255,12 @@ def _leer_catalogo(cursor, ids: list[int]) -> dict:
 #----| Lectura única para los bloques personales
 def obtener_datos_personales(hasta: date | None, zona: str = settings.ZONA_HORARIA,
                               zona_origen: str = settings.ZONA_ORIGEN,
-                              desde: date | None = None) -> tuple[list, dict]:
+                              desde: date | None = None, *, conexion=None) -> tuple[list, dict]:
     """Lee el historial privado hasta el día indicado y sus metadatos locales."""
     ZoneInfo(zona)
     ZoneInfo(zona_origen)
-    with gestionar_conexion(lectura_repetible=True) as conexion:
+    contexto = nullcontext(conexion) if conexion is not None else gestionar_conexion(lectura_repetible=True)
+    with contexto as conexion:
         eventos = _leer_eventos(conexion, hasta, zona, zona_origen, desde)
         with conexion.cursor() as cursor:
             canciones = _leer_catalogo(cursor, sorted({e.cancion for e in eventos}))

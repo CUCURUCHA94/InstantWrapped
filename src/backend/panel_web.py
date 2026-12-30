@@ -343,12 +343,12 @@ def precarga(panel: PanelMusical) -> dict:
     return datos
 
 
-def panel_vigente(resumen: dict, revision: str) -> PanelMusical | None:
+def panel_vigente(resumen: dict, revision: str | None) -> PanelMusical | None:
     """Rechaza detalles de otras publicaciones o de procedencia incierta."""
     estado, panel = _cargar_panel(resumen)
     if panel and panel.origen_hash and estado.get('verificacion') == 'comprobada':
         completo = _ampliar(panel)
-        if revision_panel(completo) == revision:
+        if revision is None or revision_panel(completo) == revision:
             return completo
     return None
 

@@ -130,13 +130,13 @@ def _diagnosticar_pesos(filas: list[dict], limite: int) -> dict:
 
 def obtener_rankings(eventos: list[Escucha], descripciones: dict,
                      zona: ZoneInfo, dias_periodo: int, limite: int,
-                     limite_favoritos: int | None = None) -> dict:
+                     limite_favoritos: int | None = None, *, categoria: str | None = None) -> dict:
     """Ordena cifras tradicionales y estimaciones provisionales por separado."""
     limite_favoritos = limite if limite_favoritos is None else limite_favoritos
     if limite < 1 or limite_favoritos < 1:
         raise ValueError('Los límites deben ser positivos.')
     resultado = {}
-    for tipo in ('canciones', 'artistas', 'albumes'):
+    for tipo in ((categoria,) if categoria else ('canciones', 'artistas', 'albumes')):
         grupos = list(resumir(eventos, descripciones, tipo, zona).values())
         maximos = {k: max((len(g[k]) if k == 'dias' else g[k] for g in grupos),
                           default=0) for k in ('reproducciones', 'tiempo_ms', 'dias')}

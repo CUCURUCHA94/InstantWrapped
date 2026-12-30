@@ -17,7 +17,9 @@ from src.backend.analisis.albumes import obtener_estadisticas_album
 from src.backend.analisis.catalogos import listar_albumes, listar_artistas, listar_canciones
 from src.backend.analisis.general import obtener_estadisticas_generales, resumen_para_validar_panel
 from src.backend.analisis.temporal import obtener_estadisticas_temporales
-from src.backend.analisis.tendencias import obtener_afinidad_periodo, obtener_tendencias_historicas
+from src.backend.analisis.tendencias import (
+    obtener_afinidad_periodo, obtener_comparacion, obtener_tendencias_historicas,
+)
 from src.backend.conexdb import verificar_conexion
 from src.backend.contratos_api import (
     AfinidadPeriodo, EstadisticasAlbum, EstadisticasArtista, EstadisticasCancion,
@@ -25,7 +27,7 @@ from src.backend.contratos_api import (
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
-from src.backend.panel_web import detalle_panel, leer_panel, panel_vigente, respuesta_panel
+from src.backend.panel_web import detalle_panel, leer_panel, panel_vigente, respuesta_panel, revision_panel
 from src.backend.seguridad_api import CLIENTES_API, limites_api, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -216,6 +218,36 @@ def analisis_afinidad(
     afinidad = _consultar_bd(lambda: obtener_afinidad_periodo(categoria, desde, hasta, limite))
     return {'categoria': categoria, 'rango': {'desde': desde, 'hasta': hasta},
             'tops': {categoria + '_afinidad': afinidad}}
+
+
+@app.get('/api/v1/analisis/comparacion', dependencies=[
+    Depends(requerir_permiso('analisis:general')), Depends(requerir_permiso('analisis:temporal'))])
+def analisis_comparacion(
+        request: Request,
+        categoria: Literal['artistas', 'canciones', 'albumes'],
+        dias: int, hasta: date,
+        revision: str | None = Query(None, pattern='^[a-f0-9]{64}$'),
+        limite: int = Query(15, ge=1, le=100)) -> Dict[str, Any]:
+    """Compara dos periodos de la publicación vigente con los dos permisos."""
+    _validar_peticion_panel(request, {'categoria', 'dias', 'hasta', 'revision', 'limite'})
+    if dias not in (7, 30, 90, 365) or hasta.toordinal() < 2 * dias:
+        raise HTTPException(422, 'Ventanas de comparación no válidas.')
+
+    def consultar():
+        """Descarta el resultado si cambia la publicación durante el cálculo."""
+        panel = panel_vigente(resumen_para_validar_panel(), revision)
+        if not panel:
+            return None
+        vigente = revision_panel(panel)
+        resultado = obtener_comparacion(categoria, dias, hasta, limite)
+        if not panel_vigente(resumen_para_validar_panel(), vigente):
+            return None
+        return {**resultado, 'revision': vigente}
+
+    resultado = _consultar_bd(consultar)
+    if resultado is None:
+        raise HTTPException(409, 'El informe ha cambiado o no se pudo comprobar. Actualiza el panel.')
+    return resultado
 
 
 @app.get('/api/v1/analisis/tendencias',

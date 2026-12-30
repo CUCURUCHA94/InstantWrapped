@@ -125,6 +125,18 @@ def ordenar_ranking(cursor, consulta: str, parametros: tuple, limite: int) -> tu
     return detalle, tiempo
 
 
+def grupos_ranking(entidad: str, condicion: str) -> str:
+    """Comparte identidades y tiempos entre Temporal y Comparación."""
+    nombre, clave, union = _RANKINGS[entidad]
+    return f"""
+        SELECT {clave} AS identidad, {nombre} AS nombre, COUNT(*) AS reproducciones,
+               COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
+        FROM analisis.v_reproduccion_efectiva r
+        {union} {condicion}
+        GROUP BY {clave}, {nombre}
+    """
+
+
 def rankings(cursor, entidad: str, limite: int, condicion: str = '',
              parametros: tuple = (), *, solo_tiempo: bool = False) -> tuple[list, list]:
     """Agrupa por grabación o artista y obtiene los tops por escuchas y tiempo.
@@ -132,14 +144,7 @@ def rankings(cursor, entidad: str, limite: int, condicion: str = '',
     Cada top aplica su propio límite. Con solo_tiempo se omite la clasificación
     por escuchas y se devuelve una lista vacía en su lugar.
     """
-    nombre, clave, union = _RANKINGS[entidad]
-    consulta = f"""
-        SELECT {clave} AS identidad, {nombre} AS nombre, COUNT(*) AS reproducciones,
-               COALESCE(SUM(r.ms_played), 0)::BIGINT AS tiempo_ms
-        FROM analisis.v_reproduccion_efectiva r
-        {union} {condicion}
-        GROUP BY {clave}, {nombre}
-    """
+    consulta = grupos_ranking(entidad, condicion)
     if solo_tiempo:
         cursor.execute(consulta + f' ORDER BY {ORDEN_TIEMPO} LIMIT %s',
                        (*parametros, limite))
