@@ -37,6 +37,23 @@ def test_afinidad_periodo_reutiliza_el_ranking_y_devuelve_nombre_y_puntuacion(
                         'categoria': 'artistas'}
 
 
+def test_comparacion_no_confunde_salir_del_top_con_desaparecer(monkeypatch):
+    """El valor fuera del top cuenta y dos homónimos conservan su identidad."""
+    anterior = [(1, 'A', 100), (2, 'A', 90)]
+    actual = [(2, 'A', 110), (1, 'A', 80)]
+    monkeypatch.setattr(tendencias, 'gestionar_conexion', MagicMock())
+    monkeypatch.setattr(tendencias, '_rango_valido',
+                        lambda _: (date(2025, 1, 1), date(2025, 2, 1)))
+    def periodo(_conexion, _categoria, _desde, hasta):
+        return {'escuchas': actual if hasta.day == 14 else anterior}
+    monkeypatch.setattr(tendencias, '_periodo', periodo)
+    datos = tendencias.obtener_comparacion('artistas', 7, date(2025, 1, 14), 1)
+    assert datos['actual']['escuchas'] == [['A', 110]]
+    assert datos['subidas'][0]['antes'] == 90
+    assert datos['bajadas'][0]['despues'] == 80
+    assert datos['periodo_anterior']['hasta'] == date(2025, 1, 7)
+
+
 def test_lectura_por_intervalo_limita_consulta_y_ajusta_zona():
     cursor = MagicMock()
     cursor.__iter__.return_value = iter(())

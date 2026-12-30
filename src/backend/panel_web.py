@@ -321,12 +321,26 @@ def _fechas_recuerdo(panel: PanelMusical, fecha: date) -> set[date]:
     return fechas
 
 
+def _etiquetar(panel: PanelMusical) -> PanelMusical:
+    """Resuelve los QID antiguos sin modificar el modelo almacenado en caché."""
+    from src.backend.catalogo.fuentes import nombre_genero
+    for grupo in panel.secciones:
+        for serie in grupo.series:
+            if serie.titulo == 'Géneros':
+                for fila in serie.filas:
+                    codigo = fila.nombre.removeprefix('wikidata:')
+                    if codigo.startswith('Q') and codigo[1:].isdigit():
+                        fila.nombre = nombre_genero(codigo)
+    return panel
+
+
 def precarga(panel: PanelMusical) -> dict:
     """Proyecta el contrato v1 sin modificar el informe privado ni sus listas."""
     datos = panel.model_dump(mode='json', exclude_none=True,
                              exclude=_PRIVADOS | {'calendario', 'secciones'})
     recuerdos = _fechas_recuerdo(panel, panel.hasta)
     datos['revision'] = revision_panel(panel)
+    panel = _etiquetar(panel.model_copy(deep=True))
     datos['calendario'] = [
         dia.model_dump(mode='json', exclude_none=True, exclude=(
             {'sesiones'} if dia.fecha in recuerdos else {'sesiones', 'recuerdos'}))
@@ -343,12 +357,12 @@ def precarga(panel: PanelMusical) -> dict:
     return datos
 
 
-def panel_vigente(resumen: dict, revision: str) -> PanelMusical | None:
+def panel_vigente(resumen: dict, revision: str | None) -> PanelMusical | None:
     """Rechaza detalles de otras publicaciones o de procedencia incierta."""
     estado, panel = _cargar_panel(resumen)
     if panel and panel.origen_hash and estado.get('verificacion') == 'comprobada':
         completo = _ampliar(panel)
-        if revision_panel(completo) == revision:
+        if revision is None or revision_panel(completo) == revision:
             return completo
     return None
 
@@ -373,7 +387,8 @@ def respuesta_panel(resumen: dict | int | None, ligera: bool = False) -> dict:
         return {'panel_estado': estado}
     if ligera and panel.origen_hash and estado.get('verificacion') == 'comprobada':
         return {'panel': precarga(_ampliar(panel))}
-    return {'panel': panel.model_dump(mode='json', exclude_none=True, exclude=_PRIVADOS)}
+    return {'panel': _etiquetar(panel.model_copy(deep=True)).model_dump(
+        mode='json', exclude_none=True, exclude=_PRIVADOS)}
 
 
 def leer_panel(resumen: dict | int | None = None) -> dict | None:

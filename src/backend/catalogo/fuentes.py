@@ -240,7 +240,9 @@ def validar_registro(fuente: str, ficha: dict) -> None:
 
 
 #----| Nombres legibles y equivalencias entre fuentes abiertas
-_BASE = json.loads(Path(__file__).with_name('generos.json').read_text(encoding='utf-8'))
+_DICCIONARIO = json.loads(Path(__file__).with_name('generos.json').read_text(encoding='utf-8'))
+# Solo las listas revisadas alimentan el índice de equivalencias por nombre.
+_BASE = {k: v for k, v in _DICCIONARIO.items() if isinstance(v, list)}
 _CACHE = settings.DATA_DIR / 'nombres-generos.json'
 _ID = re.compile(r'Q[1-9][0-9]{0,17}')
 
@@ -287,7 +289,11 @@ def genero_comun(valor: str) -> str:
 def nombre_genero(valor: str) -> str:
     if valor.startswith('mb:'):
         return valor[3:4].upper() + valor[4:]
-    return _NOMBRES.get(valor, ['Género pendiente de identificar'])[0]
+    qid = valor.removeprefix('wikidata:')
+    if qid in _NOMBRES:
+        return _NOMBRES[qid][0]
+    etiqueta = _DICCIONARIO.get(qid)
+    return etiqueta if isinstance(etiqueta, str) else 'Género pendiente de identificar'
 
 
 _IDIOMAS = {'Q1321': 'spa', 'Q1860': 'eng', 'Q5287': 'jpn',

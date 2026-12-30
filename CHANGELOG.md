@@ -4,6 +4,10 @@
 
 - Se consolidan las funciones de etiquetas con las validaciones de fuentes y las consultas de atributos con el cliente de fuentes remotas. Se mantienen los alias de importación usados por el código existente.
 - Se documentan riesgos de rendimiento de la validación del panel, límites de API por proceso y reproducibilidad de dependencias en [la revisión del repositorio](docs/REVISION_V1.9.8.md).
+- Mi Wrapped mantiene el informe v1 y precarga lo esencial; sesiones, recuerdos y colaboraciones se consultan bajo demanda.
+- Tendencias usa una comparación conjunta por identidad, calcula cambios antes de limitar y valida la revisión del informe.
+- Se trasladan las etiquetas de Wikidata de géneros al backend sin modificar los alias ni las equivalencias de cálculo.
+- El análisis conserva el instante original de reproducción y los valores nulos originales de `skipped` y `shuffle`.
 
 ## v1.9.7 — Supervisión del catálogo y actualización de Mi Wrapped
 
