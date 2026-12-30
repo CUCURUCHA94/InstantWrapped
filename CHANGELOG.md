@@ -1,5 +1,10 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.11 — Comprobación de configuración de la miniweb
+
+- Corregida la detección de IW_MINIWEB_LOCAL=true en miniweb.cmd. El verificador anterior rechazaba el valor válido de .env.
+- Documentada la diferencia entre listas de pistas automáticas de Spotify y listas MusicBrainz aportadas mediante --ediciones.
+
 ## v1.9.10 — Álbumes completos y criterios de Tu Wrapped
 
 - Los ocho niveles de álbumes escuchados llegan a 500 y los de colaboraciones a 5.000. El panel detecta cambios de metas y de posiciones de pista.

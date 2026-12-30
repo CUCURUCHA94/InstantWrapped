@@ -118,9 +118,13 @@ Las horas se suman sobre escuchas válidas. Cada escucha se limita a la
 duración conocida de la canción, o a 30 minutos si se desconoce.
 Una canción o artista solo suma un día por fecha local. Los álbumes completos
 requieren una escucha válida de cada pista distinta de la misma edición.
-Se verifican automáticamente con el total, los discos y las posiciones del
-álbum de Spotify guardados en local. Las repeticiones no cubren huecos.
-El manifiesto opcional tiene prioridad para las ediciones que identifica.
+La verificación automática usa el total, los discos y las posiciones del álbum
+de Spotify guardados en local. Las repeticiones no cubren huecos. También se
+puede usar una lista explícita de MusicBrainz con el manifiesto opcional y la
+opción --ediciones. El catálogo MusicBrainz local relaciona grabaciones y
+ediciones, pero aún no conserva su lista ordenada de pistas. Por eso esas
+relaciones por sí solas no bastan para declarar un álbum completo en Mi Wrapped
+o Tu Wrapped.
 Una colaboración es una canción distinta con dos o más artistas acreditados.
 La consulta `logros` calcula la colección sin escribir. Ejecuta `actualizar`
 para guardar los nuevos premios y poder equiparlos.

@@ -15,7 +15,7 @@ if errorlevel 1 (
   echo Necesitas Docker Desktop con Docker Compose.
   goto fallo
 )
-docker compose config --environment | findstr /i /x "IW_MINIWEB_LOCAL=true" >nul
+docker compose config --environment | findstr /i /c:"IW_MINIWEB_LOCAL=true" >nul
 if errorlevel 1 (
   echo Revisa .env. Para usar la miniweb local configura IW_MINIWEB_LOCAL=true.
   goto fallo
