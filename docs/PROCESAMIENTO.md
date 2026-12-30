@@ -55,20 +55,32 @@ fechas y reconstruye los datos derivados con `procesar ejecutar --reconstruir`.
   pendientes. La salida debe ser un archivo nuevo en una carpeta existente.
 
 ```powershell
-docker compose exec api python -m src.backend.cli exportar --nivel social --vista-previa
-docker compose exec api python -m src.backend.cli exportar --nivel social --salida /app/data/resumen.json
+docker compose exec api iw exportar
 ```
 
-El JSON portátil v2 incluye en todos los niveles el perfil por año, los logros,
-el resumen, los favoritos, las distribuciones disponibles y los datos para crear
-las tarjetas en Tu Wrapped. El nivel `basico` se limita a esos datos. `social`
-añade totales mensuales y `completo` incluye cada evento con fecha y hora.
-Para calcular logros de álbumes con un catálogo de ediciones proporciona
-`--ediciones`. Los logros privados requieren `--incluir-logros-privados`.
-Las fechas `--desde` y
-`--hasta` son inclusivas. Las plataformas y las escuchas de incógnito
-requieren `--incluir-plataformas` y `--incluir-incognito` respectivamente.
-Revisa la vista previa y evita publicar datos privados.
+La primera opción para descargar **Tu Wrapped** es **Exportar perfil** en la
+[miniweb](INSTALACION.md#miniweb-local-de-referencia). El comando anterior
+crea el mismo JSON con fecha y hora de generación en el nombre dentro de
+`data/`. Si solo ejecutas la miniweb sustituye `api` por `miniweb`.
+Puedes indicar `--salida /app/data/resumen.json` para elegir un nombre,
+`--vista-previa` para inspeccionarlo sin guardarlo o acotar la selección con
+`--desde` y `--hasta` (AAAA-MM-DD, ambos inclusive). `--ediciones` permite
+aportar el manifiesto local para los logros de álbumes completos.
+
+La exportación v3 es única. En scripts anteriores, elimina `--nivel`,
+`--incluir-plataformas`, `--incluir-incognito` y `--incluir-logros-privados`
+del comando `exportar`. Las opciones de `identidad compartir` son independientes.
+Se incluyen las categorías de plataforma, se excluyen las escuchas de
+incógnito y los logros privados. Revisa los nombres musicales antes de compartir.
+
+El catálogo contiene las etiquetas de artistas, canciones y álbumes. Cada
+trimestre natural guarda por categoría filas de tres números, en orden de
+posición en el catálogo (desde cero), reproducciones y milisegundos. La suma
+de trimestres produce el ranking global. Las colaboraciones cuentan para cada
+artista. Los meses solo contienen totales y días activos. El día más escuchado
+(0 es lunes) y la hora (0 a 23) se obtienen por número de reproducciones en
+la zona de la publicación. En caso de empate gana el primero. No se exportan
+eventos individuales, direcciones ni identificadores de Spotify.
 
 ## Transportar el enriquecimiento
 

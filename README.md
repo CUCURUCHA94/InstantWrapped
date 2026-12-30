@@ -6,7 +6,20 @@ importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.8**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
-permisos de lectura. No separan historiales. La web no admite subidas de archivos.
+permisos de lectura. No separan historiales. Tu Wrapped lee el JSON localmente en el navegador.
+
+## Abrir Tu Wrapped
+
+Si ya tienes el JSON, arrástralo a **Tu Wrapped** en TakeChi.
+Si ya tienes el historial procesado, configura `IW_MINIWEB_LOCAL=true` en
+`.env`. En Windows abre **miniweb.cmd** con doble clic. En otros sistemas usa
+`docker compose up -d --build --wait miniweb` y abre la
+[miniweb](http://127.0.0.1:8001/miniweb/).
+
+En **Exportar perfil** pulsa **Descargar Tu Wrapped (.json)**. Abre TakeChi
+y arrastra el archivo para ver tus estadísticas y descargar tarjetas.
+Consulta la [guía de la miniweb](docs/INSTALACION.md#miniweb-local-de-referencia)
+para actualizar el historial o detener el servicio.
 
 ## Qué instalación elegir
 
@@ -50,10 +63,11 @@ sistema operativo y después la [guía de primera instalación](docs/INSTALACION
 ```powershell
 docker compose config --quiet
 docker compose up -d --build --wait api
-docker compose exec api python -m src.backend.cli --version
+docker compose exec api iw --version
 docker compose exec api python -c "from config.settings import settings as s; print(s.DB_HOST, s.DB_PORT, s.DB_NAME, s.DB_USER)"
 ```
 
+En una imagen recompilada, `iw` equivale a `python -m src.backend.cli`.
 La última orden muestra el destino sin imprimir la contraseña. Compruébalo
 antes de cualquier escritura. La salud comprueba la conexión. Si el usuario de
 PostgreSQL solo tiene permiso de lectura, importa en el entorno de procesamiento.
@@ -61,7 +75,7 @@ PostgreSQL solo tiene permiso de lectura, importa en el entorno de procesamiento
 ### Preparar datos
 
 **Solo en una base nueva y vacía**, con el rol de inicialización preparado,
-ejecuta `docker compose exec api python -m src.backend.cli init-db`.
+ejecuta `docker compose exec api iw init-db`.
 En una instalación anterior, revisa las migraciones y haz una copia de seguridad
 antes de aplicar las pendientes. `procesar preparar` aplica las migraciones
 8 a 11 sobre las anteriores.
@@ -71,10 +85,10 @@ un solo propietario directamente en `data/entrante/`. Espera diez segundos
 desde la última escritura y ejecuta lo siguiente.
 
 ```powershell
-docker compose exec api python -m src.backend.cli procesar ejecutar --panel
-docker compose exec api python -m src.backend.cli procesar estado
-docker compose exec api python -m src.backend.cli panel estado
-docker compose exec api python -m src.backend.cli general --top 5
+docker compose exec api iw procesar ejecutar --panel
+docker compose exec api iw procesar estado
+docker compose exec api iw panel estado
+docker compose exec api iw general --top 5
 ```
 
 Si tu historial ya está procesado, `procesar ejecutar --panel` comprueba
@@ -98,17 +112,6 @@ o usa el modo de desarrollo. Para detener esta instalación ejecuta
 `docker compose --profile web down`. Los datos y los registros quedan en
 `data/` y `logs/`.
 
-En la miniweb puedes consultar los rasgos de cada año. Para ver el perfil
-completo, abre **Exportar perfil**, elige un nivel y pulsa **Descargar Tu Wrapped (.json)**.
-**Abrir Tu Wrapped** abre TakeChi sin enviar el archivo. Arrastra allí el JSON
-para consultar tus estadísticas y descargar las tarjetas PNG.
-
-La [miniweb de referencia](docs/INSTALACION.md#miniweb-local-de-referencia)
-se sirve desde FastAPI en `http://127.0.0.1:8001/miniweb/`, sin depender de
-TakeChi. El perfil independiente `miniweb` compila archivos estáticos y usa
-`IW_MINIWEB_LOCAL=true` para el acceso local sin token del navegador; esa
-instancia queda ligada a `127.0.0.1` y no se debe exponer a una red.
-
 ## Desarrollo local
 
 Desde la carpeta de TakeChi, `npm run dev:local` usa el Compose de desarrollo
@@ -122,8 +125,8 @@ en todas las órdenes. No ejecutes simultáneamente dos API en el mismo puerto.
 ```powershell
 $iw = @('compose','--env-file','.env','-p','instantwrapped','-f','docker-compose.yml','-f','docker-compose.local.yml')
 docker @iw up -d --build --wait api
-docker @iw exec api python -m src.backend.cli procesar ejecutar --panel
-docker @iw exec api python -m src.backend.cli panel estado
+docker @iw exec api iw procesar ejecutar --panel
+docker @iw exec api iw panel estado
 ```
 
 La API, la miniweb y la CLI comparten `data/panel/musica-v1.json`. Si cambian las fórmulas o las secciones del

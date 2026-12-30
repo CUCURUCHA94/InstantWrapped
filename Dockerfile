@@ -24,7 +24,9 @@ COPY sql ./sql
 COPY --from=miniweb-build /miniweb/dist ./src/frontend/miniweb/dist
 
 #----| Ejecución con un usuario sin privilegios
-RUN useradd --create-home --uid 10001 appuser \
+RUN printf '%s\n' '#!/bin/sh' 'exec python -m src.backend.cli "$@"' > /usr/local/bin/iw \
+    && chmod 755 /usr/local/bin/iw \
+    && useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 USER appuser
 

@@ -104,17 +104,7 @@ generado y las rutas de análisis existentes. TakeChi conserva la interfaz
 completa de **Explorar datos**; la miniweb no ofrece calendario, fichas ni
 exploración avanzada. No necesita el repositorio de TakeChi.
 
-Para compilar los archivos estáticos fuera de Docker, instala Node.js 20 o
-posterior y ejecuta desde `src/frontend/miniweb/`:
-
-```powershell
-npm install
-npm run build
-```
-
-El resultado queda en `src/frontend/miniweb/dist/`; FastAPI lo sirve bajo `/miniweb/`. Para
-compilar la misma web dentro de la imagen y levantar el perfil local, añade a
-`.env`:
+Con PostgreSQL y el historial configurados, ajusta estas líneas en `.env` una vez.
 
 ```dotenv
 IW_MINIWEB_LOCAL=true
@@ -122,11 +112,24 @@ IW_MINIWEB_PANEL_WEB=true
 IW_MINIWEB_PORT=8001
 ```
 
-Después ejecuta desde la raíz de InstantWrapped:
+**Windows**. Haz doble clic en `miniweb.cmd` dentro de InstantWrapped.
+Compila la versión local, espera a que el servicio esté listo y abre el
+navegador en el puerto configurado. También funciona desde PowerShell.
 
-```powershell
-docker compose config --quiet
-docker compose --profile miniweb up -d --build miniweb
+| Tarea | Comando en PowerShell |
+| --- | --- |
+| Abrir o aplicar cambios de código | `.\miniweb.cmd` |
+| Importar archivos y actualizar el informe | `.\miniweb.cmd actualizar` |
+| Consultar el estado del informe | `.\miniweb.cmd estado` |
+| Detener solo la miniweb | `.\miniweb.cmd parar` |
+
+La acción `actualizar` procesa los JSON de `data/entrante` y mueve los
+aceptados a `data/procesado`. Para ver cambios de interfaz basta con abrir.
+
+**Otros sistemas**. Desde la raíz de InstantWrapped ejecuta
+
+```sh
+docker compose up -d --build --wait miniweb
 ```
 
 Abre [http://127.0.0.1:8001/miniweb/](http://127.0.0.1:8001/miniweb/). El perfil
@@ -142,21 +145,24 @@ La miniweb y [TakeChi local](../README.md#desarrollo-local) comparten
 `data/panel/musica-v1.json`. Para actualizar el informe, ejecuta
 
 ```powershell
-docker compose exec miniweb python -m src.backend.cli procesar ejecutar --panel
+docker compose exec miniweb iw procesar ejecutar --panel
 ```
 
-En **Exportar perfil** selecciona Básico, Social o Completo y pulsa
-**Descargar Tu Wrapped (.json)**. La instancia local genera el archivo a partir
-de la publicación procesada y el navegador lo guarda según sus ajustes de
-descarga. El límite es de 128 MiB. Básico viene seleccionado y excluye las
-fechas de escucha. Completo contiene cada reproducción con fecha y hora.
-La miniweb excluye las escuchas de incógnito en todos los niveles.
+En **Exportar perfil** pulsa **Descargar Tu Wrapped (.json)**. El navegador
+guarda `tu-wrapped.json` en la carpeta de descargas que hayas elegido.
+El archivo incluye nombres musicales y estadísticas agregadas. Quedan fuera
+el detalle de cada reproducción, las escuchas de incógnito y los logros privados.
 
-**Abrir Tu Wrapped** abre la web de TakeChi sin transferir el JSON. Arrástralo
-allí para ver el informe detallado y descargar imágenes. El informe se elimina
-al salir de la sección o recargar. Los archivos descargados siguen en el equipo.
+**Abrir Tu Wrapped** abre TakeChi sin transferir el JSON. Arrástralo allí para
+consultar el informe y descargar las tarjetas PNG. Al salir de la sección o
+recargar se borra el informe. Los archivos descargados siguen en tu equipo.
+Si superas los 128 MiB, [exporta un periodo más corto](PROCESAMIENTO.md#panel-o-archivo-portátil).
 
-Para detener el perfil ejecuta `docker compose --profile miniweb stop miniweb`.
+Para detener la miniweb ejecuta `docker compose stop miniweb`.
+
+Para desarrollo sin Docker, ejecuta `npm install` y `npm run build` desde
+`src/frontend/miniweb/` con Node.js 20 o posterior. FastAPI sirve el resultado
+de `src/frontend/miniweb/dist/` bajo `/miniweb/`.
 
 ## Respaldo y restauración
 
