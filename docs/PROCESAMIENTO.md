@@ -59,8 +59,13 @@ docker compose exec api python -m src.backend.cli exportar --nivel social --vist
 docker compose exec api python -m src.backend.cli exportar --nivel social --salida /app/data/resumen.json
 ```
 
-El nivel `basico` contiene resumen y tops. `social` añade días y `completo`
-incluye eventos individuales con fecha y hora. Las fechas `--desde` y
+El JSON portátil v2 incluye en todos los niveles el perfil por año, los logros,
+el resumen, los favoritos, las distribuciones disponibles y los datos para crear
+las tarjetas en Tu Wrapped. El nivel `basico` se limita a esos datos. `social`
+añade totales mensuales y `completo` incluye cada evento con fecha y hora.
+Para calcular logros de álbumes con un catálogo de ediciones proporciona
+`--ediciones`. Los logros privados requieren `--incluir-logros-privados`.
+Las fechas `--desde` y
 `--hasta` son inclusivas. Las plataformas y las escuchas de incógnito
 requieren `--incluir-plataformas` y `--incluir-incognito` respectivamente.
 Revisa la vista previa y evita publicar datos privados.

@@ -147,7 +147,7 @@ def _correcciones(ruta: Path) -> dict:
     return datos
 
 
-def _leer_catalogo(cursor, ids: list[int]) -> dict:
+def leer_catalogo(cursor, ids: list[int]) -> dict:
     """Obtiene identidades locales y evidencia abierta vigente sin fusionar dudas."""
     if not ids:
         return {}
@@ -263,7 +263,7 @@ def obtener_datos_personales(hasta: date | None, zona: str = settings.ZONA_HORAR
     with contexto as conexion:
         eventos = _leer_eventos(conexion, hasta, zona, zona_origen, desde)
         with conexion.cursor() as cursor:
-            canciones = _leer_catalogo(cursor, sorted({e.cancion for e in eventos}))
+            canciones = leer_catalogo(cursor, sorted({e.cancion for e in eventos}))
     return eventos, canciones
 
 

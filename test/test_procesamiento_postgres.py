@@ -165,12 +165,19 @@ def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) 
     assert ejecutar()['version'] == 3
     vista = portabilidad.exportar_portatil(vista_previa=True)
     assert vista['contenido']['resumen']['reproducciones'] == 3
+    assert vista['contenido']['identidad']['escuchas_validas'] == 3
+    assert 'dias' not in vista['contenido'] and len(vista['contenido']['meses']) == 1
+    parcial = portabilidad.exportar_portatil('basico', desde=date(2026, 1, 3), vista_previa=True)
+    assert parcial['contenido']['identidad']['escuchas_validas'] == 0
+    assert not parcial['contenido']['identidad']['perfiles_anuales']
     assert 'eventos' not in vista['contenido']
     salida = tmp_path / 'completo.json'
     portabilidad.exportar_portatil('completo', incluir_incognito=True,
                                   incluir_plataformas=True, salida=salida)
     datos = json.loads(salida.read_text(encoding='utf-8'))
     assert len(datos['eventos']) == 4 and datos['eventos'][-1]['incognito'] is True
+    assert datos['identidad']['escuchas_validas'] == 4
+    assert datos['identidad']['perfiles_anuales'][0]['tarjeta']['tiempo_ms'] == 240000
     assert set(datos['eventos'][0]) == {
         'instante', 'cancion', 'artista', 'ms', 'plataforma', 'incognito',
     }

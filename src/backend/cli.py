@@ -468,6 +468,10 @@ def _configurar_exportacion(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--hasta', type=_fecha_iso)
     parser.add_argument('--incluir-plataformas', action='store_true')
     parser.add_argument('--incluir-incognito', action='store_true')
+    parser.add_argument('--incluir-logros-privados', action='store_true',
+                        help='Incluye también las tarjetas visibles de tu catálogo privado.')
+    parser.add_argument('--ediciones', type=Path,
+                        help='Manifiesto local para comprobar los logros de álbumes completos.')
     destino = parser.add_mutually_exclusive_group(required=True)
     destino.add_argument('--vista-previa', action='store_true')
     destino.add_argument('--salida', type=Path, help='Ruta nueva. Nunca sobrescribe archivos.')
@@ -477,7 +481,9 @@ def comando_exportar(args: argparse.Namespace) -> None:
     """Presenta la vista previa o confirma la creación del archivo portátil."""
     datos = exportar_portatil(args.nivel, args.desde, args.hasta,
                               args.incluir_plataformas, args.incluir_incognito,
-                              args.salida, args.vista_previa)
+                              args.salida, args.vista_previa,
+                              incluir_logros_privados=args.incluir_logros_privados,
+                              ediciones=args.ediciones)
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
 
 

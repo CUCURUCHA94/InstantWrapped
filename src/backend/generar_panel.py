@@ -379,7 +379,8 @@ def _primeros_descubrimientos(eventos, descripciones, zona):
                  'Artistas ordenados por su primera escucha válida observada.')
 
 
-def _logros(datos):
+def filas_logros(datos):
+    """Proyecta los logros visibles sin reglas, recompensas ni contexto del historial."""
     ganados, pendientes = [], []
     for x in datos['logros']:
         clase = x.get('clase', 'normal')
@@ -409,6 +410,11 @@ def _logros(datos):
             pendientes.append(entrada.model_copy(update={'icono': icono, 'nivel': nivel,
                                                          'familia': familia, 'clase': clase,
                                                          'estado': 'pendiente'}))
+    return ganados, pendientes
+
+
+def _logros(datos):
+    ganados, pendientes = filas_logros(datos)
     return seccion('Logros', [
         serie('Conseguidos', ganados, 'Los extras curiosos se agrupan abajo con su explicación de desbloqueo.'),
         serie('Pendientes', pendientes, 'Progreso actual de las metas visibles.'),
