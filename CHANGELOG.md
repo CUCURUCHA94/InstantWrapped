@@ -1,5 +1,11 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.9 — Exportación de Tu Wrapped y miniweb local
+
+- La miniweb descarga un archivo único con perfiles, logros, rankings y agregados mensuales y trimestrales, sin eventos individuales.
+- La exportación excluye las escuchas de incógnito y los logros privados. La miniweb resume rasgos, géneros, países y décadas.
+- En Windows se puede abrir la miniweb con doble clic. Las imágenes de Docker incluyen el comando corto `iw`.
+
 ## v1.9.8 — Auditoría y consolidación del catálogo
 
 - Se consolidan las funciones de etiquetas con las validaciones de fuentes y las consultas de atributos con el cliente de fuentes remotas. Se mantienen los alias de importación usados por el código existente.
