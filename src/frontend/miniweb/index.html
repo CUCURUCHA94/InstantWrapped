@@ -32,6 +32,7 @@
           <button type="button" data-tab="resumen" aria-current="page">Resumen</button>
           <button type="button" data-tab="tendencias">Tendencias</button>
           <button type="button" data-tab="logros">Logros</button>
+          <button type="button" data-tab="exportar">Exportar perfil</button>
         </nav>
 
         <p id="status" class="status" role="status" aria-live="polite">Conectando con tu instancia…</p>
@@ -52,39 +53,17 @@
           <div id="summary-metrics" class="summary-metrics" aria-label="Resumen general"></div>
           <section class="summary-block" id="annual-profile" hidden aria-labelledby="annual-title">
             <div class="block-heading">
-              <label class="select-wrap">Perfil anual <select id="profile-year"></select></label>
-              <button id="export-profile">Exportar imagen</button>
+              <h3 id="annual-title">Rasgos musicales</h3>
+              <label class="select-wrap">Año <select id="profile-year"></select></label>
             </div>
-            <h3 id="annual-title"></h3>
-            <p id="annual-description"></p>
-            <p class="range-label" id="annual-range"></p>
-            <h4>Intensidad de los rasgos</h4>
             <div class="highlight-grid" id="annual-traits"></div>
-            <details><summary>Ver puntuaciones de todas las personalidades</summary><div id="annual-scores"></div></details>
+            <button type="button" id="export-shortcut">Exportar perfil para ver el análisis completo y crear tarjetas →</button>
           </section>
-          <details class="summary-block" id="history-genres" hidden>
-            <summary>Géneros del historial</summary>
-            <p class="range-label" id="genre-coverage"></p>
-            <ol id="genre-list"></ol>
-          </details>
-          <dialog data-card-dialog aria-labelledby="card-title">
-            <form method="dialog" class="block-heading">
-              <h3 id="card-title">Mi Wrapped · <span data-card-year></span></h3>
-              <button>Cerrar</button>
-            </form>
-            <label class="select-wrap">Tarjeta
-              <select data-card-kind>
-                <option value="identity">Identidad musical</option>
-                <option value="year">Mi año</option>
-                <option value="summary">Resumen completo</option>
-              </select>
-            </label>
-            <canvas width="1080" height="1920" data-card-preview aria-label="Vista previa de la tarjeta"></canvas>
-            <p data-card-status role="status"></p>
-            <button data-card-retry hidden>Reintentar</button>
-            <button data-card-download disabled>Descargar PNG</button>
-            <button data-card-share hidden>Compartir</button>
-          </dialog>
+          <section class="summary-block" id="diversity" hidden aria-labelledby="diversity-title">
+            <div class="block-heading"><h3 id="diversity-title">Diversidad musical</h3></div>
+            <div id="diversity-rankings" class="ranking-grid"></div>
+            <p class="export-note">Hasta cinco resultados por categoría, sobre las escuchas con datos conocidos. Los países corresponden al origen de los artistas.</p>
+          </section>
           <section class="summary-block" aria-labelledby="highlights-title">
             <div class="block-heading"><h3 id="highlights-title">Cifras destacadas</h3></div>
             <div id="highlights" class="highlight-grid"></div>
@@ -136,6 +115,34 @@
             <p id="award-count" class="range-label"></p>
           </div>
           <div id="awards-content" class="awards-list"></div>
+        </section>
+
+        <section class="view" id="view-exportar" aria-labelledby="export-title" hidden>
+          <div class="view-heading">
+            <div><p class="kicker">Tu Wrapped · TakeChi</p><h2 id="export-title">Exportar perfil</h2></div>
+          </div>
+          <p>Elige qué incluir en el archivo de tu historial. Todos los niveles permiten comparar perfiles anuales, consultar logros y crear tarjetas en TakeChi.</p>
+          <form id="export-form">
+            <fieldset class="export-options">
+              <legend>Nivel de exportación</legend>
+              <label><input type="radio" name="nivel" value="basico" checked /><strong>Básico</strong>
+                <span>Perfil, logros, totales y favoritos. Sin días ni horas de escucha.</span></label>
+              <label><input type="radio" name="nivel" value="social" /><strong>Social</strong>
+                <span>Añade un resumen por mes con el tiempo, las reproducciones y los días activos.</span></label>
+              <label><input type="radio" name="nivel" value="completo" /><strong>Completo</strong>
+                <span>Incluye cada reproducción con fecha y hora para explorar hábitos y buscar temas. Guárdalo en privado.</span></label>
+            </fieldset>
+            <label class="export-extra"><input type="checkbox" name="plataformas" /> Incluir categorías de plataforma</label>
+            <label class="export-extra"><input type="checkbox" name="privados" /> Incluir tarjetas visibles de logros privados, si están configurados</label>
+            <p class="export-note">Se excluyen las escuchas de incógnito. La descarga contiene datos personales. Revisa el archivo antes de compartirlo.</p>
+            <button id="export-profile" type="submit">Descargar Tu Wrapped (.json)</button>
+            <p id="export-status" role="status" aria-live="polite"></p>
+          </form>
+          <div class="export-next">
+            <h3>Continúa en TakeChi</h3>
+            <p>Abre Tu Wrapped y arrastra el JSON desde tu carpeta de descargas. El informe y las imágenes se generan en tu navegador. Este enlace no envía el archivo.</p>
+            <a href="https://cucurucha94.duckdns.org/instantwrapped/#instantwrapped-tu-wrapped" target="_blank" rel="noopener noreferrer">Abrir Tu Wrapped ↗</a>
+          </div>
         </section>
       </main>
 

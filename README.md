@@ -98,10 +98,10 @@ o usa el modo de desarrollo. Para detener esta instalación ejecuta
 `docker compose --profile web down`. Los datos y los registros quedan en
 `data/` y `logs/`.
 
-En la miniweb, el selector de perfil anual cambia los rasgos y las puntuaciones.
-**Exportar imagen** permite previsualizar y descargar Identidad musical, Mi año
-o Resumen completo como PNG de 1080 × 1920. Si falta el selector, regenera
-el panel con `docker compose exec miniweb python -m src.backend.generar_panel`.
+En la miniweb puedes consultar los rasgos de cada año. Para ver el perfil
+completo, abre **Exportar perfil**, elige un nivel y pulsa **Descargar Tu Wrapped (.json)**.
+**Abrir Tu Wrapped** abre TakeChi sin enviar el archivo. Arrastra allí el JSON
+para consultar tus estadísticas y descargar las tarjetas PNG.
 
 La [miniweb de referencia](docs/INSTALACION.md#miniweb-local-de-referencia)
 se sirve desde FastAPI en `http://127.0.0.1:8001/miniweb/`, sin depender de

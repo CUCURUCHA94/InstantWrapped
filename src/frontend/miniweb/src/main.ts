@@ -1,5 +1,4 @@
 import "./style.css";
-import { initProfileCards } from "./profile-cards";
 import { config } from "./config";
 import type { CambioTendencia, Dato, Fila, GeneralResponse, MetricaTendencias, PanelMusical, Seccion, TendenciasResponse } from "./types";
 
@@ -23,7 +22,7 @@ const messages: Record<string, string> = {
 function showStatus(message: string, kind: "info" | "error" = "info"): void {
   status.textContent = message;
   status.dataset.kind = kind;
-  status.hidden = !message;
+  status.hidden = !message || !$("#view-exportar").hidden;
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -60,10 +59,6 @@ function appendHighlight(dato: Dato): HTMLElement {
 
 const annualNames:Record<string,string>={exploracion:"Exploración",fidelidad:"Fidelidad",diversidad:"Diversidad",
   nostalgia:"Nostalgia",constancia:"Constancia",repeticion:"Repeticiones seguidas"};
-const indicatorColors=["#51D9E7","#FF93BC","#B49AFF","#FFBD68","#85B6FF","#FF8875"];
-const personalityAxis:Record<string,number>={Explorador:0,Fiel:1,"Ecléctico":2,Nostálgico:3,Constante:4,Repetidor:5};
-
-const cards = initProfileCards(document.body,annualNames,indicatorColors,personalityAxis);
 function renderProfiles(current:PanelMusical) {
   const years = [...(current.perfiles_anuales ?? [])].sort((a,b)=>b.anio-a.anio);
   if (!years.length) return;
@@ -72,29 +67,10 @@ function renderProfiles(current:PanelMusical) {
   $("#annual-profile").hidden = false;
   function draw() {
     const item = years[select.selectedIndex];
-    const best = item.personalidades?.[0];
-    $("#annual-title").textContent = item.perfil + (best ? " · "+formatNumber(best.puntos)+" / 100" : "");
-    $("#annual-description").textContent = best?.descripcion ?? item.secundario ?? "";
-    $("#annual-range").textContent = formatDate(item.desde)+" — "+formatDate(item.hasta);
     $("#annual-traits").replaceChildren(...Object.entries(annualNames).map(([key,label])=>{
-      const raw = item.indicadores[key];
-      const intensity = (item.intensidades ?? item.indicadores)[key];
-      const pct = (n:number|null)=>typeof n==="number"?formatNumber(Math.round(n*10000)/100)+" %":"Sin datos";
-      const tile = appendHighlight({nombre:label,valor:pct(intensity)});
-      const detail = document.createElement("small");
-      detail.textContent = "Valor medido · "+pct(raw);
-      tile.append(detail);
-      return tile;
+      const value = (item.intensidades ?? item.indicadores)[key];
+      return appendHighlight({nombre:label,valor:typeof value==="number"?formatNumber(Math.round(value*10000)/100)+" %":"Sin datos"});
     }));
-    $("#annual-scores").replaceChildren(...(item.personalidades??[]).map(p=>{
-      const row=document.createElement("p");
-      const title=document.createElement("strong");
-      title.textContent=p.nombre+" · "+formatNumber(p.puntos)+" / 100";
-      row.append(title,document.createElement("br"),p.descripcion);
-      return row;
-    }));
-    $("#annual-scores").parentElement!.hidden = !best;
-    $("#export-profile").onclick=()=>cards.open(item);
   }
   select.onchange=draw;
   draw();
@@ -124,19 +100,7 @@ function renderSummary(data: GeneralResponse, current: PanelMusical): void {
   }));
   $("#highlights").replaceChildren(...current.destacados.slice(0, 6).map(appendHighlight));
   renderProfiles(current);
-  const genres = current.secciones.flatMap(section=>section.series).find(series=>series.titulo==="Géneros");
-  if (genres?.filas.length) {
-    $("#history-genres").hidden = false;
-    const coverage = genres.resumen.find(d=>d.nombre==="Cobertura");
-    $("#genre-coverage").textContent = coverage
-      ? "Porcentajes sobre el " + displayDatum(coverage.valor,coverage.unidad) + " de escuchas con género conocido."
-      : genres.nota;
-    $("#genre-list").replaceChildren(...genres.filas.map(row=>{
-      const li=document.createElement("li");
-      li.textContent=row.nombre+" · "+displayDatum(row.valor,row.unidad);
-      return li;
-    }));
-  }
+  renderDiversity(current);
   renderFavoriteRankings(current);
   renderGeneralDetails(data);
 }
@@ -179,52 +143,72 @@ function spanishName(value: string | null, names: Record<string, string>): strin
   return names[key] ?? value;
 }
 
+const countries = new Intl.DisplayNames("es", {type:"region", fallback:"none"});
+function countryName(value:string):string {
+  const match=/^(?:iso|musicbrainz):([A-Z]{2})$/.exec(value);
+  if(match)return countries.of(match[1])??"País sin identificar";
+  return /^(?:wikidata:)?Q\d+$/.test(value)?"País sin identificar":value;
+}
+
+function rankingCard(kind:string,rows:Fila[]):HTMLElement {
+  const card = document.createElement("section");
+  card.className = "ranking-card";
+  const heading = document.createElement("h4");
+  heading.textContent = kind;
+  const list = document.createElement("ol");
+  list.className = "ranking-list";
+  if (!rows.length) {
+    const empty = document.createElement("li");
+    empty.className = "empty-note";
+    empty.textContent = "Sin datos en el panel.";
+    list.append(empty);
+  } else {
+    const maximum = Math.max(1, ...rows.map(row => typeof row.valor === "number" ? row.valor : 0));
+    rows.forEach((row, index) => {
+      const line = document.createElement("li");
+      line.className = "ranking-row";
+      const position = document.createElement("span");
+      position.className = "ranking-position";
+      position.textContent = String(index + 1).padStart(2, "0");
+      const label = document.createElement("span");
+      label.className = "ranking-name";
+      label.textContent = kind==="Países de origen"?countryName(row.nombre):row.nombre;
+      const value = document.createElement("span");
+      value.className = "ranking-value";
+      value.textContent = displayDatum(row.valor, row.unidad);
+      line.append(position, label, value);
+      if (typeof row.valor === "number") {
+        const track = document.createElement("span");
+        track.className = "ranking-meter";
+        const fill = document.createElement("span");
+        fill.style.width = `${Math.max(3, row.valor * 100 / maximum)}%`;
+        track.append(fill);
+        line.append(track);
+      }
+      list.append(line);
+    });
+  }
+  card.append(heading, list);
+  return card;
+}
+
+function renderDiversity(current:PanelMusical) {
+  const items=current.secciones.flatMap(section=>section.series);
+  const groups=["Géneros","Países de origen","Décadas"].map(title=>{
+    const rows=items.find(series=>series.titulo===title)?.filas.slice(0,5)??[];
+    return {title,rows};
+  });
+  $("#diversity").hidden=!groups.some(group=>group.rows.length);
+  $("#diversity-rankings").replaceChildren(...groups.map(({title,rows})=>rankingCard(title,rows)));
+}
+
 function renderFavoriteRankings(current: PanelMusical): void {
   const favorites = current.secciones.find(section => section.titulo === "Favoritos");
   const kinds = ["Canciones", "Artistas", "Álbumes"];
   const grid = $("#favorite-rankings");
   const cards = kinds.map(kind => {
     const series = favorites?.series.find(item => item.titulo === `${kind} · ${rankingMode}`);
-    const card = document.createElement("section");
-    card.className = "ranking-card";
-    const heading = document.createElement("h4");
-    heading.textContent = kind;
-    const list = document.createElement("ol");
-    list.className = "ranking-list";
-    const rows = series?.filas.slice(0, 5) ?? [];
-    if (!rows.length) {
-      const empty = document.createElement("li");
-      empty.className = "empty-note";
-      empty.textContent = "Sin datos en el panel.";
-      list.append(empty);
-    } else {
-      const maximum = Math.max(1, ...rows.map(row => typeof row.valor === "number" ? row.valor : 0));
-      rows.forEach((row, index) => {
-        const line = document.createElement("li");
-        line.className = "ranking-row";
-        const position = document.createElement("span");
-        position.className = "ranking-position";
-        position.textContent = String(index + 1).padStart(2, "0");
-        const label = document.createElement("span");
-        label.className = "ranking-name";
-        label.textContent = row.nombre;
-        const value = document.createElement("span");
-        value.className = "ranking-value";
-        value.textContent = displayDatum(row.valor, row.unidad);
-        line.append(position, label, value);
-        if (typeof row.valor === "number") {
-          const track = document.createElement("span");
-          track.className = "ranking-meter";
-          const fill = document.createElement("span");
-          fill.style.width = `${Math.max(3, row.valor * 100 / maximum)}%`;
-          track.append(fill);
-          line.append(track);
-        }
-        list.append(line);
-      });
-    }
-    card.append(heading, list);
-    return card;
+    return rankingCard(kind,series?.filas.slice(0,5)??[]);
   });
   grid.replaceChildren(...cards);
 }
@@ -543,6 +527,11 @@ async function loadTrends(): Promise<void> {
 }
 
 function setView(name: string): void {
+  if (name !== "tendencias" && trendController) {
+    trendController.abort();
+    showStatus("");
+  }
+  status.hidden=name==="exportar"||!status.textContent;
   for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     const active = tab.dataset.tab === name;
     if (active) tab.setAttribute("aria-current", "page");
@@ -585,6 +574,51 @@ async function loadPanel(): Promise<void> {
     showStatus(error instanceof Error ? error.message : "No se pudo cargar el panel.", "error");
   }
 }
+
+$("#export-shortcut").onclick=()=>{
+  setView("exportar");
+  $("button[data-tab=exportar]").focus();
+};
+const exportForm=$<HTMLFormElement>("#export-form");
+exportForm.onsubmit=async event=>{
+  event.preventDefault();
+  const button=$<HTMLButtonElement>("#export-profile");
+  if(button.disabled)return;
+  const notice=$("#export-status"),values=new FormData(exportForm);
+  const level=String(values.get("nivel"));
+  const params=new URLSearchParams({nivel:level,plataformas:String(values.has("plataformas")),privados:String(values.has("privados"))});
+  button.disabled=true;
+  notice.dataset.kind="info";
+  notice.textContent="Preparando la exportación en tu instancia local…";
+  try{
+    const response=await fetch("/miniweb/exportar?"+params,{
+      method:"POST",mode:"same-origin",cache:"no-store",headers:{"X-InstantWrapped":"miniweb"}
+    });
+    if(!response.ok){
+      const reason:Record<number,string>={
+        403:"Abre la miniweb en 127.0.0.1 o localhost.",
+        404:"La descarga requiere el servicio local miniweb con IW_MINIWEB_LOCAL=true.",
+        409:"Revisa la publicación local. Ejecuta procesar ejecutar y vuelve a intentarlo.",
+        413:"El archivo supera 128 MiB. Selecciona Básico o Social.",
+        429:"Demasiadas consultas. Vuelve a intentarlo en un minuto.",
+        503:"La instancia está ocupada o no puede consultar PostgreSQL."
+      };
+      throw new Error(reason[response.status]??"No se pudo crear el archivo. Comprueba el procesamiento local.");
+    }
+    const file=await response.blob();
+    if(!file.size||!file.type.startsWith("application/json"))throw new Error("La instancia no devolvió un JSON válido.");
+    const link=document.createElement("a");
+    const url=URL.createObjectURL(file);
+    link.href=url;
+    link.download="instantwrapped-"+level+".json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    notice.textContent="Descarga solicitada · "+link.download+". Comprueba las descargas de tu navegador.";
+  }catch(error){
+    notice.dataset.kind="error";
+    notice.textContent=error instanceof Error&&!(error instanceof TypeError)?error.message:"No se pudo conectar con la miniweb local.";
+  }finally{button.disabled=false;}
+};
 
 renderConfig();
 document.querySelectorAll<HTMLButtonElement>("[data-ranking-mode]").forEach(button => {

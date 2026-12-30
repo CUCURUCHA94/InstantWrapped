@@ -99,7 +99,7 @@ clientes a los que hayas decidido mostrárselas. Consulta la
 
 ## Miniweb local de referencia
 
-La miniweb es una vista pequeña de Resumen, Tendencias y Logros. Usa el panel
+La miniweb incluye Resumen, Tendencias, Logros y Exportar perfil. Usa el panel
 generado y las rutas de análisis existentes. TakeChi conserva la interfaz
 completa de **Explorar datos**; la miniweb no ofrece calendario, fichas ni
 exploración avanzada. No necesita el repositorio de TakeChi.
@@ -145,11 +145,16 @@ La miniweb y [TakeChi local](../README.md#desarrollo-local) comparten
 docker compose exec miniweb python -m src.backend.cli procesar ejecutar --panel
 ```
 
-El nombre `InstantWrapped` y los enlaces de promoción se muestran fijos en la
-interfaz. El pie enlaza GitHub `CUCURUCHA94`, Instagram y X `@cucurucha94_tk`,
-y acredita en texto a TakeChi como interfaz completa de Explorar datos. El
-crédito a TakeChi no tiene enlace. No hay campos para cambiar el nombre ni las
-cuentas desde la web.
+En **Exportar perfil** selecciona Básico, Social o Completo y pulsa
+**Descargar Tu Wrapped (.json)**. La instancia local genera el archivo a partir
+de la publicación procesada y el navegador lo guarda según sus ajustes de
+descarga. El límite es de 128 MiB. Básico viene seleccionado y excluye las
+fechas de escucha. Completo contiene cada reproducción con fecha y hora.
+La miniweb excluye las escuchas de incógnito en todos los niveles.
+
+**Abrir Tu Wrapped** abre la web de TakeChi sin transferir el JSON. Arrástralo
+allí para ver el informe detallado y descargar imágenes. El informe se elimina
+al salir de la sección o recargar. Los archivos descargados siguen en el equipo.
 
 Para detener el perfil ejecuta `docker compose --profile miniweb stop miniweb`.
 
