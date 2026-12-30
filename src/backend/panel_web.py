@@ -185,20 +185,26 @@ def origen_hash() -> str:
 def huella_catalogo_actual() -> str:
     """Resume las dimensiones y vínculos que afectan a los paneles."""
     consultas = (
-        ('canciones', 'SELECT id_cancion, uri_original, nombre, nombre_album '
+        ('canciones', 'SELECT id_cancion, uri_original, nombre, nombre_album, '
+         'numero_pista, enriquecida_api, artista_principal '
          'FROM analisis.dim_cancion ORDER BY id_cancion'),
         ('artistas', 'SELECT id_artista, nombre FROM analisis.dim_artista ORDER BY id_artista'),
         ('creditos', 'SELECT id_cancion, id_artista FROM analisis.artista_cancion '
          'ORDER BY id_cancion, id_artista'),
-        ('albumes', 'SELECT id_album, nombre, spotify_uri, tipo_album, fecha_lanzamiento '
+        ('albumes', 'SELECT id_album, nombre, spotify_uri, tipo_album, fecha_lanzamiento, total_tracks '
          'FROM analisis.dim_album ORDER BY id_album'),
         ('album_artista', 'SELECT id_album, id_artista FROM analisis.album_artista '
          'ORDER BY id_album, id_artista'),
         ('spotify', "SELECT clave, estado, aplicada, respuesta #>> '{album,name}', "
-         "respuesta #>> '{album,release_date}', respuesta #>> '{album,album_type}' "
+         "respuesta #>> '{album,uri}', respuesta #>> '{album,id}', spotify_id, "
+         "respuesta #>> '{album,total_tracks}', respuesta ->> 'disc_number', "
+         "respuesta ->> 'track_number', respuesta #>> '{album,release_date}', "
+         "respuesta #>> '{album,album_type}' "
          "FROM cache_spotify.peticion WHERE tipo = 'track' ORDER BY clave"),
     )
-    huella = hashlib.sha256()
+    # Invalida también el panel al cambiar las reglas, aunque el historial sea idéntico.
+    from src.backend.analisis.identidad_logros import METAS
+    huella = hashlib.sha256(json.dumps(METAS, sort_keys=True).encode())
     with gestionar_conexion() as conexion:
         with conexion.cursor() as cursor:
             for tabla, consulta in consultas:

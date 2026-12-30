@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.backend import cli
-from src.backend.analisis import perfil_personal
+from src.backend.analisis import perfil_personal, personales
 from src.backend.analisis.datos_personales import Escucha, describir_canciones
 from src.backend.analisis.estado_personal import (
     cambiar_preferencias, guardar_identidad, identidad_vacia, inventario,
@@ -355,3 +355,52 @@ def test_cli_identidad_transmite_opciones(monkeypatch, capsys):
     assert cli.main(['identidad', 'compartir', '--nivel', 'basico']) == 0
     assert llamadas[-1][0][-1].nivel == 'basico'
     assert '"ok": true' in capsys.readouterr().out
+
+
+def test_metas_albumes_y_colaboraciones_recalculan_premios_antiguos():
+    for prefijo, metas in [('album', [15, 30, 60, 100, 150, 250, 350, 500]),
+                           ('colaboracion', [10, 50, 100, 250, 500, 1000, 2500, 5000])]:
+        assert [CATALOGO[f'{prefijo}_{n:02d}'][2] for n in range(1, 9)] == metas
+    anteriores = {'album_08': {'titulo': '150 álbumes distintos'},
+                  'colaboracion_08': {'titulo': '1.000 colaboraciones distintas'}}
+    assert conservar_logros(anteriores, {}) == {}
+
+
+def _albumes_spotify():
+    eventos, _, canciones = _preparados()
+    for i, cancion in canciones.items():
+        cancion.update(grabacion=None, edicion=None)
+        album = cancion['albumes_locales'][0]
+        album.update(spotify_uri='spotify:album:' + ('A' if i <= 6 else 'B') * 22,
+                     total_pistas=6, disco=1 + (i - 1) % 6 // 3, numero=1 + (i - 1) % 3)
+    return eventos, describir_canciones(canciones)
+
+
+def test_completos_sin_manifiesto_misma_regla_en_logros_e_informe():
+    eventos, fichas = _albumes_spotify()
+    for seleccion, total in [(eventos[:-1], 1), (eventos, 2)]:
+        evaluacion = evaluar_logros(seleccion, fichas, ZONA, {})
+        assert evaluacion['progreso']['album_completo_08'] == total
+        informe = personales.obtener_albumes(seleccion, seleccion, fichas, {}, ZONA, 10)
+        assert sum(a['cobertura']['nivel'] == 'completado' for a in informe['albumes']) == total
+    assert evaluacion['encontrados']['album_completo_01']['fecha'] == eventos[-1].instante.date().isoformat()
+    eventos[-1].valido = False
+    assert evaluar_logros(eventos, fichas, ZONA, {})['progreso']['album_completo_08'] == 1
+
+
+@pytest.mark.parametrize('cambio', [{'total_pistas': None}, {'total_pistas': 7}, {'disco': 3},
+                                    {'numero': 2}, {'numero': 4}, {'numero': True}])
+def test_completos_omite_posiciones_inciertas(cambio):
+    eventos, fichas = _albumes_spotify()
+    fichas[12]['album'].update(cambio)
+    resultado = evaluar_logros(eventos, fichas, ZONA, {})
+    assert resultado['progreso']['album_completo_08'] == 1
+    assert resultado['progreso']['album_08'] == 2
+
+
+def test_completos_no_mezcla_ediciones_o_grabaciones_repetidas():
+    eventos, fichas = _albumes_spotify()
+    fichas[1]['cancion']['id'] = fichas[2]['cancion']['id']
+    fichas[12]['album']['edicion'] = 'otra'
+    lista = {'otra': {'lista_completa': True, 'pistas': ['xyz']}}
+    assert evaluar_logros(eventos, fichas, ZONA, lista)['progreso']['album_completo_08'] == 0

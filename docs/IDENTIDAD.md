@@ -104,8 +104,6 @@ python -m src.backend.cli identidad declarar --tipo artistas --vaciar
 ediciones es opcional y sigue el formato de [PERSONALES.md](PERSONALES.md).
 Si dispones de un manifiesto propio, añade `--ediciones ruta/al/archivo.json`.
 Los logros de álbum solo cuentan lanzamientos clasificados como `album` en Spotify.
-El logro de álbum completo exige una lista completa de grabaciones distintas y
-escuchas válidas vinculadas a esa edición. Las listas incompletas no lo conceden.
 Los logros normales muestran progreso, los secretos muestran pistas y los
 ultrasecretos aparecen al desbloquearse. Estos últimos quedan fuera del total
 de la colección. Las fechas corresponden a la evidencia observada.
@@ -119,7 +117,11 @@ escuchas válidas de una canción. Los días se calculan en la zona elegida.
 Las horas se suman sobre escuchas válidas. Cada escucha se limita a la
 duración conocida de la canción, o a 30 minutos si se desconoce.
 Una canción o artista solo suma un día por fecha local. Los álbumes completos
-requieren una lista completa y grabaciones distintas de la misma edición.
+requieren una escucha válida de cada pista distinta de la misma edición.
+Se verifican automáticamente con el total, los discos y las posiciones del
+álbum de Spotify guardados en local. Las repeticiones no cubren huecos.
+El manifiesto opcional tiene prioridad para las ediciones que identifica.
+Una colaboración es una canción distinta con dos o más artistas acreditados.
 La consulta `logros` calcula la colección sin escribir. Ejecuta `actualizar`
 para guardar los nuevos premios y poder equiparlos.
 
@@ -129,6 +131,9 @@ cuando existe una correspondencia conocida.
 
 | Familia | I | II | III | IV | V | VI | VII | VIII |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Álbumes escuchados | 15 | 30 | 60 | 100 | 150 | 250 | 350 | 500 |
+| Colaboraciones | 10 | 50 | 100 | 250 | 500 | 1.000 | 2.500 | 5.000 |
+| Álbumes completos | 2 | 5 | 10 | 20 | 35 | 50 | 75 | 100 |
 | Géneros | 1 | 10 | 35 | 75 | 110 | 150 | 200 | 250 |
 | Orígenes | 1 | 5 | 10 | 20 | 30 | 45 | 60 | 80 |
 

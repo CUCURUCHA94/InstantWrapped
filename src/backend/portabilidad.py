@@ -18,7 +18,7 @@ from src.backend.analisis.identidad_logros import (
 )
 from src.backend.analisis.perfil_personal import construir_perfiles_anuales_web
 from src.backend.analisis.personales import obtener_diversidad
-from src.backend.analisis.resumen_personal import entidades_de_escucha, resumir
+from src.backend.analisis.resumen_personal import entidades_de_escucha
 from src.backend.analisis.sesiones_personales import preparar
 from src.backend.conexdb import gestionar_conexion
 from src.backend.generar_panel import filas_logros
@@ -170,17 +170,29 @@ def resumir_portatil(historia, descripciones, zona):
     }
 
 
-def _tarjeta(eventos, descripciones, zona):
-    """Totales y favoritos del año para crear las tres imágenes sin llamar a la API."""
-    tarjeta = {'tiempo_ms': sum(e.ms for e in eventos)}
-    for tipo in CATEGORIAS:
-        grupos = resumir(eventos, descripciones, tipo, zona)
-        elegibles = [g for g in grupos.values() if g['reproducciones'] and _nombre(g['nombre'])]
-        elegibles.sort(key=lambda g: (-g['reproducciones'], -g['tiempo_ms'], g['id']))
-        limite = 3 if tipo == 'artistas' else 1
-        tarjeta[tipo] = {'total': len(elegibles),
-                         'top': [_nombre(g['nombre']) for g in elegibles[:limite]]}
-    return tarjeta
+def _incorporar_tarjetas(perfiles, informe):
+    """Reutiliza el catálogo filtrado y los totales trimestrales de los rankings."""
+    por_anio = defaultdict(list)
+    for bloque in informe['trimestres']:
+        por_anio[int(bloque['periodo'][:4])].append(bloque)
+    tiempos = defaultdict(int)
+    for mes in informe['meses']:
+        tiempos[int(mes['mes'][:4])] += mes['tiempo_ms']
+    for perfil in perfiles:
+        anio = perfil['anio']
+        tarjeta = {'tiempo_ms': tiempos[anio]}
+        for tipo in CATEGORIAS:
+            catalogo = informe['catalogo'][tipo]
+            totales = defaultdict(lambda: [0, 0])
+            for bloque in por_anio[anio]:
+                for i, n, ms in bloque[tipo]:
+                    totales[i][0] += n
+                    totales[i][1] += ms
+            # Mismo desempate que en Tu Wrapped: tiempo y posición estable en el catálogo.
+            orden = sorted(totales, key=lambda i: (-totales[i][0], -totales[i][1], i))
+            top = orden[:3 if tipo == 'artistas' else 1]
+            tarjeta[tipo] = {'total': len(orden), 'top': [catalogo[i]['nombre'] for i in top]}
+        perfil['tarjeta'] = tarjeta
 
 
 def _distribuciones(historia, descripciones, zona):
@@ -200,16 +212,13 @@ def _distribuciones(historia, descripciones, zona):
     return grupos
 
 
-def identidad_portatil(historia, fichas, descripciones, zona, ediciones):
+def identidad_portatil(historia, fichas, descripciones, zona, ediciones, informe):
     """Aplica las reglas de Mi Wrapped exclusivamente a las reproducciones exportadas."""
     calidad = preparar(historia, fichas)
     corte = historia[-1].instante.astimezone(zona).date() if historia else date.min
     perfiles = construir_perfiles_anuales_web(historia, descripciones, zona, corte)
-    por_anio = defaultdict(list)
-    for evento in historia:
-        por_anio[evento.instante.astimezone(zona).year].append(evento)
+    _incorporar_tarjetas(perfiles, informe)
     for perfil in perfiles:
-        perfil['tarjeta'] = _tarjeta(por_anio[perfil['anio']], descripciones, zona)
         # Ningún agregado necesita revelar el primer o último día de escucha.
         inicio, fin = perfil.pop('desde'), perfil.pop('hasta')
         perfil['parcial'] = (inicio != date(perfil['anio'], 1, 1)
@@ -275,16 +284,9 @@ def generar_portatil(*, desde=None, hasta=None, ediciones: Path | None = None) -
         with conexion.cursor() as cursor:
             fichas = leer_catalogo(cursor, sorted({e.cancion for e in historia}))
     descripciones = describir_canciones(fichas)
-    # Una instalación sin enriquecer puede tener solo el nombre importado de Spotify.
-    for clave, ficha in fichas.items():
-        principal = _nombre(ficha.get('artista_principal'))
-        if principal and not descripciones[clave]['artistas']:
-            descripciones[clave]['artistas'] = [
-                {'id': 'nombre:' + principal.casefold(), 'nombre': principal, 'rol': 'principal_local',
-                 'mbid': None}]
     informe = resumir_portatil(historia, descripciones, zona)
     informe['identidad'] = identidad_portatil(historia, fichas, descripciones, zona,
-                                               leer_ediciones(ediciones))
+                                               leer_ediciones(ediciones), informe)
     return informe
 
 

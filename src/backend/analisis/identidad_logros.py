@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from src.backend.analisis.datos_personales import origen_comun
+from src.backend.analisis.datos_personales import listas_albumes, origen_comun, pertenece_a_lista
 from src.backend.analisis.estado_personal import RANURAS, _texto
 from src.backend.analisis.sesiones_personales import fecha_local
 
@@ -37,7 +37,7 @@ METAS = {
                           'canciones distintas'),
     'artistas': _niveles('artista', (10, 50, 100, 250, 500, 1000, 1500, 2000),
                          'artistas distintos'),
-    'albumes': _niveles('album', (15, 30, 45, 60, 80, 100, 125, 150),
+    'albumes': _niveles('album', (15, 30, 60, 100, 150, 250, 350, 500),
                         'álbumes distintos'),
     'generos': _niveles('genero', (1, 10, 35, 75, 110, 150, 200, 250),
                         'géneros musicales', 'género musical'),
@@ -45,7 +45,7 @@ METAS = {
                         'décadas musicales', 'década musical'),
     'origenes': _niveles('origen', (1, 5, 10, 20, 30, 45, 60, 80),
                          'orígenes musicales', 'origen musical'),
-    'colaboraciones': _niveles('colaboracion', (10, 25, 50, 100, 250, 500, 750, 1000),
+    'colaboraciones': _niveles('colaboracion', (10, 50, 100, 250, 500, 1000, 2500, 5000),
                                'colaboraciones distintas'),
     'completos': _niveles('album_completo', (2, 5, 10, 20, 35, 50, 75, 100),
                           'álbumes completos'),
@@ -377,21 +377,17 @@ def evaluar_avanzados(eventos, descripciones, zona, privados):
 
 
 ## -- ## -- ## -- ## --| EVALUACION CONJUNTA Y PRESENTACION DE RESULTADOS |-- ## -- ## -- ## -- ##
-def _registrar_album(album: dict, clave: str, dia: date, ediciones: dict,
-                     pistas_album: dict, registrar) -> None:
-    """Separa las pistas escuchadas por edición antes de completar un álbum."""
-    ficha = {'tipo': 'album', 'id': album['id'], 'nombre': album['nombre']}
-    registrar('albumes', album['id'], dia, ficha)
-    edicion = ediciones.get(album['edicion'])
-    if not edicion or not edicion['lista_completa'] or not clave.startswith('mb:'):
-        return
-    esperadas = {'mb:' + p for p in edicion['pistas']}
-    if clave not in esperadas:
-        return
-    escuchadas = pistas_album.setdefault((album['id'], album['edicion']), set())
-    escuchadas.add(clave)
-    if esperadas and len(esperadas) == len(edicion['pistas']) and esperadas <= escuchadas:
-        registrar('completos', album['id'], dia, ficha)
+def _registrar_album(album: dict, clave: str, dia: date, listas: dict,
+                     pendientes: dict, registrar) -> None:
+    """Descuenta cada pista una sola vez, en la fecha de su primera escucha válida."""
+    uri = album['id']
+    ficha = {'tipo': 'album', 'id': uri, 'nombre': album['nombre']}
+    registrar('albumes', uri, dia, ficha)
+    faltan = pendientes.get(uri)
+    if faltan and clave in faltan and pertenece_a_lista(album, listas[uri]):
+        faltan.remove(clave)
+        if not faltan:
+            registrar('completos', uri, dia, ficha)
 
 
 def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
@@ -399,7 +395,9 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
     """Evalúa hitos cronológicos sobre escuchas válidas y evidencia disponible."""
     vistos = {campo: set() for campo in POR_CAMPO}
     maximos = dict.fromkeys(POR_CAMPO, 0)
-    encontrados, ultimas, pistas_album = {}, {}, {}
+    encontrados, ultimas = {}, {}
+    listas = listas_albumes(descripciones, ediciones)
+    pendientes = {uri: set(lista['pistas']) for uri, lista in listas.items() if lista['verificable']}
     dias_cancion, dias_artista = {}, {}
     artistas_dia, canciones_sesion = set(), set()
     dia_anterior = sesion_anterior = None
@@ -531,7 +529,7 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
             decada = anio // 10 * 10
             registrar('decadas', str(decada), dia, {'tipo': 'decada', 'anio': decada})
         if d['album']:
-            _registrar_album(d['album'], clave, dia, ediciones, pistas_album, registrar)
+            _registrar_album(d['album'], clave, dia, listas, pendientes, registrar)
         if nueva and cancion.get('primera_publicacion') == dia.isoformat():
             registrar('estrenos', clave, dia, contexto)
 
@@ -547,7 +545,8 @@ def evaluar_logros(eventos: list, descripciones: dict, zona, ediciones: dict,
 def conservar_logros(guardados: dict, encontrados: dict) -> dict:
     """Reevalúa extras y descarta IDs antiguos que ya no están en el catálogo."""
     resultado = {k: {**v, 'recompensas': {}} for k, v in guardados.items()
-                 if k in CATALOGO and (REGLAS.get(k) not in ('generos', 'origenes')
+                 if k in CATALOGO and (REGLAS.get(k) not in (
+                     'generos', 'origenes', 'albumes', 'colaboraciones')
                      or k.endswith('_01') or v.get('titulo') == CATALOGO[k][1])}
     for clave, nuevo in encontrados.items():
         anterior = resultado.get(clave)

@@ -391,6 +391,12 @@ function familyAwardCard(family: string, entries: Array<{ row: Fila; earned: boo
   fill.style.width = `${ordered.length ? completed.length * 100 / ordered.length : 0}%`;
   track.append(fill);
   card.append(track);
+  if (family === "Álbumes completos") {
+    const hint = document.createElement("p");
+    hint.className = "award-detail";
+    hint.textContent = "Cada álbum cuenta una vez. Necesitas una escucha válida de cada pista y una lista verificable de la misma edición.";
+    card.append(hint);
+  }
   if (next) {
     const target = document.createElement("p");
     target.className = "award-next";

@@ -80,9 +80,10 @@ reparte entre los días que abarca cada intervalo de escucha.
   Para obtener tipos faltantes puedes ejecutar
   `python -m src.backend.spotify.enriquecimiento` con tu acceso a Spotify.
   Este proceso consulta la API y actualiza la base de datos.
-  Cobertura y ciclos solo se estiman con una lista completa de
-  edición y un vínculo vigente. La asignación de edición es inferida; una
-  grabación puede aparecer en varias ediciones. Se distinguen ediciones estándar
+  Cobertura, ciclos y logros usan la misma lista de pistas por URI del álbum.
+  Se reconstruye cuando el catálogo local de Spotify identifica todas las
+  posiciones de todos los discos y el total coincide. Un manifiesto explícito
+  tiene prioridad para su edición. Se distinguen ediciones estándar
   y ampliadas, concentración en una pista, dúos, conexiones, descubrimientos y
   roles desconocidos. Un primer crédito no acredita por sí solo un rol principal.
   Cada clase de ciclo consume escuchas distintas dentro de su propio cálculo.

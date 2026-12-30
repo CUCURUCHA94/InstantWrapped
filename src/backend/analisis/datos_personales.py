@@ -163,6 +163,11 @@ def leer_catalogo(cursor, ids: list[int]) -> dict:
                COALESCE((SELECT jsonb_agg(jsonb_build_object(
                    'id', al.id_album, 'nombre', """ + ALBUM_NOMBRE_SQL + """,
                    'tipo_album', 'album', 'spotify_uri', al.spotify_uri,
+                   'total_pistas', COALESCE(ps_album.respuesta #> '{album,total_tracks}',
+                                             to_jsonb(al.total_tracks)),
+                   'disco', ps_album.respuesta -> 'disc_number',
+                   'numero', COALESCE(ps_album.respuesta -> 'track_number',
+                                      to_jsonb(c_spotify.numero_pista)),
                    'fecha_lanzamiento', """ + ALBUM_FECHA_SQL + """) ORDER BY al.id_album)
                    FROM analisis.dim_cancion c_spotify
                    """ + ALBUM_SPOTIFY_JOIN_SQL.replace('c.', 'c_spotify.') + """
@@ -285,7 +290,11 @@ def _artistas(cancion: dict) -> list[dict]:
             artistas.setdefault(a['mbid'], {'id': 'mb:' + a['mbid'],
                 'nombre': a['nombre'], 'rol': rol, 'mbid': a['mbid']})
         return list(artistas.values())
-    principal = (cancion.get('artista_principal') or '').strip().casefold()
+    nombre = (cancion.get('artista_principal') or '').strip()
+    principal = nombre.casefold()
+    if principal and not cancion['artistas_locales']:
+        return [{'id': 'nombre:' + principal, 'nombre': nombre,
+                 'rol': 'principal_local', 'mbid': None}]
     return [{'id': f"local:{a['id']}", 'nombre': a['nombre'],
              'rol': 'principal_local' if principal and
                     a['nombre'].strip().casefold() == principal else 'desconocido',
@@ -312,7 +321,60 @@ def _album(cancion: dict) -> dict | None:
     return {'id': album['spotify_uri'], 'nombre': album['nombre'],
             'edicion': edicion if coincide else None,
             'fecha_edicion': album.get('fecha_lanzamiento'), 'tipo_album': 'album',
-            'fuente_tipo_album': 'spotify'}
+            'fuente_tipo_album': 'spotify', 'total_pistas': album.get('total_pistas'),
+            'disco': album.get('disco'), 'numero': album.get('numero')}
+
+
+def _lista_spotify(pistas: list) -> dict | None:
+    """Certifica la edición solo si se conocen todas sus posiciones, sin huecos."""
+    posiciones = {}
+    total = pistas[0][0].get('total_pistas')
+    for album, clave in pistas:
+        disco, numero = album.get('disco'), album.get('numero')
+        if (any(type(n) is not int or n < 1 for n in (album.get('total_pistas'), disco, numero))
+                or album['total_pistas'] != total
+                or posiciones.setdefault((disco, numero), clave) != clave):
+            return None
+    if len(posiciones) != total:
+        return None
+    anterior, ultima = 0, 0
+    lista = []
+    for disco, numero in sorted(posiciones):
+        if (disco, numero) not in ((anterior, ultima + 1), (anterior + 1, 1)):
+            return None
+        lista.append(posiciones[disco, numero])
+        anterior, ultima = disco, numero
+    return {'version': 'spotify', 'tipo': 'desconocido', 'lista_completa': True,
+            'pistas': lista}
+
+
+def listas_albumes(descripciones: dict, ediciones: dict) -> dict:
+    """Resuelve una lista por URI sin mezclar ediciones ni inferir el total escuchado."""
+    grupos = defaultdict(list)
+    for ficha in descripciones.values():
+        if album := ficha.get('album'):
+            grupos[album['id']].append((album, ficha['cancion']['id']))
+    listas = {}
+    for uri, pistas in grupos.items():
+        manuales = {a.get('edicion') for a, _ in pistas if a.get('edicion') in ediciones}
+        if manuales:
+            if len(manuales) != 1:
+                continue
+            mbid = manuales.pop()
+            datos = ediciones[mbid]
+            lista = {**datos, 'edicion': mbid, 'pistas': ['mb:' + p for p in datos['pistas']]}
+        else:
+            lista = _lista_spotify(pistas)
+        if lista:
+            ids = lista['pistas']
+            lista['verificable'] = bool(lista['lista_completa'] and ids and len(set(ids)) == len(ids))
+            listas[uri] = lista
+    return listas
+
+
+def pertenece_a_lista(album: dict, lista: dict) -> bool:
+    """La URI ya coincide. Un manifiesto exige además el vínculo a su edición."""
+    return 'edicion' not in lista or lista['edicion'] == album.get('edicion')
 
 
 def _atributos_artista(cancion, artista):

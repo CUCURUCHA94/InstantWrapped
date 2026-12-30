@@ -11,7 +11,7 @@ from config.settings import settings
 from src.backend.catalogo.fuentes import nombre_genero, nombre_idioma, validar_id
 from src.backend.analisis.datos_personales import (
     Escucha, describir_canciones, incorporar_primeras_escuchas, leer_ediciones,
-    obtener_datos_personales, origen_comun,
+    listas_albumes, obtener_datos_personales, origen_comun, pertenece_a_lista,
 )
 from src.backend.analisis.estado_personal import (
     FORMATO, anotaciones_eventos, guardar_estado, huellas_eventos, leer_estado, prefijo_comun,
@@ -171,6 +171,7 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
         if e.valido:
             for artista in descripciones[e.cancion]['artistas']:
                 primera.setdefault(artista['id'], fecha_local(e, zona))
+    listas = listas_albumes(descripciones, ediciones)
     albumes, duos = {}, {}
     filas = defaultdict(list)
     for e in seleccion:
@@ -179,21 +180,17 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
         grabacion = d['cancion']['id']
         if not e.valido:
             continue
-        if album and album['edicion']:
-            filas[album['edicion']].append((e.orden, e, grabacion))
         if album:
+            lista = listas.get(album['id'])
+            if lista and lista['verificable'] and pertenece_a_lista(album, lista):
+                filas[album['id']].append((e.orden, e, grabacion))
             g = albumes.setdefault(album['id'], {'id': album['id'],
                 'nombre': album['nombre'], 'edicion': album['edicion'],
                 'fecha_edicion': album.get('fecha_edicion'),
                 'primera_escucha_personal': album.get('primera_escucha_personal'),
-                'reproducciones': 0, 'pistas': Counter(), 'completas': set(),
-                'duracion_conocida': set()})
+                'reproducciones': 0, 'pistas': Counter()})
             g['reproducciones'] += 1
             g['pistas'][grabacion] += 1
-            if e.completo is not None:
-                g['duracion_conocida'].add(grabacion)
-            if e.completo:
-                g['completas'].add(grabacion)
         artistas = sorted(d['artistas'], key=lambda a: a['id'])
         for i, a in enumerate(artistas):
             for b in artistas[i + 1:]:
@@ -209,9 +206,7 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
     resultados = []
     for g in albumes.values():
         pistas = g.pop('pistas')
-        completas = g.pop('completas')
-        conocidas = g.pop('duracion_conocida')
-        edicion = ediciones.get(g['edicion'])
+        edicion = listas.get(g['id'])
         g.update(pistas_distintas=len(pistas), concentracion_pista=round(
             max(pistas.values()) / g['reproducciones'], 4), cobertura=None,
             ciclos=None, escucha_integra=None, tipo='desconocido', lista_completa=False)
@@ -220,8 +215,13 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
             g.update(tipo=edicion['tipo'], lista_completa=edicion['lista_completa'],
                      version_lista=edicion['version'], pistas_listadas=len(lista))
             #Una grabación repetida no identifica por sí sola una posición.
-            if edicion['lista_completa'] and len(set(lista)) == len(lista):
-                vistas = sum('mb:' + p in pistas for p in lista)
+            if edicion['verificable']:
+                escuchas = filas[g['id']]
+                vistas_ids = {p for _, _, p in escuchas}
+                completas = {p for _, e, p in escuchas if e.completo}
+                conocidas = {p for _, e, p in escuchas if e.completo is not None}
+                requeridas = set(lista)
+                vistas = len(requeridas & vistas_ids)
                 proporcion = vistas / len(lista)
                 nivel = ('completado' if proporcion == 1 else 'casi_completo'
                          if proporcion >= .75 else 'conocido' if proporcion >= .5
@@ -229,20 +229,19 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
                          if vistas else 'sin_pistas')
                 g['cobertura'] = {'pistas_escuchadas': vistas, 'total': len(lista),
                                    'proporcion': round(proporcion, 4), 'nivel': nivel}
-                ids = ['mb:' + p for p in lista]
-                g['escucha_integra'] = (True if set(ids) <= completas else
-                    None if set(ids) <= set(pistas) and set(ids) - conocidas else False)
+                g['escucha_integra'] = (True if requeridas <= completas else
+                    None if requeridas <= vistas_ids and requeridas - conocidas else False)
                 secuencia = []
                 anterior = None
-                for indice, evento, pista in filas[g['edicion']]:
+                for indice, evento, pista in escuchas:
                     if anterior is not None and indice != anterior + 1:
                         secuencia.append((None, None))
                     secuencia.append((evento, pista))
                     anterior = indice
-                g['ciclos'] = _ciclos(secuencia, ids)
+                g['ciclos'] = _ciclos(secuencia, lista)
                 completa = [(e, p) if e and e.completo else (None, None)
                             for e, p in secuencia]
-                g['ciclos']['escucha_integra'] = _ciclos(completa, ids)['cobertura']
+                g['ciclos']['escucha_integra'] = _ciclos(completa, lista)['cobertura']
             else:
                 g['motivo_sin_ciclos'] = 'lista incompleta o posiciones repetidas'
         resultados.append(g)

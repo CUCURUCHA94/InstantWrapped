@@ -76,8 +76,10 @@ incógnito y los logros privados. Revisa los nombres musicales antes de comparti
 El catálogo contiene las etiquetas de artistas, canciones y álbumes. Cada
 trimestre natural guarda por categoría filas de tres números, en orden de
 posición en el catálogo (desde cero), reproducciones y milisegundos. La suma
-de trimestres produce el ranking global. Las colaboraciones cuentan para cada
-artista. Los meses solo contienen totales y días activos. El día más escuchado
+de trimestres produce el ranking global, las tendencias anuales y los tops
+de las tarjetas. Los tres cuentan todas las reproducciones exportadas y desempatan
+por tiempo y posición en el catálogo. Las colaboraciones cuentan para cada artista.
+El perfil y los logros requieren escuchas válidas. Los meses solo contienen totales y días activos. El día más escuchado
 (0 es lunes) y la hora (0 a 23) se obtienen por número de reproducciones en
 la zona de la publicación. En caso de empate gana el primero. No se exportan
 eventos individuales, direcciones ni identificadores de Spotify.

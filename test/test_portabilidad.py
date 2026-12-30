@@ -16,8 +16,9 @@ ZONA = ZoneInfo('UTC')
 
 
 def _identidad(eventos, fichas):
-    return portabilidad.identidad_portatil(
-        eventos, fichas, portabilidad.describir_canciones(fichas), ZONA, {})
+    descripciones = portabilidad.describir_canciones(fichas)
+    informe = portabilidad.resumir_portatil(eventos, descripciones, ZONA)
+    return portabilidad.identidad_portatil(eventos, fichas, descripciones, ZONA, {}, informe)
 
 
 def test_periodos_y_creditos_sin_identificadores():
@@ -130,3 +131,30 @@ def test_archivo_nuevo_no_sobrescribe_y_limpia(tmp_path) -> None:
             archivo.write('parcial')
             raise RuntimeError()
     assert list(tmp_path.iterdir()) == [destino]
+
+
+def test_tarjeta_y_tendencias_comparten_reproducciones_y_desempates():
+    fichas = {i: {'nombre': nombre, 'datos': {}, 'entidades': {}, 'estado': None,
+                  'artistas_locales': [], 'artista_principal': nombre,
+                  'grabacion': None, 'edicion': None}
+              for i, nombre in [(1, 'Z'), (2, 'A'), (3, 'C')]}
+    eventos = [Escucha(i, datetime(2026, mes, 1, tzinfo=timezone.utc),
+                       tema, ms, None, False, None, None, None)
+               for i, (mes, tema, ms) in enumerate([(1, 2, 60000), (2, 1, 60000),
+                                                   (4, 3, 4000), (5, 3, 5000)])]
+    resultado = _identidad(eventos, fichas)
+    tarjeta = resultado['perfiles_anuales'][0]['tarjeta']
+    assert resultado['escuchas_validas'] == 2
+    assert tarjeta['artistas'] == {'total': 3, 'top': ['C', 'Z', 'A']}
+    assert tarjeta['canciones']['top'] == ['C']
+    assert tarjeta['tiempo_ms'] == 129000
+
+
+def test_anos_sin_actividad_no_mezclan_tarjetas():
+    ficha = {'nombre': 'Pista', 'datos': {}, 'entidades': {}, 'estado': None,
+             'artistas_locales': [], 'grabacion': None, 'edicion': None}
+    eventos = [Escucha(i, datetime(anio, 3, 5, tzinfo=timezone.utc), 1, 60000,
+                       None, False, None, None, None) for i, anio in enumerate([2024, 2026])]
+    perfiles = _identidad(eventos, {1: ficha})['perfiles_anuales']
+    assert [p['tarjeta']['tiempo_ms'] for p in perfiles] == [60000, 0, 60000]
+    assert perfiles[1]['tarjeta']['canciones'] == {'total': 0, 'top': []}
