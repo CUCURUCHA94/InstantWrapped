@@ -223,6 +223,89 @@ def test_tendencias_historicas_validan_query_y_proyectan_datos_sinteticos(
     assert cliente.get(base + '&privado=1', headers=headers).status_code == 422
 
 
+def _configurar_cliente_comparacion(monkeypatch: pytest.MonkeyPatch,
+                                    permisos: frozenset[str]) -> dict[str, str]:
+    token = 'token-sintetico-comparacion'
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    clientes = {digest: permisos}
+    monkeypatch.setattr(settings, 'IW_PANEL_WEB', True)
+    monkeypatch.setattr(modulo_api, 'CLIENTES_API', clientes)
+    monkeypatch.setattr(seguridad_api, 'CLIENTES_API', clientes)
+    return {'Authorization': 'Bearer ' + token}
+
+
+def test_comparacion_api_usa_una_revision_y_proyecta_datos_sinteticos(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exige ambos permisos y entrega comparación ligada a un solo informe."""
+    revision = 'a' * 64
+    headers = _configurar_cliente_comparacion(
+        monkeypatch, frozenset({'analisis:general', 'analisis:temporal'}))
+    panel = object()
+    comprobaciones = []
+    llamadas = []
+
+    def vigente(_resumen: dict, solicitada: str | None):
+        comprobaciones.append(solicitada)
+        return panel if solicitada == revision else None
+
+    resultado = {
+        'categoria': 'artistas', 'dias': 30, 'hasta': date(2026, 11, 20),
+        'periodo_actual': {'desde': date(2026, 10, 22), 'hasta': date(2026, 11, 20)},
+        'periodo_anterior': {'desde': date(2026, 9, 22), 'hasta': date(2026, 10, 21)},
+        'actual': {'escuchas': [['Artista', 10]], 'tiempo': [], 'afinidad': []},
+        'anterior': {'escuchas': [['Artista', 8]], 'tiempo': [], 'afinidad': []},
+        'cambios': {'escuchas': {'subidas': [], 'bajadas': []},
+                    'tiempo': {'subidas': [], 'bajadas': []},
+                    'afinidad': {'subidas': [], 'bajadas': []}},
+    }
+    monkeypatch.setattr(modulo_api, 'resumen_para_validar_panel', lambda: {})
+    monkeypatch.setattr(modulo_api, 'panel_vigente', vigente)
+    monkeypatch.setattr(modulo_api, 'revision_panel', lambda _panel: revision)
+
+    def comparar(*args):
+        llamadas.append(args)
+        return resultado
+
+    monkeypatch.setattr(modulo_api, 'obtener_comparacion', comparar)
+    respuesta = cliente.get(
+        '/api/v1/analisis/comparacion?categoria=artistas&dias=30&hasta=2026-11-20'
+        '&limite=4&revision=' + revision, headers=headers)
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()['revision'] == revision
+    assert respuesta.json()['actual']['escuchas'] == [['Artista', 10]]
+    assert comprobaciones == [revision, revision]
+    assert llamadas == [('artistas', 30, date(2026, 11, 20), 4)]
+
+
+def test_comparacion_api_rechaza_permisos_y_publicacion_cambiada(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """No responde sin los dos permisos y descarta publicación concurrente."""
+    solo_general = _configurar_cliente_comparacion(
+        monkeypatch, frozenset({'analisis:general'}))
+    base = '/api/v1/analisis/comparacion?categoria=artistas&dias=7&hasta=2026-11-20'
+    assert cliente.get(base, headers=solo_general).status_code == 403
+
+    headers = _configurar_cliente_comparacion(
+        monkeypatch, frozenset({'analisis:general', 'analisis:temporal'}))
+    panel = object()
+    comprobaciones = []
+    revision = 'b' * 64
+    monkeypatch.setattr(modulo_api, 'resumen_para_validar_panel', lambda: {})
+
+    def vigente(_resumen: dict, solicitada: str | None):
+        comprobaciones.append(solicitada)
+        return panel if solicitada is None else None
+
+    monkeypatch.setattr(modulo_api, 'panel_vigente', vigente)
+    monkeypatch.setattr(modulo_api, 'revision_panel', lambda _panel: revision)
+    monkeypatch.setattr(modulo_api, 'obtener_comparacion', lambda *_: {'categoria': 'artistas'})
+    respuesta = cliente.get(base, headers=headers)
+    assert respuesta.status_code == 409
+    assert comprobaciones == [None, revision]
+    assert cliente.get(base.replace('dias=7', 'dias=14'), headers=headers).status_code == 422
+
+
 @patch('src.backend.api.obtener_estadisticas_temporales')
 def test_api_rechaza_mas_de_un_filtro_temporal(
         mock_estadisticas: MagicMock) -> None:
