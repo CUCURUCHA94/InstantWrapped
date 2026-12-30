@@ -25,7 +25,7 @@ from src.backend.contratos_api import (
     ResumenGeneral, ResumenTemporal, TendenciasHistoricas,
 )
 from src.backend.logs import logger_personalizado
-from src.backend.panel_web import leer_panel, respuesta_panel
+from src.backend.panel_web import detalle_panel, leer_panel, panel_vigente, respuesta_panel
 from src.backend.seguridad_api import CLIENTES_API, limites_api, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -98,7 +98,8 @@ def health() -> Dict[str, str]:
 @app.get('/api/v1/analisis/general', responses={200: {'model': ResumenGeneral}}, dependencies=[
     Depends(requerir_permiso('analisis:general'))])
 def analisis_general(
-        limite_top: int = Query(default=5, ge=1, le=20)) -> Dict[str, Any]:
+        limite_top: int = Query(default=5, ge=1, le=20),
+        vista: Literal['completa', 'ligera'] = 'completa') -> Dict[str, Any]:
     """Devuelve el resumen general calculado por InstantWrapped."""
     def resumen():
         """Combina las métricas globales con el panel autorizado.
@@ -111,10 +112,38 @@ def analisis_general(
         """
         datos = obtener_estadisticas_generales(limite_top=limite_top)
         if _panel_web_disponible():
-            datos.update(respuesta_panel(datos))
+            datos.update(respuesta_panel(datos, ligera=True) if vista == 'ligera'
+                         else respuesta_panel(datos))
         return datos
 
     return _consultar_bd(resumen)
+
+
+def _validar_peticion_panel(request: Request, permitidos: set[str]) -> None:
+    """Aplica las mismas restricciones a todas las lecturas parciales."""
+    claves = [clave for clave, _ in request.query_params.multi_items()]
+    if set(claves) - permitidos or len(claves) != len(set(claves)):
+        raise HTTPException(422, 'Parámetros desconocidos o repetidos.')
+    if not _panel_web_disponible():
+        raise HTTPException(404, 'Panel privado no disponible.')
+
+
+@app.get('/api/v1/analisis/panel', dependencies=[Depends(requerir_permiso('analisis:general'))])
+def analisis_panel(
+        request: Request,
+        bloque: Literal['dia', 'recuerdos', 'favoritos', 'tendencias', 'colaboraciones'],
+        revision: str = Query(pattern='^[a-f0-9]{64}$'),
+        fecha: date | None = None) -> Dict[str, Any]:
+    """Consulta detalles sin permitir mezclar publicaciones."""
+    _validar_peticion_panel(request, {'bloque', 'revision', 'fecha'})
+    if (bloque in ('dia', 'recuerdos')) != (fecha is not None):
+        raise HTTPException(422, 'Indica fecha solo para días y recuerdos.')
+    panel = _consultar_bd(lambda: panel_vigente(resumen_para_validar_panel(), revision))
+    if panel is None:
+        raise HTTPException(409, 'El informe ha cambiado o no se pudo comprobar. Actualiza el panel.')
+    if fecha is not None and not panel.desde <= fecha <= panel.hasta:
+        raise HTTPException(422, 'Fecha fuera del informe.')
+    return {'panel': {'revision': revision, **detalle_panel(panel, bloque, fecha)}}
 
 
 #----| Analisis por intervalo y tendencias temporales

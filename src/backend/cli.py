@@ -442,11 +442,17 @@ def _configurar_panel(parser: argparse.ArgumentParser) -> None:
     """Registra el estado y la generación local de Mi Wrapped."""
     acciones = parser.add_subparsers(dest='accion', required=True)
     acciones.add_parser('estado', help='Comprueba la vigencia sin mostrar el informe.')
+    acciones.add_parser('actualizar', help='Publica Mi Wrapped solo cuando sea necesario.')
 
 
 def comando_panel(args: argparse.Namespace) -> int:
     """Consulta o prepara el informe privado desde el origen local activo."""
     from src.backend.panel_web import inspeccionar_panel
+    if args.accion == 'actualizar':
+        from src.backend.generar_panel import actualizar_tras_lote
+        estado = actualizar_tras_lote(comprobar=True, refrescar=False)
+        print(json.dumps({'estado': estado}))
+        return 0 if estado in ('listo', 'vigente') else 1
     try:
         resumen = obtener_estadisticas_generales(limite_top=1)
     except Exception:  # pylint: disable=broad-exception-caught

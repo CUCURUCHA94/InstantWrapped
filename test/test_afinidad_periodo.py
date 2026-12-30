@@ -51,5 +51,6 @@ def test_lectura_por_intervalo_limita_consulta_y_ajusta_zona():
     consulta, parametros = cursor.execute.call_args.args
     assert "r.ts >= %s::date - INTERVAL '1 day'" in consulta
     assert "instante >=" in consulta
-    assert parametros == (desde, desde, hasta, hasta, 'UTC', 'UTC',
+    assert 'raw.' not in consulta and 'r.instante_original' in consulta
+    assert parametros == (desde, desde, hasta, hasta, 'UTC',
                           hasta, hasta, 'Europe/Madrid', desde, desde, 'Europe/Madrid')

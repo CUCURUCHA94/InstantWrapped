@@ -1,7 +1,9 @@
 """Contrato y lectura acotada del informe que el propietario prepara para la web."""
 import hashlib
 import json
+from calendar import isleap
 from datetime import date, datetime
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,6 +13,7 @@ from src.backend.conexdb import gestionar_conexion
 
 ## -- ## -- ## -- ## --| CONTRATOS DEL INFORME WEB |-- ## -- ## -- ## -- ##
 MAX_BYTES = 1_500_000
+MAX_DETALLE = 32_000_000
 
 
 class Modelo(BaseModel):
@@ -207,6 +210,12 @@ def huella_catalogo_actual() -> str:
     return huella.hexdigest()
 
 
+@lru_cache(maxsize=2)
+def _validar(contenido: bytes) -> PanelMusical:
+    """Reutiliza solo la validación del mismo contenido, nunca su vigencia."""
+    return PanelMusical.model_validate_json(contenido)
+
+
 def _cargar_panel(resumen: dict | int | None) -> tuple[dict, PanelMusical | None]:
     """Valida la misma copia del informe que se usará para responder."""
     if not settings.IW_PANEL_WEB:
@@ -221,7 +230,7 @@ def _cargar_panel(resumen: dict | int | None) -> tuple[dict, PanelMusical | None
     if len(contenido) > MAX_BYTES:
         return {'estado': 'demasiado_grande', 'motivo': 'El informe supera el límite local.'}, None
     try:
-        panel = PanelMusical.model_validate_json(contenido)
+        panel = _validar(contenido)
     except ValueError:
         return {'estado': 'contrato_invalido', 'motivo': 'El informe no cumple el contrato v1.'}, None
 
@@ -265,14 +274,106 @@ def inspeccionar_panel(resumen: dict | int | None = None) -> dict:
     return _cargar_panel(resumen)[0]
 
 
-def respuesta_panel(resumen: dict | int | None) -> dict:
+_PRIVADOS = {'tiempo_ms_total', 'resumen_desde', 'resumen_hasta', 'origen_hash', 'catalogo_hash'}
+
+
+def revision_panel(panel: PanelMusical) -> str:
+    """Identifica una publicación sin revelar las huellas privadas."""
+    return hashlib.sha256(panel.model_dump_json(exclude_none=True).encode()).hexdigest()
+
+
+def ruta_detalle(panel: PanelMusical):
+    """Vincula el complemento privado a una única publicación atómica de v1."""
+    return ruta_panel().with_name(f'detalle-{revision_panel(panel)}.json')
+
+
+def _ampliar(panel: PanelMusical) -> PanelMusical:
+    """Los informes antiguos siguen siendo autosuficientes."""
+    try:
+        with ruta_detalle(panel).open('rb') as archivo:
+            contenido = archivo.read(MAX_DETALLE + 1)
+    except FileNotFoundError:
+        return panel
+    if len(contenido) > MAX_DETALLE:
+        raise ValueError('Detalle fuera de límite.')
+    completo = _validar(contenido)
+    if any(getattr(completo, campo) != getattr(panel, campo)
+           for campo in _PRIVADOS | {'generado', 'desde', 'hasta', 'zona', 'total'}):
+        raise ValueError('El complemento no corresponde a esta publicación.')
+    return completo
+
+
+def _fechas_recuerdo(panel: PanelMusical, fecha: date) -> set[date]:
+    """Conserva aniversarios y el último día con recuerdos, como storyFor."""
+    fechas = set()
+    ultima = None
+    aniversarios = {(fecha.month, fecha.day)}
+    if (2, 28) in aniversarios and not isleap(fecha.year):
+        aniversarios.add((2, 29))
+    for dia in panel.calendario:
+        if dia.fecha <= fecha and dia.recuerdos:
+            if (dia.fecha.month, dia.fecha.day) in aniversarios:
+                fechas.add(dia.fecha)
+            if ultima is None or dia.fecha > ultima:
+                ultima = dia.fecha
+    if ultima:
+        fechas.add(ultima)
+    return fechas
+
+
+def precarga(panel: PanelMusical) -> dict:
+    """Proyecta el contrato v1 sin modificar el informe privado ni sus listas."""
+    datos = panel.model_dump(mode='json', exclude_none=True,
+                             exclude=_PRIVADOS | {'calendario', 'secciones'})
+    recuerdos = _fechas_recuerdo(panel, panel.hasta)
+    datos['revision'] = revision_panel(panel)
+    datos['calendario'] = [
+        dia.model_dump(mode='json', exclude_none=True, exclude=(
+            {'sesiones'} if dia.fecha in recuerdos else {'sesiones', 'recuerdos'}))
+        for dia in panel.calendario]
+    secciones = []
+    for grupo in panel.secciones:
+        if grupo.titulo in ('Tendencias', 'Álbumes'):
+            continue
+        if grupo.titulo == 'Favoritos':
+            grupo = grupo.model_copy(update={'series': [
+                serie.model_copy(update={'filas': serie.filas[:5]}) for serie in grupo.series]})
+        secciones.append(grupo.model_dump(mode='json', exclude_none=True))
+    datos['secciones'] = secciones
+    return datos
+
+
+def panel_vigente(resumen: dict, revision: str) -> PanelMusical | None:
+    """Rechaza detalles de otras publicaciones o de procedencia incierta."""
+    estado, panel = _cargar_panel(resumen)
+    if panel and panel.origen_hash and estado.get('verificacion') == 'comprobada':
+        completo = _ampliar(panel)
+        if revision_panel(completo) == revision:
+            return completo
+    return None
+
+
+def detalle_panel(panel: PanelMusical, bloque: str, fecha: date | None) -> dict:
+    """Devuelve únicamente el bloque solicitado de la misma publicación."""
+    if fecha is not None:
+        dias = {fecha} if bloque == 'dia' else _fechas_recuerdo(panel, fecha)
+        excluir = {'recuerdos'} if bloque == 'dia' else {'sesiones'}
+        return {'calendario': [dia.model_dump(mode='json', exclude_none=True, exclude=excluir)
+                               for dia in panel.calendario if dia.fecha in dias]}
+    titulo = {'favoritos': 'Favoritos', 'tendencias': 'Tendencias',
+              'colaboraciones': 'Álbumes'}[bloque]
+    return {'secciones': [grupo.model_dump(mode='json', exclude_none=True)
+                          for grupo in panel.secciones if grupo.titulo == titulo]}
+
+
+def respuesta_panel(resumen: dict | int | None, ligera: bool = False) -> dict:
     """Expone solo el contenido público o el motivo de indisponibilidad."""
     estado, panel = _cargar_panel(resumen)
     if panel is None:
         return {'panel_estado': estado}
-    return {'panel': panel.model_dump(mode='json', exclude_none=True, exclude={
-        'tiempo_ms_total', 'resumen_desde', 'resumen_hasta', 'origen_hash', 'catalogo_hash',
-    })}
+    if ligera and panel.origen_hash and estado.get('verificacion') == 'comprobada':
+        return {'panel': precarga(_ampliar(panel))}
+    return {'panel': panel.model_dump(mode='json', exclude_none=True, exclude=_PRIVADOS)}
 
 
 def leer_panel(resumen: dict | int | None = None) -> dict | None:

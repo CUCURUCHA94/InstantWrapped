@@ -1,5 +1,10 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.8 — Auditoría y consolidación del catálogo
+
+- Se consolidan las funciones de etiquetas con las validaciones de fuentes y las consultas de atributos con el cliente de fuentes remotas. Se mantienen los alias de importación usados por el código existente.
+- Se documentan riesgos de rendimiento de la validación del panel, límites de API por proceso y reproducibilidad de dependencias en [la revisión del repositorio](docs/REVISION_V1.9.8.md).
+
 ## v1.9.7 — Supervisión del catálogo y actualización de Mi Wrapped
 
 - El supervisor respeta las pausas largas y vuelve a conectar tras errores temporales de PostgreSQL.

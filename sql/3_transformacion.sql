@@ -67,8 +67,8 @@ INSERT INTO analisis.dim_contexto (
     shuffle, skipped, incognito,
     reason_start, reason_end, conn_country, platform)
 SELECT DISTINCT
-    COALESCE(r.shuffle, FALSE),
-    COALESCE(r.skipped, FALSE),
+    r.shuffle,
+    r.skipped,
     COALESCE(r.incognito_mode, FALSE),
     r.reason_start,
     r.reason_end,
@@ -78,8 +78,8 @@ FROM raw.v_reproducciones_validas r
 WHERE r.spotify_track_uri IS NOT NULL
   AND NOT EXISTS (
       SELECT 1 FROM analisis.dim_contexto d
-      WHERE d.shuffle IS NOT DISTINCT FROM COALESCE(r.shuffle, FALSE)
-        AND d.skipped IS NOT DISTINCT FROM COALESCE(r.skipped, FALSE)
+      WHERE d.shuffle IS NOT DISTINCT FROM r.shuffle
+        AND d.skipped IS NOT DISTINCT FROM r.skipped
         AND d.incognito IS NOT DISTINCT FROM COALESCE(r.incognito_mode, FALSE)
         AND d.reason_start IS NOT DISTINCT FROM r.reason_start
         AND d.reason_end IS NOT DISTINCT FROM r.reason_end
@@ -122,9 +122,9 @@ ON CONFLICT (id_album, id_artista) DO NOTHING;
 
 --| 7. POBLAR HECHOS REPRODUCCION 
 INSERT INTO analisis.reproduccion (
-    ts, hash_evento, id_cancion,
+    ts, instante_original, hash_evento, id_cancion,
     id_fecha, id_contexto, ms_played)
-SELECT (r.ts::TIMESTAMPTZ)::TIMESTAMP AS ts,
+SELECT (r.ts::TIMESTAMPTZ)::TIMESTAMP AS ts, r.ts::TIMESTAMPTZ,
     r.hash_evento, dc.id_cancion,
     df.id_fecha, dctx.id_contexto, r.ms_played
 FROM raw.v_reproducciones_validas r
@@ -133,8 +133,8 @@ LEFT JOIN analisis.dim_cancion dc
 LEFT JOIN analisis.dim_fecha df
     ON df.fecha = (r.ts::TIMESTAMPTZ)::DATE
 LEFT JOIN analisis.dim_contexto dctx
-    ON dctx.shuffle IS NOT DISTINCT FROM COALESCE(r.shuffle, FALSE)
-   AND dctx.skipped IS NOT DISTINCT FROM COALESCE(r.skipped, FALSE)
+    ON dctx.shuffle IS NOT DISTINCT FROM r.shuffle
+   AND dctx.skipped IS NOT DISTINCT FROM r.skipped
    AND dctx.incognito IS NOT DISTINCT FROM COALESCE(r.incognito_mode, FALSE)
    AND dctx.reason_start IS NOT DISTINCT FROM r.reason_start
    AND dctx.reason_end IS NOT DISTINCT FROM r.reason_end

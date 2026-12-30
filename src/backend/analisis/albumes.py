@@ -33,7 +33,7 @@ _ORDEN_FAVORITO = 'rep DESC, COALESCE(ms, 0) DESC, nombre, id_album'
 
 
 ## -- ## -- ## -- ## --| CONSULTAS DE ÁLBUMES |-- ## -- ## -- ## -- ##
-def _albumes_agrupados(rango: Rango, filtro: str) -> str:
+def albumes_agrupados(rango: Rango, filtro: str) -> str:
     """Agrupa las escuchas por el ID del álbum asociado a la pista original.
 
     Se conserva la suma nula hasta ordenar. El favorito del artista la trata
@@ -58,7 +58,7 @@ def album_favorito(cursor, id_artista: int, rango: Rango = None) -> tuple:
     """
     cursor.execute("""
         SELECT id_album, nombre, rep, COALESCE(ms, 0)
-        FROM (""" + _albumes_agrupados(rango, FILTRO_ARTISTA_SQL) + """) albumes
+        FROM (""" + albumes_agrupados(rango, FILTRO_ARTISTA_SQL) + """) albumes
         ORDER BY """ + _ORDEN_FAVORITO + " LIMIT 1", (*(rango or ()), id_artista))
     return cursor.fetchone() or (None, None, 0, 0)
 
@@ -80,7 +80,7 @@ def rankings_albumes(cursor, rango: tuple, filtro: str, ids: tuple, limite: int,
     """
     favorita = f"ROW_NUMBER() OVER (ORDER BY {_ORDEN_FAVORITO})" if artista else 'NULL::BIGINT'
     cursor.execute("""
-        WITH albumes AS (""" + _albumes_agrupados(rango, filtro) + """
+        WITH albumes AS (""" + albumes_agrupados(rango, filtro) + """
         ), puestos AS (
             SELECT nombre, rep, COALESCE(ms, 0) AS tiempo,
                    ROW_NUMBER() OVER (ORDER BY rep DESC, ms DESC, nombre, id_album) AS por_rep,

@@ -2,6 +2,7 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from datetime import date, timedelta
+from sys import maxsize
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,10 @@ from zoneinfo import ZoneInfo
 from config.settings import settings
 from src.backend.conexdb import gestionar_conexion
 from src.backend.analisis.albumes import (
-    ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL,
+    ALBUM_NOMBRE_SQL, ALBUM_SPOTIFY_JOIN_SQL, ALBUM_SPOTIFY_SQL, albumes_agrupados,
+)
+from src.backend.analisis.metricas import (
+    ORDEN_REPRODUCCIONES, ORDEN_TIEMPO, RANGO_SQL, grupos_ranking,
 )
 from src.backend.analisis.datos_personales import describir_canciones, obtener_datos_personales
 from src.backend.analisis.resumen_personal import obtener_rankings
@@ -24,12 +28,9 @@ _EVENTOS_VALIDOS = """
     WITH unicos AS MATERIALIZED (
         SELECT DISTINCT ON (r.hash_evento)
                r.id_reproduccion, r.hash_evento, r.id_cancion, r.ms_played, r.ms_tramo, r.ts,
-               COALESCE(NULLIF(raw.platform, ''), ctx.platform) AS plataforma,
-               COALESCE(raw.skipped, ctx.skipped) AS saltada,
-               COALESCE(raw.reason_end, ctx.reason_end) AS fin
+               ctx.platform AS plataforma, ctx.skipped AS saltada, ctx.reason_end AS fin
         FROM analisis.v_reproduccion_efectiva r
         JOIN analisis.dim_cancion c ON c.id_cancion = r.id_cancion
-        LEFT JOIN raw.reproducciones raw ON raw.hash_evento = r.hash_evento
         LEFT JOIN analisis.dim_contexto ctx ON ctx.id_contexto = r.id_contexto
         ORDER BY r.hash_evento, r.ts, r.id_reproduccion
     ), validas AS MATERIALIZED (
@@ -180,13 +181,87 @@ def obtener_afinidad_periodo(categoria: str, desde: date, hasta: date,
     """Devuelve nombres y puntuaciones con la misma fórmula de Favoritos."""
     if categoria not in CATEGORIAS or desde > hasta or not 1 <= limite <= 100:
         raise ValueError('La categoría, el intervalo o el límite no son válidos.')
+    return [[fila['nombre'], fila['estimacion']]
+            for fila in _afinidad(categoria, desde, hasta, limite)]
+
+
+def _afinidad(categoria: str, desde: date, hasta: date, limite: int, conexion=None) -> list:
+    """Conserva las identidades internas para comparar aunque coincidan los nombres."""
     zona = ZoneInfo(settings.ZONA_HORARIA)
+    opciones = {'conexion': conexion} if conexion is not None else {}
     eventos, fichas = obtener_datos_personales(
-        hasta, settings.ZONA_HORARIA, settings.ZONA_ORIGEN, desde)
+        hasta, settings.ZONA_HORARIA, settings.ZONA_ORIGEN, desde, **opciones)
     preparar(eventos, fichas)
     descripciones = describir_canciones(fichas)
     seleccion = seleccionar(eventos, desde, zona)
     dias = (hasta - desde).days + 1
-    rankings = obtener_rankings(seleccion, descripciones, zona, dias, limite)
-    return [[fila['nombre'], fila['estimacion']]
-            for fila in rankings['rankings'][categoria]['favoritos_estimados']]
+    opciones = {'categoria': categoria} if conexion is not None else {}
+    rankings = obtener_rankings(seleccion, descripciones, zona, dias, limite, **opciones)
+    return rankings['rankings'][categoria]['favoritos_estimados']
+
+
+def _periodo(conexion, categoria: str, desde: date, hasta: date) -> dict:
+    """Ordena todas las filas igual que Temporal, sin cortar el conjunto."""
+    if categoria == 'albumes':
+        grupos = ('SELECT id_album AS identidad, nombre, rep AS reproducciones, ms AS tiempo_ms '
+                  'FROM (' + albumes_agrupados((desde, hasta), '') + ') AS albumes')
+    else:
+        grupos = grupos_ranking(categoria, 'WHERE TRUE' + RANGO_SQL)
+    with conexion.cursor() as cursor:
+        cursor.execute('WITH grupos AS (' + grupos + ') '
+                       'SELECT *, ROW_NUMBER() OVER (ORDER BY ' + ORDEN_TIEMPO + ') '
+                       'FROM grupos ORDER BY ' + ORDEN_REPRODUCCIONES, (desde, hasta))
+        filas = cursor.fetchall()
+    favoritas = _afinidad(categoria, desde, hasta, maxsize, conexion)
+    return {
+        'escuchas': [(i, n, rep) for i, n, rep, _, _ in filas],
+        'tiempo': [(f[0], f[1], f[3] or 0) for f in sorted(filas, key=lambda x: x[4])],
+        'afinidad': [(f['id'], f['nombre'], f['estimacion']) for f in favoritas],
+    }
+
+
+def _cambios(actual: list, anterior: list, limite: int = 5) -> dict:
+    """Compara la unión completa antes de limitar, manteniendo el orden de los empates."""
+    despues = {i: (n, v) for i, n, v in actual}
+    antes = {i: (n, v) for i, n, v in anterior}
+    subidas, bajadas = [], []
+    for identidad in dict.fromkeys([*despues, *antes]):
+        nombre, nuevo = despues.get(identidad, (None, 0))
+        previo, viejo = antes.get(identidad, (None, 0))
+        delta = round(nuevo - viejo, 2)
+        if delta:
+            destino = subidas if delta > 0 else bajadas
+            destino.append({'nombre': nombre or previo, 'antes': viejo, 'despues': nuevo,
+                            'variacion': delta})
+    return {clave: sorted(filas, key=lambda f: -abs(f['variacion']))[:limite]
+            for clave, filas in (('subidas', subidas), ('bajadas', bajadas))}
+
+
+def obtener_comparacion(categoria: str, dias: int, hasta: date, limite: int = 15) -> dict:
+    """Lee ambos periodos y sus tres rankings en una sola instantánea PostgreSQL."""
+    if categoria not in CATEGORIAS or dias not in DURACIONES or not 1 <= limite <= 100:
+        raise ValueError('Comparación no admitida.')
+    inicio = hasta - timedelta(days=dias - 1)
+    anterior = inicio - timedelta(days=dias)
+    fin = inicio - timedelta(days=1)
+    with gestionar_conexion(lectura_repetible=True) as conexion:
+        with conexion.cursor() as cursor:
+            primero, ultimo = _rango_valido(cursor)
+        actual = _periodo(conexion, categoria, inicio, hasta)
+        previo = _periodo(conexion, categoria, anterior, fin)
+    completa = bool(primero and ultimo and primero <= anterior and ultimo >= hasta)
+    cambios = {k: _cambios(actual[k], previo[k]) if completa else {'subidas': [], 'bajadas': []}
+               for k in actual}
+
+    def top(datos: dict) -> dict:
+        """Limita únicamente la representación pública."""
+        return {k: [[n, v] for _, n, v in filas[:limite]] for k, filas in datos.items()}
+
+    return {
+        'categoria': categoria, 'dias': dias, 'hasta': hasta,
+        'periodo_actual': {'desde': inicio, 'hasta': hasta},
+        'periodo_anterior': {'desde': anterior, 'hasta': fin},
+        'cobertura': {'completa': completa, 'desde_disponible': primero, 'hasta_disponible': ultimo},
+        'actual': top(actual), 'anterior': top(previo), 'cambios': cambios,
+        **cambios['escuchas'],
+    }

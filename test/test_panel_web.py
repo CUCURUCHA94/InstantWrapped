@@ -296,6 +296,25 @@ def test_cambio_durante_generacion_conserva_panel(informe):
     assert informe.read_bytes() == anterior
 
 
+def test_precarga_y_detalles_comparten_revision(informe, monkeypatch):
+    """Comprueba ambos contratos y el rechazo de revisiones obsoletas."""
+    resumen = generar_panel.obtener_estadisticas_generales()
+    ligera = panel_web.respuesta_panel(resumen, ligera=True)['panel']
+    completa = panel_web.respuesta_panel(resumen)['panel']
+    assert 'revision' not in completa and 'sesiones' not in ligera['calendario'][0]
+    assert not panel_web._PRIVADOS.intersection(ligera)
+    revision = ligera['revision']
+    panel = panel_web.panel_vigente(resumen, revision)
+    assert panel and not panel_web.panel_vigente(resumen, '0' * 64)
+    dia = panel_web.detalle_panel(panel, 'dia', panel.hasta)['calendario'][0]
+    assert dia['sesiones'] == completa['calendario'][0]['sesiones']
+    assert 'recuerdos' not in dia
+    red = panel_web.detalle_panel(panel, 'colaboraciones', None)['secciones'][0]
+    assert [s['titulo'] for s in red['series']] == ['Dúos', 'Red de colaboradores']
+    monkeypatch.setattr(panel_web, 'huella_catalogo_actual', lambda: 'b' * 64)
+    assert panel_web.panel_vigente(resumen, revision) is None
+
+
 def test_actualizacion_exclusiva_y_origen(informe, monkeypatch):
     from unittest.mock import MagicMock
     conexion = MagicMock()
