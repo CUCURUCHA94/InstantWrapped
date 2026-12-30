@@ -17,8 +17,17 @@ La preparación de PostgreSQL, la conexión inicial y las copias de seguridad
 están en la [guía de instalación](INSTALACION.md). Este Compose privado también
 requiere una base y un rol ya preparados; no crea el servidor PostgreSQL.
 
-El servidor público de Tu Wrapped puede funcionar con el sitio estático de TakeChi.
-No necesita credenciales de InstantWrapped ni una conexión a PostgreSQL.
+La demo de TakeChi ofrece el mismo historial y Mi Wrapped que `dev:local`.
+Configura **`IW_PANEL_WEB=true`** en el entorno privado de este servidor y
+prepara el informe desde la misma base, host, puerto y zona horaria. Conserva
+`musica-v1.json` y su `detalle-*.json` juntos. Revisa con `iw panel estado`
+que el informe esté listo y la verificación sea `comprobada`. La generación
+se hace en el entorno de mantenimiento con permisos para escribir el informe.
+
+TakeChi usa `compose.public.yml` junto a `compose.public-stats.yml`. Los visitantes
+pueden consultar también las estadísticas por URL, incluidos fechas, horarios
+y hábitos de escucha. Tu Wrapped procesa en el navegador los archivos de los
+visitantes. La variante estática de TakeChi funciona sin API y solo ofrece Tu Wrapped.
 
 El servicio de lectura monta `data/panel/` como solo lectura, junto con los
 registros de la aplicación en `logs/`. Mantén los JSON originales, la caché y las

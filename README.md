@@ -2,11 +2,19 @@
 
 InstantWrapped analiza un historial extendido de Spotify guardado en PostgreSQL.
 [TakeChi](docs/API_PRIVADA.md) presenta las estadísticas y Mi Wrapped. La CLI
-importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.12**
+importa, procesa, exporta y ofrece consultas avanzadas. La versión **1.9.13**
 mantiene la API v1 de lectura. Consulta el [historial de cambios](CHANGELOG.md).
 
 **Una base corresponde a un propietario.** Los clientes de la API controlan
 permisos de lectura. No separan historiales. Tu Wrapped lee el JSON localmente en el navegador.
+
+## Uso diario en Windows
+
+Con Docker y PostgreSQL preparados, haz doble clic en **InstantWrapped.pyw**.
+Necesitas Python 3 con Tk. Puedes abrir la miniweb, importar el historial y
+acceder a la descarga de Tu Wrapped. Si también tienes TakeChi instalado en
+la carpeta de al lado, **Abrir demo** muestra la web completa y **Aplicar cambios**
+reinicia la web con el código que ya tienes. Consulta la [guía de botones](docs/INSTALACION.md#panel-de-windows).
 
 ## Abrir Tu Wrapped
 
@@ -146,6 +154,8 @@ Sigue la [guía del Compose privado](docs/API_PRIVADA.md#despliegue-con-docker-c
 El servidor mantiene su propio entorno, su red PostgreSQL y el rol de lectura.
 TakeChi se conecta al alias interno `instantwrapped-api:8000` por la red de
 estadísticas. El Compose privado no publica ningún puerto.
+Para la demo completa de TakeChi configura `IW_PANEL_WEB=true` en la instalación
+de lectura del servidor. Cualquiera que visite la demo podrá consultar Mi Wrapped.
 Usa el mismo nombre de proyecto que antes. No lances el perfil local `web`
 como sustituto del proxy de producción. Revisa las migraciones y permisos antes
 de actualizar. Regenera el panel con el mismo origen de datos que valida la API.

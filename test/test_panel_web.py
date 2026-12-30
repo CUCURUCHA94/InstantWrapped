@@ -310,7 +310,8 @@ def test_precarga_y_detalles_comparten_revision(informe, monkeypatch):
     assert dia['sesiones'] == completa['calendario'][0]['sesiones']
     assert 'recuerdos' not in dia
     red = panel_web.detalle_panel(panel, 'colaboraciones', None)['secciones'][0]
-    assert [s['titulo'] for s in red['series']] == ['Dúos', 'Red de colaboradores']
+    assert [s['titulo'] for s in red['series']] == [
+        'Dúos', 'Red de colaboradores', 'Dúos por canciones distintas']
     monkeypatch.setattr(panel_web, 'huella_catalogo_actual', lambda: 'b' * 64)
     assert panel_web.panel_vigente(resumen, revision) is None
 

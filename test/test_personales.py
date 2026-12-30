@@ -239,6 +239,19 @@ def test_pausas_y_horario_de_verano():
     assert limitada['grupos']['sesion'][0]['id'] == eventos[2].sesion
 
 
+def test_duos_por_canciones_antes_del_limite():
+    """Repetir una grabación no aumenta el número de canciones distintas."""
+    fichas = {i: {'album': None, 'cancion': {'id': i},
+                  'artistas': [{'id': a, 'nombre': a, 'rol': 'artista'} for a in par]}
+              for i, par in enumerate(('AB', 'AC', 'AC'), 1)}
+    eventos = [replace(_evento(i, f'2025-01-01T00:{i:02d}:00+00:00', pista), valido=True)
+               for i, pista in enumerate((1, 1, 1, 1, 2, 2, 3), 1)]
+    datos = personales.obtener_albumes(eventos, eventos, fichas, {}, ZONA, 1)
+    assert [p['artistas'] for p in datos['duos']] == [['A', 'B']]
+    assert [(p['artistas'], p['canciones']) for p in datos['duos_por_canciones']] == [
+        (['A', 'C'], 2)]
+
+
 def test_albumes_no_reutiliza_escuchas_y_exige_lista_completa():
     """Distingue cobertura, orden y sesiones con una lista explícita."""
     canciones = _canciones()

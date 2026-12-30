@@ -7,7 +7,7 @@ if /i "%~1"=="parar" goto parar
 if /i "%~1"=="estado" goto estado
 set "SECCION="
 if /i "%~1"=="exportar" set "SECCION=#exportar"
-if not defined SECCION if not "%~1"=="" if /i not "%~1"=="actualizar" goto ayuda
+if not defined SECCION if not "%~1"=="" if /i not "%~1"=="abrir" if /i not "%~1"=="actualizar" goto ayuda
 if not exist ".env" (
   echo Falta .env. Sigue la primera instalacion de docs\INSTALACION.md.
   goto fallo

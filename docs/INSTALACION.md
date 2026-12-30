@@ -112,7 +112,31 @@ IW_MINIWEB_PANEL_WEB=true
 IW_MINIWEB_PORT=8001
 ```
 
-**Windows**. Haz doble clic en `miniweb.cmd` dentro de InstantWrapped.
+### Panel de Windows
+
+Con Python 3 y Tk instalados, haz doble clic en **InstantWrapped.pyw** en la raíz.
+Los controles funcionan en tu PC. Cerrar la ventana deja activos los servicios.
+
+| Quiero… | Qué pulsar |
+| --- | --- |
+| Ver la miniweb con el código local | **Abrir miniweb** |
+| Conseguir el archivo para Tu Wrapped | **Exportar perfil** y después **Descargar Tu Wrapped (.json)** |
+| Añadir escuchas | **Carpeta de entrada**, copiar los JSON de música de una sola cuenta, esperar diez segundos y pulsar **Importar historial**. Los aceptados se mueven a `data/procesado/`. |
+| Ver la web completa | **Abrir demo** y luego **Explorar datos** |
+| Comprobar qué código tengo en el PC | **Ver versiones** muestra la etiqueta, el commit y si hay cambios locales en los archivos de Git. |
+| Ver los cambios que ya están en estas carpetas | **Aplicar cambios** reconstruye la API y reinicia Astro. Conserva el historial. |
+| Revisar un informe desactualizado | **Actualizar Mi Wrapped** lo genera si hace falta. Después pulsa **Actualizar** en la web. |
+| Traer código publicado en Git | **Traer TakeChi** o **Traer InstantWrapped** consulta la misma rama en `origin`. Requiere la copia limpia y solo admite avance directo. Después aplica los cambios. |
+| Cerrar servicios | **Detener web** detiene Astro, incluida una sesión iniciada por terminal. **Detener miniweb** para su contenedor. La API sigue en Docker Desktop. |
+
+Los botones de TakeChi aparecen cuando existe la carpeta hermana `TakeChi`.
+Necesitas las dependencias de la web y los dos archivos `.env` preparados igual
+que para `npm run dev:local`. Los botones de Git solo aparecen en copias con Git.
+Ninguna de estas acciones sube el historial o publica la web en el servidor.
+
+### Miniweb sin el panel de Windows
+
+En Windows también puedes hacer doble clic en `miniweb.cmd` dentro de InstantWrapped.
 Compila la versión local, espera a que el servicio esté listo y abre el
 navegador en el puerto configurado. También funciona desde PowerShell.
 

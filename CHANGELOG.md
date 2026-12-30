@@ -1,5 +1,10 @@
 # Historial de cambios de InstantWrapped
 
+## v1.9.13 — Control local en Windows
+
+- Nuevo panel de escritorio para abrir la miniweb o la demo, aplicar el código local, traer cambios de Git, importar el historial y comprobar Mi Wrapped.
+- La guía de la API de lectura explica cómo preparar la demo completa de TakeChi con el informe y su detalle.
+
 ## v1.9.12 — Miniweb y privacidad del historial
 
 - Acceso directo con `.\miniweb.cmd exportar`, guía de descarga y enlace a Tu Wrapped en takechi.duckdns.org.

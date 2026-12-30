@@ -502,6 +502,10 @@ def _colaboraciones(datos: dict) -> Seccion:
         serie('Red de colaboradores', [
             fila(nodo['nombre'], nodo['colaboradores'], 'numero',
                  dato('Canciones', nodo['canciones'])) for nodo in datos['conexiones']]),
+        serie('Dúos por canciones distintas', [
+            fila(' y '.join(par['artistas'])[:350], par['canciones'], 'numero',
+                 dato('Escuchas', par['reproducciones']), dato('Primera escucha', par['primera'], 'fecha'),
+                 dato('Última escucha', par['ultima'], 'fecha')) for par in datos['duos_por_canciones']]),
     ])
 
 

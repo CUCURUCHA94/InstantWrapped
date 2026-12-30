@@ -267,6 +267,8 @@ def obtener_albumes(historia: list[Escucha], seleccion: list[Escucha],
                        and d['primera'] in fechas]
     return {'albumes': sorted(resultados, key=lambda g: (-g['reproducciones'],
                 g['id']))[:limite], 'duos': parejas[:limite],
+            # El top por variedad puede incluir dúos fuera del top por escuchas.
+            'duos_por_canciones': sorted(parejas, key=lambda g: -g['canciones'])[:limite],
             'conexiones': sorted(red, key=lambda g: (-g['colaboradores'], g['id']))[:limite],
             'descubrimientos_artistas': sorted(descubrimientos,
                 key=lambda d: (d['primera'], d['id']))[:limite],
