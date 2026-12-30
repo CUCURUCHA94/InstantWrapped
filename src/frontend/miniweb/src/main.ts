@@ -11,12 +11,13 @@ let trendMetric: MetricaTendencias = "reproducciones";
 let rankingMode: "Escuchas" | "Tiempo" | "Afinidad" = "Escuchas";
 let trendController: AbortController | undefined;
 
+const updateHelp = "En la carpeta de InstantWrapped ejecuta .\\miniweb.cmd actualizar en PowerShell o docker compose exec miniweb iw procesar ejecutar --panel en otros sistemas.";
 const messages: Record<string, string> = {
-  desactivado: "La lectura web del panel está desactivada. Activa IW_PANEL_WEB en tu configuración local y vuelve a generar el panel.",
-  ausente: "Aún no hay un panel preparado. Genera el panel desde tu instancia y vuelve a cargar esta página.",
+  desactivado: "La lectura web del panel está desactivada. Activa IW_MINIWEB_PANEL_WEB=true en .env y vuelve a abrir la miniweb.",
+  ausente: "Aún no hay un panel preparado. " + updateHelp,
   demasiado_grande: "El panel supera el límite de lectura. Revisa la instalación y genera una versión válida.",
-  contrato_invalido: "El panel no coincide con el contrato v1. Vuelve a generarlo con la versión instalada de InstantWrapped.",
-  desactualizado: "El panel está desactualizado. Ejecuta el procesamiento con --panel para actualizarlo.",
+  contrato_invalido: "Actualiza el informe con la versión instalada de InstantWrapped.",
+  desactualizado: "El informe está desactualizado.",
 };
 
 function showStatus(message: string, kind: "info" | "error" = "info"): void {
@@ -106,6 +107,7 @@ function renderSummary(data: GeneralResponse, current: PanelMusical): void {
 }
 
 function formatDuration(ms: number): string {
+  if (ms === 0) return "0 s";
   if (ms < 1000) return "<1 s";
   if (ms < 60_000) return `${formatNumber(Math.round(ms / 1000))} s`;
   const minutes = Math.round(ms / 60_000);
@@ -504,14 +506,18 @@ async function loadTrends(): Promise<void> {
     return;
   }
   trendController?.abort();
-  trendController = new AbortController();
+  const controller = new AbortController();
+  trendController = controller;
+  $("#trend-window").textContent = "";
+  $("#trend-results").replaceChildren();
   const days = $<HTMLSelectElement>("#duration-select").value;
   showStatus("Cargando comparación…");
   try {
     const result = await getJson<TendenciasResponse>(
       `/api/v1/analisis/tendencias?categoria=${encodeURIComponent(category)}&dias=${days}&hasta=${panel.hasta}&metrica=${trendMetric}`,
-      trendController.signal,
+      controller.signal,
     );
+    if (controller.signal.aborted) return;
     const metricName = trendMetric === "tiempo" ? "Tiempo" : "Reproducciones";
     $("#trend-window").textContent = `${metricName} · ${formatDate(result.periodo_anterior.desde)} – ${formatDate(result.periodo_anterior.hasta)} frente a ${formatDate(result.periodo_actual.desde)} – ${formatDate(result.periodo_actual.hasta)}`;
     $("#trend-results").replaceChildren(
@@ -520,7 +526,7 @@ async function loadTrends(): Promise<void> {
     );
     showStatus("");
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (controller.signal.aborted) return;
     showStatus(error instanceof Error ? error.message : "No se pudo cargar la comparación.", "error");
     $("#trend-results").replaceChildren();
   }
@@ -529,6 +535,7 @@ async function loadTrends(): Promise<void> {
 function setView(name: string): void {
   if (name !== "tendencias" && trendController) {
     trendController.abort();
+    trendController = undefined;
     showStatus("");
   }
   status.hidden=name==="exportar"||!status.textContent;
@@ -562,7 +569,9 @@ async function loadPanel(): Promise<void> {
     const response = await getJson<GeneralResponse>("/api/v1/analisis/general?limite_top=5");
     if (!response.panel) {
       const state = response.panel_estado?.estado;
-      showStatus(state === "desactualizado" ? response.panel_estado!.motivo + " Vuelve a generar el panel de la miniweb." : state ? messages[state] : "La API respondió sin un panel musical disponible. Revisa IW_PANEL_WEB y la configuración local.", "error");
+      const message = state === "desactualizado" ? response.panel_estado!.motivo + " " + updateHelp
+        : state ? messages[state] : "No se encontró el informe. " + updateHelp;
+      showStatus(message, "error");
       return;
     }
     panel = response.panel;
@@ -570,6 +579,7 @@ async function loadPanel(): Promise<void> {
     const awards = panel.secciones.find(section => section.titulo === "Logros");
     if (awards) renderAwards(awards);
     showStatus("");
+    if (!$("#view-tendencias").hidden) void loadTrends();
   } catch (error) {
     showStatus(error instanceof Error ? error.message : "No se pudo cargar el panel.", "error");
   }
@@ -579,77 +589,80 @@ $("#export-shortcut").onclick=()=>{
   setView("exportar");
   $("button[data-tab=exportar]").focus();
 };
-const exportForm=$<HTMLFormElement>("#export-form");
-exportForm.onsubmit=async event=>{
-  event.preventDefault();
-  const button=$<HTMLButtonElement>("#export-profile");
-  if(button.disabled)return;
-  const notice=$("#export-status"),values=new FormData(exportForm);
-  const level=String(values.get("nivel"));
-  const params=new URLSearchParams({nivel:level,plataformas:String(values.has("plataformas")),privados:String(values.has("privados"))});
-  button.disabled=true;
-  notice.dataset.kind="info";
-  notice.textContent="Preparando la exportación en tu instancia local…";
-  try{
-    const response=await fetch("/miniweb/exportar?"+params,{
-      method:"POST",mode:"same-origin",cache:"no-store",headers:{"X-InstantWrapped":"miniweb"}
-    });
-    if(!response.ok){
-      const reason:Record<number,string>={
-        403:"Abre la miniweb en 127.0.0.1 o localhost.",
-        404:"La descarga requiere el servicio local miniweb con IW_MINIWEB_LOCAL=true.",
-        409:"Revisa la publicación local. Ejecuta procesar ejecutar y vuelve a intentarlo.",
-        413:"El archivo supera 128 MiB. Selecciona Básico o Social.",
-        429:"Demasiadas consultas. Vuelve a intentarlo en un minuto.",
-        503:"La instancia está ocupada o no puede consultar PostgreSQL."
-      };
-      throw new Error(reason[response.status]??"No se pudo crear el archivo. Comprueba el procesamiento local.");
+function initDownload() {
+  const button = $<HTMLButtonElement>("#export-profile");
+  button.onclick = async () => {
+    if(button.disabled)return;
+    const notice=$("#export-status");
+    button.disabled=true;
+    button.textContent="Preparando la descarga…";
+    notice.dataset.kind="info";
+    notice.textContent="Preparando la exportación en tu instancia local…";
+    try{
+      const response=await fetch("/miniweb/exportar",{
+        method:"POST",mode:"same-origin",cache:"no-store",headers:{"X-InstantWrapped":"miniweb"}
+      });
+      if(!response.ok){
+        const reason:Record<number,string>={
+          403:"Abre la miniweb en 127.0.0.1 o localhost.",
+          404:"La descarga requiere el servicio local miniweb con IW_MINIWEB_LOCAL=true.",
+          409:"Actualiza el historial antes de descargarlo. "+updateHelp,
+          413:"El archivo supera 128 MiB. Elige un periodo más corto con docker compose exec miniweb iw exportar --desde AAAA-MM-DD.",
+          422:"Recarga la página para usar la última versión de la miniweb.",
+          429:"Demasiadas consultas. Vuelve a intentarlo en un minuto.",
+          503:"La instancia está ocupada o no puede consultar PostgreSQL."
+        };
+        throw new Error(reason[response.status]??"No se pudo crear el archivo. Comprueba el procesamiento local.");
+      }
+      const file=await response.blob();
+      if(!file.size||!file.type.startsWith("application/json"))throw new Error("La instancia no devolvió un JSON válido.");
+      const link=document.createElement("a");
+      const url=URL.createObjectURL(file);
+      link.href=url;
+      link.download="tu-wrapped.json";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      notice.textContent="Descarga solicitada · "+link.download+". Comprueba las descargas de tu navegador.";
+    }catch(error){
+      notice.dataset.kind="error";
+      notice.textContent=error instanceof Error&&!(error instanceof TypeError)?error.message:"No se pudo conectar con la miniweb local.";
+    }finally{
+      button.disabled=false;
+      button.textContent="Descargar Tu Wrapped (.json)";
     }
-    const file=await response.blob();
-    if(!file.size||!file.type.startsWith("application/json"))throw new Error("La instancia no devolvió un JSON válido.");
-    const link=document.createElement("a");
-    const url=URL.createObjectURL(file);
-    link.href=url;
-    link.download="instantwrapped-"+level+".json";
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-    notice.textContent="Descarga solicitada · "+link.download+". Comprueba las descargas de tu navegador.";
-  }catch(error){
-    notice.dataset.kind="error";
-    notice.textContent=error instanceof Error&&!(error instanceof TypeError)?error.message:"No se pudo conectar con la miniweb local.";
-  }finally{button.disabled=false;}
-};
+  };
+}
+
+function bindChoice(attribute:string,onSelect:(value:string)=>void) {
+  const buttons=document.querySelectorAll<HTMLButtonElement>("[data-"+attribute+"]");
+  for(const button of buttons){
+    button.onclick=()=>{
+      for(const item of buttons)item.setAttribute("aria-pressed",String(item===button));
+      onSelect(button.getAttribute("data-"+attribute)!);
+    };
+  }
+}
+
+function refreshTrends(){
+  if(panel&&!$("#view-tendencias").hidden)void loadTrends();
+}
 
 renderConfig();
-document.querySelectorAll<HTMLButtonElement>("[data-ranking-mode]").forEach(button => {
-  button.addEventListener("click", () => {
-    rankingMode = button.dataset.rankingMode as typeof rankingMode;
-    document.querySelectorAll<HTMLButtonElement>("[data-ranking-mode]").forEach(item => {
-      item.setAttribute("aria-pressed", String(item === button));
-    });
-    if (panel) renderFavoriteRankings(panel);
-  });
+initDownload();
+bindChoice("ranking-mode",value=>{
+  rankingMode=value as typeof rankingMode;
+  if(panel)renderFavoriteRankings(panel);
 });
-document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(tab => {
-  tab.addEventListener("click", () => setView(tab.dataset.tab ?? "resumen"));
+bindChoice("category",value=>{
+  category=value as typeof category;
+  refreshTrends();
 });
-$("#duration-select").addEventListener("change", () => { if (!$("#view-tendencias").hidden) void loadTrends(); });
-document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach(button => {
-  button.addEventListener("click", () => {
-    category = button.dataset.category as TendenciasResponse["categoria"];
-    document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach(item => {
-      item.setAttribute("aria-pressed", String(item === button));
-    });
-    if (!$("#view-tendencias").hidden) void loadTrends();
-  });
+bindChoice("metric",value=>{
+  trendMetric=value as MetricaTendencias;
+  refreshTrends();
 });
-document.querySelectorAll<HTMLButtonElement>("[data-metric]").forEach(button => {
-  button.addEventListener("click", () => {
-    trendMetric = button.dataset.metric as MetricaTendencias;
-    document.querySelectorAll<HTMLButtonElement>("[data-metric]").forEach(item => {
-      item.setAttribute("aria-pressed", String(item === button));
-    });
-    if (!$("#view-tendencias").hidden) void loadTrends();
-  });
-});
+for(const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")){
+  tab.onclick=()=>setView(tab.dataset.tab??"resumen");
+}
+$("#duration-select").onchange=refreshTrends;
 void loadPanel();

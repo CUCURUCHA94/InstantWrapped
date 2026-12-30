@@ -121,26 +121,16 @@
           <div class="view-heading">
             <div><p class="kicker">Tu Wrapped · TakeChi</p><h2 id="export-title">Exportar perfil</h2></div>
           </div>
-          <p>Elige qué incluir en el archivo de tu historial. Todos los niveles permiten comparar perfiles anuales, consultar logros y crear tarjetas en TakeChi.</p>
-          <form id="export-form">
-            <fieldset class="export-options">
-              <legend>Nivel de exportación</legend>
-              <label><input type="radio" name="nivel" value="basico" checked /><strong>Básico</strong>
-                <span>Perfil, logros, totales y favoritos. Sin días ni horas de escucha.</span></label>
-              <label><input type="radio" name="nivel" value="social" /><strong>Social</strong>
-                <span>Añade un resumen por mes con el tiempo, las reproducciones y los días activos.</span></label>
-              <label><input type="radio" name="nivel" value="completo" /><strong>Completo</strong>
-                <span>Incluye cada reproducción con fecha y hora para explorar hábitos y buscar temas. Guárdalo en privado.</span></label>
-            </fieldset>
-            <label class="export-extra"><input type="checkbox" name="plataformas" /> Incluir categorías de plataforma</label>
-            <label class="export-extra"><input type="checkbox" name="privados" /> Incluir tarjetas visibles de logros privados, si están configurados</label>
-            <p class="export-note">Se excluyen las escuchas de incógnito. La descarga contiene datos personales. Revisa el archivo antes de compartirlo.</p>
-            <button id="export-profile" type="submit">Descargar Tu Wrapped (.json)</button>
+          <p>Tu Wrapped reúne el perfil de cada año, los logros, las plataformas, los rankings y las tendencias por trimestre. En TakeChi también puedes crear tus tarjetas.</p>
+          <div class="export-download">
+            <h3>1. Descarga tu archivo</h3>
+            <p class="export-note">Incluye nombres de artistas, canciones y álbumes. Las escuchas de incógnito, los logros privados y las fechas y horas de cada reproducción quedan fuera.</p>
+            <button id="export-profile" type="button">Descargar Tu Wrapped (.json)</button>
             <p id="export-status" role="status" aria-live="polite"></p>
-          </form>
+          </div>
           <div class="export-next">
-            <h3>Continúa en TakeChi</h3>
-            <p>Abre Tu Wrapped y arrastra el JSON desde tu carpeta de descargas. El informe y las imágenes se generan en tu navegador. Este enlace no envía el archivo.</p>
+            <h3>2. Abre Tu Wrapped en TakeChi</h3>
+            <p>Arrastra <strong>tu-wrapped.json</strong> desde Descargas hasta la página que se abre. El informe y las imágenes se generan en tu navegador. Este enlace no envía el archivo.</p>
             <a href="https://cucurucha94.duckdns.org/instantwrapped/#instantwrapped-tu-wrapped" target="_blank" rel="noopener noreferrer">Abrir Tu Wrapped ↗</a>
           </div>
         </section>
@@ -152,7 +142,7 @@
           <span>TakeChi · InstantWrapped</span>
           <nav id="social-links" aria-label="Enlaces de CUCURUCHA94"></nav>
         </div>
-        <p>Interfaz basica para tus datos.</p>
+        <p>Resumen local de tu historial musical.</p>
       </footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

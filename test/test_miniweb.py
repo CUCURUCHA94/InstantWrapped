@@ -56,44 +56,30 @@ def local(monkeypatch):
 
 
 def test_descarga_local_privada(local, monkeypatch):
-    destinos = []
-
-    def exportar(nivel, *, salida, incluir_plataformas, incluir_logros_privados):
-        assert nivel == 'social' and incluir_plataformas and incluir_logros_privados
-        destinos.append(salida)
-        salida.write_text('{"version":2}', encoding='utf-8')
-
-    monkeypatch.setattr(api, 'exportar_portatil', exportar)
-    respuesta = local.post('/miniweb/exportar?nivel=social&plataformas=true&privados=true',
-                           headers=CABECERAS)
-    assert respuesta.status_code == 200 and respuesta.json() == {'version': 2}
-    assert 'instantwrapped-social.json' in respuesta.headers['content-disposition']
+    monkeypatch.setattr(api, 'generar_portatil', lambda: {'version': 3})
+    respuesta = local.post('/miniweb/exportar', headers=CABECERAS)
+    assert respuesta.status_code == 200 and respuesta.json() == {'version': 3}
+    assert 'tu-wrapped.json' in respuesta.headers['content-disposition']
     assert 'no-store' in respuesta.headers['cache-control']
-    assert not destinos[0].parent.exists()
 
 
 def test_descarga_restringida(local, monkeypatch):
-    monkeypatch.setattr(api, 'exportar_portatil', lambda *_a, **_kw: pytest.fail('Acceso indebido'))
-    ruta = '/miniweb/exportar?nivel=basico'
+    monkeypatch.setattr(api, 'generar_portatil', lambda *_a, **_kw: pytest.fail('Acceso indebido'))
+    ruta = '/miniweb/exportar'
     for cabeceras in ({'Origin': ORIGEN}, {**CABECERAS, 'Origin': 'https://otro.test'},
                       {**CABECERAS, 'Sec-Fetch-Site': 'cross-site'}):
         assert local.post(ruta, headers=cabeceras).status_code == 403
-    for extra in ('incognito=true', 'salida=otro.json', 'nivel=completo'):
-        assert local.post(ruta + '&' + extra, headers=CABECERAS).status_code == 422
+    for extra in ('incognito=true', 'salida=otro.json', 'nivel=completo', 'privados=true', 'plataformas=true'):
+        assert local.post(ruta + '?' + extra, headers=CABECERAS).status_code == 422
     assert local.post('/miniweb/exportar?nivel=otro', headers=CABECERAS).status_code == 422
     monkeypatch.setattr(api.settings, 'IW_MINIWEB_LOCAL', False)
     assert local.post(ruta, headers=CABECERAS).status_code == 404
 
 
-def test_error_exportacion_limpia_temporales(local, monkeypatch):
-    destinos = []
-
-    def fallo(_nivel, *, salida, **_opciones):
-        destinos.append(salida)
-        salida.write_text('parcial', encoding='utf-8')
+def test_error_exportacion_oculta_detalles(local, monkeypatch):
+    def fallo():
         raise ValueError('detalle interno')
 
-    monkeypatch.setattr(api, 'exportar_portatil', fallo)
-    respuesta = local.post('/miniweb/exportar?nivel=basico', headers=CABECERAS)
+    monkeypatch.setattr(api, 'generar_portatil', fallo)
+    respuesta = local.post('/miniweb/exportar', headers=CABECERAS)
     assert respuesta.status_code == 409 and 'detalle interno' not in respuesta.text
-    assert not destinos[0].parent.exists()

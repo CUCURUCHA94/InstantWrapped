@@ -12,7 +12,7 @@ PESOS = {'reproducciones': 25, 'tiempo_ms': 20, 'dias': 20, 'completas': 15,
          'permanencia': 10, 'bucles': 5, 'bajo_abandono': 5}
 
 
-def _objetos(descripcion: dict, tipo: str) -> list[dict]:
+def entidades_de_escucha(descripcion: dict, tipo: str) -> list[dict]:
     """Devuelve las entidades acreditadas para una dimensión."""
     if tipo == 'canciones':
         return [descripcion['cancion']]
@@ -27,7 +27,7 @@ def resumir(eventos: list[Escucha], descripciones: dict, tipo: str,
     grupos = {}
     for e in eventos:
         dia = fecha_local(e, zona)
-        for obj in _objetos(descripciones[e.cancion], tipo):
+        for obj in entidades_de_escucha(descripciones[e.cancion], tipo):
             g = grupos.setdefault(obj['id'], {'id': obj['id'], 'nombre': obj['nombre'],
                 'primera_escucha_personal': obj.get('primera_escucha_personal'),
                 'primera_publicacion': obj.get('primera_publicacion'),
@@ -215,7 +215,7 @@ def obtener_tendencias(historia: list[Escucha], seleccion: list[Escucha],
         dia = fecha_local(e, zona)
         totales_mes[dia.year, dia.month] += 1
         for tipo in ('canciones', 'artistas', 'albumes'):
-            for obj in _objetos(descripciones[e.cancion], tipo):
+            for obj in entidades_de_escucha(descripciones[e.cancion], tipo):
                 clave = (tipo, obj['id'], obj['nombre'])
                 meses[clave][(dia.year, dia.month)] += 1
                 dias_por_entidad[clave].add(dia)

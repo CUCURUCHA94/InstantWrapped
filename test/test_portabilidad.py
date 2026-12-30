@@ -12,29 +12,35 @@ from src.backend.analisis.datos_personales import Escucha
 from src.backend.analisis.identidad_logros import METAS
 
 
-def _filas():
-    """Incluye nombres y valores que no deben filtrarse al archivo."""
-    instante = datetime(2026, 1, 1, 12, 34, tzinfo=timezone.utc)
-    return [(instante, date(2026, 1, 1), 123, 60000, 'Canción', 'Artista',
-             'Android 192.0.2.1', False),
-            (instante, date(2026, 1, 1), 456, 30000, 'https://privado.test',
-             'persona@example.org', 'web', None)]
+ZONA = ZoneInfo('UTC')
 
 
-@pytest.mark.parametrize('nivel', portabilidad.NIVELES)
-def test_campos_permitidos(nivel) -> None:
-    """Los perfiles agregados no incluyen identificadores ni instantes exactos."""
-    salida = portabilidad.resumir_portatil(_filas(), nivel, None, None, 'UTC', False, False)
-    assert salida['resumen']['reproducciones'] == 2
-    assert salida['tops']['canciones'] == [{'nombre': 'Canción', 'reproducciones': 1,
-                                           'tiempo_ms': 60000}]
-    assert salida['version'] == 2 and 'dias' not in salida
-    assert ('meses' in salida) == (nivel != 'basico')
-    if nivel != 'basico':
-        assert salida['meses'] == [{'mes': '2026-01', 'dias_activos': 1,
-                                    'reproducciones': 2, 'tiempo_ms': 90000}]
-    assert 'eventos' not in salida and 'plataformas' not in salida
-    assert '192.0.2.1' not in str(salida) and 'example.org' not in str(salida)
+def _identidad(eventos, fichas):
+    return portabilidad.identidad_portatil(
+        eventos, fichas, portabilidad.describir_canciones(fichas), ZONA, {})
+
+
+def test_periodos_y_creditos_sin_identificadores():
+    """Una canción con varios créditos y un álbum se cuenta una vez por entidad."""
+    tema = {'cancion': {'nombre': 'Pista', 'id': 'local:1'},
+            'artistas': [{'nombre': 'A', 'id': 42}, {'nombre': 'B', 'id': 45}],
+            'album': {'nombre': 'Disco', 'id': 'spotify:album:123'}}
+    fechas = [(2025, 12, 31, 22), (2025, 12, 31, 23), (2026, 3, 31, 22), (2026, 4, 2, 22)]
+    historia = [Escucha(i, datetime(*fecha, tzinfo=timezone.utc), 1, 60000,
+                        'Android 192.0.2.1', False, None, None, None)
+                for i, fecha in enumerate(fechas)]
+    salida = portabilidad.resumir_portatil(historia, {1: tema}, ZoneInfo('Europe/Madrid'))
+    assert salida['catalogo']['albumes'] == [{'nombre': 'Disco'}]
+    assert salida['catalogo']['canciones'] == [{'nombre': 'Pista', 'artista': 'A, B'}]
+    assert [t['periodo'] for t in salida['trimestres']] == ['2025-T4', '2026-T1', '2026-T2']
+    assert salida['trimestres'][-1]['albumes'] == [[0, 2, 120000]]
+    assert salida['trimestres'][-1]['artistas'] == [[0, 2, 120000], [1, 2, 120000]]
+    assert salida['meses'][-1] == {'mes': '2026-04', 'dias_activos': 2,
+                                    'reproducciones': 2, 'tiempo_ms': 120000}
+    assert salida['picos']['hora'] == {'indice': 0, 'reproducciones': 3}
+    assert salida['plataformas'][0]['nombre'] == 'android'
+    for dato in ('local:', 'spotify:', '192.0.2.1', '2025-12-31', 'instante', 'eventos'):
+        assert dato not in json.dumps(salida)
 
 
 def test_identidad_sin_contexto_ni_fechas():
@@ -44,7 +50,7 @@ def test_identidad_sin_contexto_ni_fechas():
     eventos = [Escucha(i, datetime(anio, 2, dia, 11, 11, tzinfo=timezone.utc),
                        1, 60000, None, False, None, 'trackdone', None)
                for i, (anio, dia) in enumerate([(2024, 29), *[(2025, d) for d in range(1, 9)]])]
-    identidad = portabilidad.identidad_portatil(eventos, {1: ficha}, ZoneInfo('UTC'), {}, {})
+    identidad = _identidad(eventos, {1: ficha})
     assert identidad['escuchas_validas'] == 9
     primero, ultimo = identidad['perfiles_anuales']
     assert primero['tarjeta']['tiempo_ms'] == 60000
@@ -66,54 +72,38 @@ def test_identidad_sin_contexto_ni_fechas():
 
 def test_identidad_vacia_y_titulos_sensibles():
     """El resumen vacío sigue mostrando las metas y las tarjetas no filtran nombres."""
-    vacia = portabilidad.identidad_portatil([], {}, ZoneInfo('UTC'), {}, {})
+    vacia = _identidad([], {})
     assert not vacia['perfiles_anuales'] and vacia['logros']['obtenidos'] == 0
     assert vacia['logros']['filas']
     ficha = {'nombre': 'https://privado.test', 'datos': {}, 'entidades': {}, 'estado': None,
              'artistas_locales': [{'id': 2, 'nombre': 'persona@example.org'}], 'grabacion': None, 'edicion': None}
-    evento = Escucha(1, _filas()[0][0], 1, 60000, None, False, None, None, None)
-    salida = portabilidad.identidad_portatil([evento], {1: ficha}, ZoneInfo('UTC'), {}, {})
+    evento = Escucha(1, datetime(2026, 1, 1, tzinfo=timezone.utc), 1, 60000, None, False, None, None, None)
+    salida = _identidad([evento], {1: ficha})
     assert 'example.org' not in str(salida) and 'privado.test' not in str(salida)
 
 
-@pytest.mark.parametrize('nivel', portabilidad.NIVELES)
-def test_archivo_completo_con_seleccion_local(monkeypatch, tmp_path, nivel):
-    """Todas las secciones se calculan sobre la misma selección, sin el panel global."""
+def test_archivo_completo_con_seleccion_local(monkeypatch, tmp_path):
+    """La descarga se calcula sobre la misma selección, sin el panel global."""
     bd = MagicMock()
     cursor = bd.cursor.return_value.__enter__.return_value
     cursor.fetchone.side_effect = [('UTC',), (False,)]
-    fila = _filas()[0]
-    cursor.__iter__.side_effect = [iter([fila + (9, 60000, 60000, False, 'trackdone')]),
-                                   iter([fila])]
+    instante = datetime(2026, 1, 1, 12, 34, tzinfo=timezone.utc)
+    cursor.__iter__.return_value = [(instante, 123, 60000, 'linux', 9, 60000, 60000, False, 'trackdone')]
     monkeypatch.setattr(portabilidad, 'gestionar_conexion', lambda **_: bd)
     bd.__enter__.return_value = bd
-    ficha = {'nombre': fila[4], 'datos': {}, 'entidades': {}, 'estado': None,
-             'artistas_locales': [{'id': 42, 'nombre': fila[5]}], 'grabacion': None, 'edicion': None}
+    ficha = {'nombre': 'Pista', 'datos': {}, 'entidades': {}, 'estado': None,
+             'artistas_locales': [{'id': 42, 'nombre': 'Artista'}], 'grabacion': None, 'edicion': None}
     monkeypatch.setattr(portabilidad, 'leer_catalogo', lambda _, ids: {ids[0]: ficha})
-    monkeypatch.setattr(portabilidad, 'leer_logros_privados', lambda: pytest.fail('Acceso privado'))
     ruta = tmp_path / 'descarga.json'
-    portabilidad.exportar_portatil(nivel, fila[1], fila[1], salida=ruta)
+    dia = instante.date()
+    portabilidad.exportar_portatil(desde=dia, hasta=dia, salida=ruta)
     datos = json.loads(ruta.read_text(encoding='utf-8'))
     assert datos['identidad']['perfiles_anuales'][0]['anio'] == 2026
-    assert datos['identidad']['logros']['filas'] and not datos['opciones']['logros_privados']
-    assert ('meses' in datos) == (nivel != 'basico')
-    assert ('eventos' in datos) == (nivel == 'completo')
-    assert 'dias' not in datos
-    if nivel == 'completo':
-        assert datos['eventos'] == [portabilidad.proyectar_evento(fila, 'UTC', False, False)]
-    assert cursor.execute.call_args.args[1] == (fila[1], fila[1], fila[1], fila[1], False)
-
-
-def test_eventos_solo_campos_explicitos() -> None:
-    """Las opciones añaden categorías saneadas y el indicador de incógnito."""
-    fila = _filas()[0]
-    normal = portabilidad.proyectar_evento(fila, 'UTC', False, False)
-    assert set(normal) == {'instante', 'cancion', 'artista', 'ms'}
-    ampliado = portabilidad.proyectar_evento(fila, 'UTC', True, True)
-    assert ampliado['plataforma'] == 'android' and ampliado['incognito'] is False
-    assert '192.0.2.1' not in str(ampliado) and '123' not in str(ampliado)
-    resumen = portabilidad.resumir_portatil(_filas(), 'social', None, None, 'UTC', True, True)
-    assert resumen['plataformas'][0]['nombre'] == 'android'
+    assert datos['identidad']['logros']['filas'] and datos['version'] == 3
+    assert datos['catalogo']['albumes'] == []
+    assert 'dias' not in datos and 'eventos' not in datos
+    sql, parametros = cursor.execute.call_args.args
+    assert 'incognito IS NOT TRUE' in sql and parametros == (dia, dia, dia, dia)
 
 
 @pytest.mark.parametrize('texto', [

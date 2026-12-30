@@ -2,17 +2,14 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 from datetime import date
-from pathlib import Path as FilePath
-from tempfile import TemporaryDirectory
 from typing import Any, Callable, Dict, Literal
 #--| Terceros
 import psycopg2
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.background import BackgroundTask
 #--| Mis imports
 from config.settings import settings
 from src.backend.analisis.artistas import obtener_estadisticas_artistas
@@ -32,7 +29,7 @@ from src.backend.contratos_api import (
 )
 from src.backend.logs import logger_personalizado
 from src.backend.panel_web import detalle_panel, leer_panel, panel_vigente, respuesta_panel, revision_panel
-from src.backend.portabilidad import NIVELES, exportar_portatil
+from src.backend.portabilidad import generar_portatil
 from src.backend.seguridad_api import CLIENTES_API, limites_api, requerir_permiso
 
 api_logger = logger_personalizado('API', 'api.log')
@@ -64,8 +61,7 @@ def _panel_web_disponible() -> bool:
 
 
 @app.post('/miniweb/exportar', include_in_schema=False)
-def exportar_miniweb(request: Request, nivel: str, plataformas: bool = False,
-                     privados: bool = False) -> FileResponse:
+def exportar_miniweb(request: Request) -> JSONResponse:
     """Genera una descarga privada solo desde la propia miniweb de la instancia local."""
     if not settings.IW_MINIWEB_LOCAL or CLIENTES_API:
         raise HTTPException(404, 'Exportación local no disponible.')
@@ -74,35 +70,27 @@ def exportar_miniweb(request: Request, nivel: str, plataformas: bool = False,
             or request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin'
             or request.headers.get('x-instantwrapped') != 'miniweb'):
         raise HTTPException(403, 'Abre la miniweb desde su dirección local.')
-    claves = [k for k, _ in request.query_params.multi_items()]
-    if (nivel not in NIVELES or set(claves) - {'nivel', 'plataformas', 'privados'}
-            or len(claves) != len(set(claves))):
-        raise HTTPException(422, 'Opciones de exportación no válidas.')
-
-    temporal = TemporaryDirectory(prefix='instantwrapped-')
-    ruta = FilePath(temporal.name) / f'instantwrapped-{nivel}.json'
+    if request.query_params:
+        raise HTTPException(422, 'Actualiza la miniweb para descargar Tu Wrapped.')
 
     def generar():
         try:
-            exportar_portatil(nivel, incluir_plataformas=plataformas, salida=ruta,
-                              incluir_logros_privados=privados)
+            return generar_portatil()
         except ValueError:
-            return False
-        return True
+            return None
 
-    try:
-        if not _consultar_bd(generar):
-            raise HTTPException(409, 'Comprueba la publicación y ejecuta procesar ejecutar antes de exportar.')
-        if ruta.stat().st_size > 128 * 1024 * 1024:
-            raise HTTPException(413, 'El archivo supera 128 MiB. Elige un nivel más ligero.')
-        return FileResponse(ruta, filename=ruta.name, media_type='application/json',
-                            headers={'Cache-Control': 'private, no-store',
-                                     'X-Content-Type-Options': 'nosniff',
-                                     'Cross-Origin-Resource-Policy': 'same-origin'},
-                            background=BackgroundTask(temporal.cleanup))
-    except Exception:
-        temporal.cleanup()
-        raise
+    informe = _consultar_bd(generar)
+    if informe is None:
+        raise HTTPException(409, 'Actualiza el historial antes de exportar.')
+    respuesta = JSONResponse(informe, headers={
+        'Content-Disposition': 'attachment; filename="tu-wrapped.json"',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+    })
+    if len(respuesta.body) > 128 * 1024 * 1024:
+        raise HTTPException(413, 'El archivo supera 128 MiB. Exporta un periodo más corto.')
+    return respuesta
 
 
 _MINIWEB_DIR = settings.BASE_DIR / 'src' / 'frontend' / 'miniweb' / 'dist'

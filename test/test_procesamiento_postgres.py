@@ -167,23 +167,19 @@ def test_publicacion_incremental_y_exportacion(base_v16, tmp_path, monkeypatch) 
     assert vista['contenido']['resumen']['reproducciones'] == 3
     assert vista['contenido']['identidad']['escuchas_validas'] == 3
     assert 'dias' not in vista['contenido'] and len(vista['contenido']['meses']) == 1
-    parcial = portabilidad.exportar_portatil('basico', desde=date(2026, 1, 3), vista_previa=True)
+    parcial = portabilidad.exportar_portatil(desde=date(2026, 1, 3), vista_previa=True)
     assert parcial['contenido']['identidad']['escuchas_validas'] == 0
     assert not parcial['contenido']['identidad']['perfiles_anuales']
     assert 'eventos' not in vista['contenido']
     salida = tmp_path / 'completo.json'
-    portabilidad.exportar_portatil('completo', incluir_incognito=True,
-                                  incluir_plataformas=True, salida=salida)
+    portabilidad.exportar_portatil(salida=salida)
     datos = json.loads(salida.read_text(encoding='utf-8'))
-    assert len(datos['eventos']) == 4 and datos['eventos'][-1]['incognito'] is True
-    assert datos['identidad']['escuchas_validas'] == 4
-    assert datos['identidad']['perfiles_anuales'][0]['tarjeta']['tiempo_ms'] == 240000
-    assert set(datos['eventos'][0]) == {
-        'instante', 'cancion', 'artista', 'ms', 'plataforma', 'incognito',
-    }
+    assert datos == vista['contenido']
+    assert datos['identidad']['perfiles_anuales'][0]['tarjeta']['tiempo_ms'] == 180000
+    assert 'eventos' not in datos and 'dias' not in datos
     assert 'spotify:track:' not in salida.read_text(encoding='utf-8')
     with pytest.raises(FileExistsError):
-        portabilidad.exportar_portatil('completo', salida=salida)
+        portabilidad.exportar_portatil(salida=salida)
     corregido = _evento('2026-01-01T23:59:00Z', privado=True)
     corregido['master_metadata_track_name'] = 'Pista corregida'
     _guardar(entrada / 'correccion.json', [corregido])

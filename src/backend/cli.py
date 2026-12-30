@@ -2,7 +2,7 @@
 ## -- ## -- ## -- ## --| IMPORT|-- ## -- ## -- ## -- ##
 #--| Librerias Python
 import argparse
-from datetime import date
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -35,7 +35,7 @@ from src.backend.analisis.estado_personal import RANURAS, TIPOS
 from src.backend.analisis.perfil_personal import OpcionesIdentidad, ejecutar_identidad
 from src.backend.importar import BATCH_DEF
 from src.backend.logs import logger_personalizado
-from src.backend.portabilidad import NIVELES, exportar_portatil
+from src.backend.portabilidad import exportar_portatil
 from src.backend.procesamiento import (
     estado_procesamiento, ejecutar_procesamiento, resumen_publicado, vigilar,
 )
@@ -462,28 +462,23 @@ def comando_panel(args: argparse.Namespace) -> int:
 
 
 def _configurar_exportacion(parser: argparse.ArgumentParser) -> None:
-    """Permite elegir explícitamente entre previsualizar y crear un archivo."""
-    parser.add_argument('--nivel', choices=NIVELES, default='social')
-    parser.add_argument('--desde', type=_fecha_iso)
-    parser.add_argument('--hasta', type=_fecha_iso)
-    parser.add_argument('--incluir-plataformas', action='store_true')
-    parser.add_argument('--incluir-incognito', action='store_true')
-    parser.add_argument('--incluir-logros-privados', action='store_true',
-                        help='Incluye también las tarjetas visibles de tu catálogo privado.')
+    """Configura el archivo único de Tu Wrapped."""
+    parser.add_argument('--desde', type=_fecha_iso, help='Primera fecha, en formato AAAA-MM-DD.')
+    parser.add_argument('--hasta', type=_fecha_iso, help='Última fecha, en formato AAAA-MM-DD.')
     parser.add_argument('--ediciones', type=Path,
                         help='Manifiesto local para comprobar los logros de álbumes completos.')
-    destino = parser.add_mutually_exclusive_group(required=True)
-    destino.add_argument('--vista-previa', action='store_true')
-    destino.add_argument('--salida', type=Path, help='Ruta nueva. Nunca sobrescribe archivos.')
+    destino = parser.add_mutually_exclusive_group()
+    destino.add_argument('--vista-previa', action='store_true', help='Muestra el JSON sin guardarlo.')
+    destino.add_argument('--salida', type=Path, help='Archivo nuevo. Por defecto se guarda en data/.')
 
 
 def comando_exportar(args: argparse.Namespace) -> None:
-    """Presenta la vista previa o confirma la creación del archivo portátil."""
-    datos = exportar_portatil(args.nivel, args.desde, args.hasta,
-                              args.incluir_plataformas, args.incluir_incognito,
-                              args.salida, args.vista_previa,
-                              incluir_logros_privados=args.incluir_logros_privados,
-                              ediciones=args.ediciones)
+    """Utiliza un nombre nuevo por descarga y evita sobrescribir archivos."""
+    ruta = args.salida
+    if not args.vista_previa and ruta is None:
+        ruta = settings.DATA_DIR / datetime.now().strftime('tu-wrapped-%Y%m%d-%H%M%S.json')
+    datos = exportar_portatil(desde=args.desde, hasta=args.hasta, salida=ruta,
+                              vista_previa=args.vista_previa, ediciones=args.ediciones)
     print(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
 
 
@@ -616,7 +611,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # pylint: disable=broad-exception-caught
         if args.comando in ('procesar', 'exportar'):
             cli_logger.error('[PROCESAMIENTO_ERROR] --> tipo=%s', type(e).__name__)
-            if isinstance(e, ValueError):
+            if isinstance(e, FileExistsError):
+                print('El archivo ya existe. Elige otro nombre con --salida.', file=sys.stderr)
+            elif isinstance(e, ValueError):
                 print(str(e), file=sys.stderr)
             else:
                 print('No se pudo completar la operación. Revisa PostgreSQL, la migración 8 '
