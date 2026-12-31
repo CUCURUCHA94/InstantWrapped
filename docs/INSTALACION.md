@@ -115,24 +115,21 @@ IW_MINIWEB_PORT=8001
 ### Panel de Windows
 
 Con Python 3 y Tk instalados, haz doble clic en **InstantWrapped.pyw** en la raíz.
-Los controles funcionan en tu PC. Cerrar la ventana deja activos los servicios.
+La parte superior controla la miniweb. Más abajo están los accesos para la demo,
+las versiones, InstantWrapped local y esta guía. Cerrar el panel deja activos
+los servicios. No publica ni modifica la web alojada.
 
-| Quiero… | Qué pulsar |
+| Quiero | Qué pulsar |
 | --- | --- |
-| Ver la miniweb con el código local | **Abrir miniweb** |
-| Conseguir el archivo para Tu Wrapped | **Exportar perfil** y después **Descargar Tu Wrapped (.json)** |
-| Añadir escuchas | **Carpeta de entrada**, copiar los JSON de música de una sola cuenta, esperar diez segundos y pulsar **Importar historial**. Los aceptados se mueven a `data/procesado/`. |
-| Ver la web completa | **Abrir demo** y luego **Explorar datos** |
-| Comprobar qué código tengo en el PC | **Ver versiones** muestra la etiqueta, el commit y si hay cambios locales en los archivos de Git. |
-| Ver los cambios que ya están en estas carpetas | **Aplicar cambios** reconstruye la API y reinicia Astro. Conserva el historial. |
-| Revisar un informe desactualizado | **Actualizar Mi Wrapped** lo genera si hace falta. Después pulsa **Actualizar** en la web. |
-| Traer código publicado en Git | **Traer TakeChi** o **Traer InstantWrapped** consulta la misma rama en `origin`. Requiere la copia limpia y solo admite avance directo. Después aplica los cambios. |
-| Cerrar servicios | **Detener web** detiene Astro, incluida una sesión iniciada por terminal. **Detener miniweb** para su contenedor. La API sigue en Docker Desktop. |
+| Ver la miniweb local | **Abrir miniweb** |
+| Descargar el archivo de Mi Wrapped | **Exportar perfil** y después **Descargar Tu Wrapped (.json)** |
+| Añadir escuchas | **Carpeta de entrada**, copia los JSON de una cuenta, espera diez segundos y pulsa **Importar historial**. |
+| Abrir la copia de desarrollo de TakeChi | **Abrir demo**. Se enlaza solo a 127.0.0.1. |
+| Consultar las versiones locales | **Ver versiones** muestra etiqueta, commit y cambios locales de ambos repositorios. |
+| Actualizar la copia local del proyecto de datos | **Traer InstantWrapped** consulta la misma rama en origin. Requiere una copia limpia y solo admite avance directo. No actualiza la web alojada. |
+| Detener la miniweb | **Detener miniweb**. La API sigue en Docker Desktop. |
 
-Los botones de TakeChi aparecen cuando existe la carpeta hermana `TakeChi`.
-Necesitas las dependencias de la web y los dos archivos `.env` preparados igual
-que para `npm run dev:local`. Los botones de Git solo aparecen en copias con Git.
-Ninguna de estas acciones sube el historial o publica la web en el servidor.
+**Abrir demo** inicia Astro en este equipo. No trae ni cambia el código de TakeChi alojado. **Ver versiones** solo consulta Git. **Traer InstantWrapped** actualiza únicamente la copia local de ese repositorio. **Guía** abre la instalación en el Bloc de notas.
 
 ### Acceso a la miniweb
 

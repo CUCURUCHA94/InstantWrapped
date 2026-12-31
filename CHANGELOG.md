@@ -3,6 +3,7 @@
 ## v1.9.14 - Simplifica el control local en Windows
 
 - InstantWrapped.pyw ejecuta directamente las acciones de la miniweb. Se elimina el lanzador por lotes duplicado.
+- Abrir demo muestra la copia local de TakeChi. Se retiran las acciones para actualizar, reiniciar o detener TakeChi desde este panel.
 
 ## v1.9.13 — Control local en Windows
 

@@ -1,6 +1,6 @@
 """Panel de Windows. Solo ejecuta acciones locales elegidas por el propietario."""
-import http.client
 import os
+import http.client
 from pathlib import Path
 from queue import Empty, Queue
 import shutil
@@ -13,8 +13,6 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT.parent / "TakeChi"
-DEMO_HOST = "127.0.0.1:4321"
-DEMO_PATH = "/instantwrapped/"
 GUIDE = ROOT / "docs" / "INSTALACION.md"
 
 
@@ -32,6 +30,10 @@ def run(folder, *command, error, timeout=None):
         encoding="utf-8", errors="replace", check=False, timeout=timeout,
     )
     if result.returncode:
+        if "permission denied" in result.stdout.casefold():
+            raise RuntimeError(
+                "Windows ha denegado el acceso al motor de Docker. "
+                "Abre Docker Desktop con tu cuenta y vuelve a intentarlo.")
         if "IW_MINIWEB_LOCAL" in result.stdout:
             raise RuntimeError("Guarda IW_MINIWEB_LOCAL=true en el .env de InstantWrapped.")
         if "publicacion_ok_panel_pendiente" in result.stdout:
@@ -68,7 +70,9 @@ def miniweb(action):
     if not separator or host.strip("[]") != "127.0.0.1" or not port.isdigit():
         raise RuntimeError("La miniweb no está enlazada solo a 127.0.0.1. Revisa la configuración.")
     section = "#exportar" if action == "exportar" else ""
-    webbrowser.open(f"http://127.0.0.1:{port}/miniweb/{section}")
+    url = f"http://127.0.0.1:{port}/miniweb/{section}"
+    if not webbrowser.open(url, new=2):
+        raise RuntimeError("La miniweb está lista, pero Windows no pudo abrir el navegador.")
     return {
         "abrir": "Miniweb abierta con el código local.",
         "actualizar": "Historial procesado. Consulta el informe en la miniweb.",
@@ -79,48 +83,36 @@ def miniweb(action):
 def incoming():
     folder = ROOT / "data" / "entrante"
     folder.mkdir(parents=True, exist_ok=True)
-    os.startfile(folder)
+    subprocess.Popen(["explorer.exe", str(folder)])
     return "Copia aquí los JSON de música de una sola cuenta. Espera diez segundos antes de importar."
 
 
 def demo_open():
-    connection = http.client.HTTPConnection(DEMO_HOST, timeout=8)
+    connection = http.client.HTTPConnection("127.0.0.1", 4321, timeout=5)
     try:
-        connection.request("GET", DEMO_PATH)
+        connection.request("GET", "/instantwrapped/")
         response = connection.getresponse()
-        if response.status == 200 and b'id="instantwrapped-beta"' in response.read(2_000_000):
-            return True
-        raise RuntimeError("El puerto 4321 no muestra la demo. Revisa la web abierta y el .env de TakeChi.")
-    except (ConnectionRefusedError, TimeoutError):
+        return response.status == 200 and b'id="instantwrapped-beta"' in response.read(2_000_000)
+    except (ConnectionRefusedError, TimeoutError, OSError):
         return False
     finally:
         connection.close()
 
 
-def takechi(action):
+def open_demo():
     if not (WEB / "node_modules" / "astro" / "package.json").is_file():
-        raise RuntimeError("Necesitas TakeChi con sus dependencias instaladas en la carpeta junto a InstantWrapped.")
-    if action == "parar":
-        run(WEB, "npm.cmd", "run", "parar:local", error="Astro no pudo detener la web de este proyecto.")
-        return "Astro detenido. La API y la miniweb se gestionan por separado."
+        raise RuntimeError("Instala las dependencias de TakeChi en su carpeta para abrir la demo local.")
     if not (WEB / ".env").is_file() or not (ROOT / ".env").is_file():
-        raise RuntimeError("Falta un archivo .env. Revisa la configuración local de ambos proyectos.")
-    error = "No se pudo iniciar la demo. Comprueba Docker Desktop, PostgreSQL y los dos archivos .env."
-    if action == "panel":
-        run(WEB, "npm.cmd", "run", "predev:local", error=error)
-        run(WEB, "npm.cmd", "run", "panel:local", error="No se pudo generar el informe. Revisa la base de datos.")
-        return "Mi Wrapped está al día. Pulsa «Actualizar» en Explorar datos para volver a leerlo."
-    if action == "abrir" and demo_open():
-        webbrowser.open("http://" + DEMO_HOST + DEMO_PATH)
-        return "La demo ya estaba abierta. Para reiniciarla, pulsa «Aplicar cambios»."
-    # El propio Astro gestiona el proceso del proyecto, el puerto y la apertura del navegador.
-    flags = ["--background"]
-    if action == "reiniciar":
-        flags.append("--force")
-    run(WEB, "npm.cmd", "run", "dev:local", "--", *flags, error=error)
+        raise RuntimeError("Falta un .env. Revisa la configuración local de ambos proyectos.")
+    url = "http://127.0.0.1:4321/instantwrapped/"
     if not demo_open():
-        raise RuntimeError("Astro no responde en el puerto 4321. Revisa si hay otra sesión abierta.")
-    return "Demo abierta. En «Explorar datos» encontrarás el resumen, las fichas y Mi Wrapped."
+        run(WEB, "npm.cmd", "run", "dev:local", "--", "--background",
+            error="No se pudo iniciar la demo local. Comprueba los .env y Docker Desktop.")
+        if not demo_open():
+            raise RuntimeError("Astro no responde en 127.0.0.1:4321. Revisa TakeChi local.")
+    if not webbrowser.open(url, new=2):
+        raise RuntimeError("La demo local está lista, pero Windows no pudo abrir el navegador.")
+    return "Demo local abierta. Solo está disponible en este equipo."
 
 
 def git(folder, *args):
@@ -139,12 +131,19 @@ def pull(folder):
     after = git(folder, "rev-parse", "--short", "HEAD")
     if before == after:
         return f"{folder.name} · {branch} · {after}. No hay cambios nuevos."
-    return f"{folder.name} · {branch} · {after}. Vuelve a abrir la miniweb o pulsa «Aplicar cambios»."
+    return f"{folder.name} · {branch} · {after}. Reinicia la miniweb si hace falta."
+
+
+def open_guide():
+    if not GUIDE.is_file():
+        raise RuntimeError("No se encuentra docs/INSTALACION.md en InstantWrapped.")
+    subprocess.Popen(["notepad.exe", str(GUIDE)])
+    return "Guía abierta en el Bloc de notas."
 
 
 def main():
     window = tk.Tk()
-    window.title("InstantWrapped · Control local")
+    window.title("InstantWrapped · CUCURUCHA94")
     window.configure(bg="#101115", padx=22, pady=18)
     window.resizable(False, False)
     status = tk.StringVar(value="Los servicios siguen activos al cerrar esta ventana.")
@@ -178,6 +177,8 @@ def main():
                 jobs.put(str(exc))
             except subprocess.TimeoutExpired:
                 jobs.put("Git no respondió a tiempo. Comprueba tu conexión y el acceso al repositorio.")
+            except OSError as exc:
+                jobs.put(f"No se pudo abrir la carpeta, la guía o el navegador: {exc}")
             except Exception:
                 jobs.put("No se pudo completar la acción. Consulta la guía de instalación.")
 
@@ -192,7 +193,7 @@ def main():
         frame = tk.Frame(window, bg="#101115")
         frame.pack(fill="x", pady=3)
         for label, task, *confirm in actions:
-            primary = label in ("Abrir miniweb", "Abrir demo")
+            primary = label in ("Abrir miniweb", "Exportar perfil")
             button = tk.Button(frame, text=label, font=("Segoe UI", 10, "bold" if primary else "normal"),
                                command=lambda l=label, t=task, c=confirm: start(l, t, c[0] if c else None),
                                bg="#51e88c" if primary else "#24272d", fg="#092013" if primary else "#eeeeee",
@@ -200,18 +201,13 @@ def main():
             button.pack(side="left", expand=True, fill="x", padx=3)
             buttons.append(button)
 
-    heading("InstantWrapped  ·  Miniweb local")
+    heading("InstantWrapped  ·  CUCURUCHA94")
+    heading("Miniweb local")
     row(("Abrir miniweb", lambda: miniweb("abrir")), ("Exportar perfil", lambda: miniweb("exportar")),
         ("Detener miniweb", lambda: miniweb("parar")))
     row(("Carpeta de entrada", incoming), ("Importar historial", lambda: miniweb("actualizar"),
         "Se procesarán los JSON de data/entrante y se actualizará el informe. Los archivos aceptados "
         "se moverán a data/procesado. Comprueba que pertenecen a la misma cuenta."))
-    if (WEB / "package.json").is_file():
-        heading("TakeChi  ·  Vista previa de la web pública")
-        row(("Abrir demo", lambda: takechi("abrir")), ("Aplicar cambios", lambda: takechi("reiniciar"),
-             "Se reconstruirá la API y se reiniciará Astro con el código local. No se importarán archivos."),
-            ("Detener web", lambda: takechi("parar"), "Se detendrá Astro para este proyecto, aunque lo hayas iniciado desde la terminal."))
-        row(("Actualizar Mi Wrapped", lambda: takechi("panel")))
     repos = [folder for folder in (ROOT, WEB) if (folder / ".git").exists()]
 
     def versions():
@@ -222,14 +218,14 @@ def main():
             lines.append(f"{folder.name} · {version} · {commit}")
         return "\n".join(lines)
 
-    heading("Mantenimiento")
-    updates = [(f"Traer {folder.name}", lambda f=folder: pull(f),
-                f"¿Traer los cambios de la misma rama de {folder.name} desde origin? "
+    heading("Accesos locales")
+    updates = [("Traer InstantWrapped", lambda: pull(ROOT),
+                "¿Traer los cambios de la misma rama de InstantWrapped desde origin a esta copia local? "
                 "Solo se actualizará si no hay cambios pendientes ni hace falta combinar versiones.")
-               for folder in repos]
-    if repos:
-        updates.append(("Ver versiones", versions))
-    row(*updates, ("Guía", lambda: (os.startfile(GUIDE) or "Guía de instalación abierta.")))
+               ] if (ROOT / ".git").exists() else []
+    row(("Abrir demo", open_demo), *updates)
+    secondary = [("Ver versiones", versions)] if repos else []
+    row(*secondary, ("Guía", open_guide))
     feedback = tk.Label(window, textvariable=status, font=("Segoe UI", 10), width=1, height=3,
                         justify="left", anchor="w", fg="#a6eec1", bg="#101115")
     feedback.pack(fill="x", pady=(10, 0))

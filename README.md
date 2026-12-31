@@ -11,10 +11,11 @@ permisos de lectura. No separan historiales. Tu Wrapped lee el JSON localmente e
 ## Uso diario en Windows
 
 Con Docker y PostgreSQL preparados, haz doble clic en **InstantWrapped.pyw**.
-Necesitas Python 3 con Tk. Puedes abrir la miniweb, importar el historial y
-acceder a la descarga de Tu Wrapped. Si también tienes TakeChi instalado en
-la carpeta de al lado, **Abrir demo** muestra la web completa y **Aplicar cambios**
-reinicia la web con el código que ya tienes. Consulta la [guía de botones](docs/INSTALACION.md#panel-de-windows).
+Necesitas Python 3 con Tk. El panel gestiona la miniweb y ofrece accesos para
+abrir la demo local de TakeChi, consultar versiones, traer InstantWrapped a la
+copia local y abrir esta guía. Cerrar el panel deja activos los servicios.
+No publica ni modifica la web alojada.
+Consulta la [guía de botones](docs/INSTALACION.md#panel-de-windows).
 
 ## Abrir Tu Wrapped
 
