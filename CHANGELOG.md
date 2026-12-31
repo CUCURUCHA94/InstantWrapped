@@ -1,6 +1,6 @@
 # Historial de cambios de InstantWrapped
 
-## Cambios locales posteriores a v1.9.13
+## v1.9.14 - Simplifica el control local en Windows
 
 - InstantWrapped.pyw ejecuta directamente las acciones de la miniweb. Se elimina el lanzador por lotes duplicado.
 
