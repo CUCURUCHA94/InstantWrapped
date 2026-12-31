@@ -1,4 +1,4 @@
-export const updateHelp = "En la carpeta de InstantWrapped ejecuta .\\miniweb.cmd actualizar en PowerShell o docker compose exec miniweb iw procesar ejecutar --panel en otros sistemas.";
+export const updateHelp = "En Windows, abre InstantWrapped.pyw y pulsa Actualizar Mi Wrapped. En otros sistemas, ejecuta docker compose --profile miniweb exec miniweb iw procesar ejecutar --panel.";
 
 export const config = {
   name: "InstantWrapped",

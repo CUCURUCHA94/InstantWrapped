@@ -20,14 +20,13 @@ reinicia la web con el código que ya tienes. Consulta la [guía de botones](doc
 
 Si ya tienes el JSON, arrástralo a [Tu Wrapped en TakeChi](https://takechi.duckdns.org/instantwrapped/#instantwrapped-tu-wrapped).
 Si ya tienes el historial procesado, configura `IW_MINIWEB_LOCAL=true` en
-`.env`. En Windows abre **miniweb.cmd** con doble clic. En otros sistemas usa
-`docker compose up -d --build --wait miniweb` y abre la
+`.env`. En Windows abre **InstantWrapped.pyw** y pulsa **Exportar perfil**.
+En otros sistemas usa `docker compose --profile miniweb up -d --build --wait miniweb` y abre la
 [miniweb](http://127.0.0.1:8001/miniweb/).
 
-En Windows, `.\miniweb.cmd exportar` abre directamente **Exportar perfil**.
 Pulsa **Descargar Tu Wrapped (.json)**. Abre TakeChi
 y arrastra el archivo para ver tus estadísticas y descargar tarjetas.
-Consulta la [guía de la miniweb](docs/INSTALACION.md#miniweb-local-de-referencia)
+Consulta la [guía de la miniweb](docs/INSTALACION.md#acceso-a-la-miniweb)
 para actualizar el historial o detener el servicio.
 
 ## Qué instalación elegir

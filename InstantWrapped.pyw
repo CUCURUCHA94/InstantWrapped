@@ -43,13 +43,36 @@ def run(folder, *command, error, timeout=None):
 def miniweb(action):
     if action != "parar" and not (ROOT / ".env").is_file():
         raise RuntimeError("Falta el .env de InstantWrapped. Abre la guía de instalación.")
-    run(ROOT, "cmd.exe", "/d", "/c", "miniweb.cmd", action,
-        error="No se pudo completar la acción. Revisa Docker Desktop, PostgreSQL y el .env de InstantWrapped.")
+    error = "No se pudo completar la acción. Revisa Docker Desktop, PostgreSQL y el .env de InstantWrapped."
+    compose = lambda *args: run(
+        ROOT, "docker", "compose", "--profile", "miniweb", *args, error=error)
+    if action == "parar":
+        compose("stop", "miniweb")
+        return "Miniweb detenida."
+    if action == "estado":
+        service = compose("ps", "miniweb")
+        panel = compose("exec", "-T", "miniweb", "iw", "panel", "estado")
+        return "\n".join(part for part in (service, panel) if part)
+    compose("config", "--quiet")
+    environment = compose("config", "--environment")
+    if not any(line.strip().casefold() == "iw_miniweb_local=true"
+               for line in environment.splitlines()):
+        raise RuntimeError("Guarda IW_MINIWEB_LOCAL=true en el .env de InstantWrapped.")
+    run(ROOT, "docker", "info", "--format", "{{.ServerVersion}}",
+        error="Abre Docker Desktop y espera a que inicie.")
+    compose("up", "-d", "--build", "--wait", "--wait-timeout", "90", "miniweb")
+    if action == "actualizar":
+        compose("exec", "-T", "miniweb", "iw", "procesar", "ejecutar", "--panel")
+    address = compose("port", "miniweb", "8000").splitlines()[0].strip()
+    host, separator, port = address.rpartition(":")
+    if not separator or host.strip("[]") != "127.0.0.1" or not port.isdigit():
+        raise RuntimeError("La miniweb no está enlazada solo a 127.0.0.1. Revisa la configuración.")
+    section = "#exportar" if action == "exportar" else ""
+    webbrowser.open(f"http://127.0.0.1:{port}/miniweb/{section}")
     return {
         "abrir": "Miniweb abierta con el código local.",
-        "actualizar": "Proceso terminado. Consulta el resumen en la miniweb.",
-        "exportar": "En la miniweb pulsa «Descargar Tu Wrapped (.json)».",
-        "parar": "Miniweb detenida.",
+        "actualizar": "Historial procesado. Consulta el informe en la miniweb.",
+        "exportar": "Miniweb abierta en Exportar perfil. Descarga Tu Wrapped (.json).",
     }[action]
 
 

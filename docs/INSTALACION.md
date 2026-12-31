@@ -134,27 +134,14 @@ Necesitas las dependencias de la web y los dos archivos `.env` preparados igual
 que para `npm run dev:local`. Los botones de Git solo aparecen en copias con Git.
 Ninguna de estas acciones sube el historial o publica la web en el servidor.
 
-### Miniweb sin el panel de Windows
+### Acceso a la miniweb
 
-En Windows también puedes hacer doble clic en `miniweb.cmd` dentro de InstantWrapped.
-Compila la versión local, espera a que el servicio esté listo y abre el
-navegador en el puerto configurado. También funciona desde PowerShell.
-
-| Tarea | Comando en PowerShell |
-| --- | --- |
-| Abrir o aplicar cambios de código | `.\miniweb.cmd` |
-| Ir directamente a la descarga de Tu Wrapped | `.\miniweb.cmd exportar` |
-| Importar archivos y actualizar el informe | `.\miniweb.cmd actualizar` |
-| Consultar el estado del informe | `.\miniweb.cmd estado` |
-| Detener solo la miniweb | `.\miniweb.cmd parar` |
-
-La acción `actualizar` procesa los JSON de `data/entrante` y mueve los
-aceptados a `data/procesado`. Para ver cambios de interfaz basta con abrir.
-
-**Otros sistemas**. Desde la raíz de InstantWrapped ejecuta
+En Windows, InstantWrapped.pyw reúne las acciones para abrir, exportar,
+actualizar, consultar y detener la miniweb. En macOS y Linux, desde la raíz
+de InstantWrapped ejecuta
 
 ```sh
-docker compose up -d --build --wait miniweb
+docker compose --profile miniweb up -d --build --wait miniweb
 ```
 
 Abre [http://127.0.0.1:8001/miniweb/](http://127.0.0.1:8001/miniweb/). El perfil
@@ -173,7 +160,7 @@ La miniweb y [TakeChi local](../README.md#desarrollo-local) comparten
 `data/panel/musica-v1.json`. Para actualizar el informe, ejecuta
 
 ```powershell
-docker compose exec miniweb iw procesar ejecutar --panel
+docker compose --profile miniweb exec miniweb iw procesar ejecutar --panel
 ```
 
 En **Exportar perfil** pulsa **Descargar Tu Wrapped (.json)**. El navegador
@@ -186,7 +173,8 @@ consultar el informe y descargar las tarjetas PNG. Al salir de la sección o
 recargar se borra el informe. Los archivos descargados siguen en tu equipo.
 Si superas los 128 MiB, [exporta un periodo más corto](PROCESAMIENTO.md#panel-o-archivo-portátil).
 
-Para detener la miniweb ejecuta `docker compose stop miniweb`.
+Para consultar el estado ejecuta `docker compose --profile miniweb exec miniweb iw panel estado`.
+Para detener la miniweb ejecuta `docker compose --profile miniweb stop miniweb`.
 La descarga se inicia al pulsar el botón. El acceso directo abre la sección sin consultar el panel.
 Si la web pública aún no está disponible, puedes abrir el mismo archivo en
 [TakeChi local](http://127.0.0.1:4321/instantwrapped/#instantwrapped-tu-wrapped) con TakeChi en marcha.

@@ -1,5 +1,9 @@
 # Historial de cambios de InstantWrapped
 
+## Cambios locales posteriores a v1.9.13
+
+- InstantWrapped.pyw ejecuta directamente las acciones de la miniweb. Se elimina el lanzador por lotes duplicado.
+
 ## v1.9.13 — Control local en Windows
 
 - Nuevo panel de escritorio para abrir la miniweb o la demo, aplicar el código local, traer cambios de Git, importar el historial y comprobar Mi Wrapped.
